@@ -1,5 +1,35 @@
 # doc-reader
 
+## Run with Docker Compose
+
+PostgreSQL runs as a separate container and stores its data in a named Docker volume. Copy `.env.example` to `.env` and set a local database password, then start the app and its services:
+
+```sh
+docker compose up --build
+```
+
+The API is available at `http://localhost:5080`, and PostgreSQL is available to local tools at `localhost:5432`. The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
+
+The app applies pending Entity Framework migrations during startup. Chat data is stored in PostgreSQL; document vectors remain in Qdrant. When running the app outside Compose, configure `ConnectionStrings__ChatDatabase` to point to a reachable PostgreSQL database before starting it.
+
+## Chat API
+
+- `POST /api/chats` with `{ "title": "Optional title" }` creates a chat.
+- `GET /api/chats` lists chats, newest activity first.
+- `GET /api/chats/{chatId}` returns chat metadata.
+- `GET /api/chats/{chatId}/messages?limit=50&beforeMessageId=123` returns a chronological page of messages.
+- `POST /api/chats/{chatId}/messages` with `{ "prompt": "...", "useDocuments": true }` stores the user message, generates a response using recent chat history, and stores the assistant response. Set `useDocuments` to `false` for a general model answer.
+- `DELETE /api/chats/{chatId}` deletes the chat and its messages.
+
+For example, create a chat and send a message:
+
+```sh
+curl -X POST http://localhost:5080/api/chats -H "Content-Type: application/json" -d '{"title":"Project notes"}'
+curl -X POST http://localhost:5080/api/chats/<chat-id>/messages -H "Content-Type: application/json" -d '{"prompt":"Summarize the key points","useDocuments":true}'
+```
+
+The message history sent to Ollama is limited to the latest 12 completed messages. Message records include whether documents were used, source filenames, processing status, and any generation error.
+
 ## GPU acceleration
 
 The Docker launch profile passes all NVIDIA GPUs into the app container. Requests ask Ollama to offload all model layers, including both the Qwen answer model and the embedding model, to GPU VRAM. Ollama needs enough free VRAM for the model and its working context; if it does not fit, inference can fail with an out-of-memory error. The host must have a compatible NVIDIA GPU, current NVIDIA drivers, and Docker configured with the NVIDIA Container Toolkit. The Visual Studio container profile uses `--gpus all`; when starting the image manually, use the same Docker option:

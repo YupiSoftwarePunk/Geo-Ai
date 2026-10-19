@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Linq;
 using System.Threading.Tasks;
+using doc_reader.Models;
 using OllamaSharp;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
@@ -87,6 +88,93 @@ public class RagPipeline
             {userPrompt}
             """;
         return GenerateAnswerAsync(prompt, cancellationToken);
+    }
+
+    internal async Task<ChatAnswer> AnswerInConversationAsync(
+        string userQuestion,
+        IReadOnlyList<ConversationTurn> history,
+        bool useDocuments,
+        IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken = default)
+    {
+        if (!useDocuments)
+        {
+            var answerWithoutDocuments = await GenerateConversationAnswerAsync(
+                userQuestion,
+                history,
+                "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.",
+                cancellationToken);
+            return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
+        }
+
+        if (documents.Count == 0)
+        {
+            throw new InvalidOperationException("The documents folder contains no readable text.");
+        }
+
+        await _indexGate.WaitAsync(cancellationToken);
+        try
+        {
+            var corpusHash = ComputeCorpusHash(documents);
+            if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
+            {
+                await RecreateCollectionAsync(cancellationToken);
+                await IngestDocumentsAsync(documents, cancellationToken);
+                _indexedCorpusHash = corpusHash;
+            }
+
+            var retrievalQuery = string.Join("\n", history.TakeLast(6)
+                .Select(turn => $"{turn.Role}: {turn.Content}")
+                .Append($"user: {userQuestion}"));
+            var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+            {
+                Model = EmbeddingModel,
+                Input = new List<string> { retrievalQuery },
+                Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+            }, cancellationToken);
+
+            var searchResult = await _qdrant.SearchAsync(
+                CollectionName,
+                queryEmbedding.Embeddings[0].ToArray(),
+                limit: 5,
+                payloadSelector: true,
+                cancellationToken: cancellationToken);
+
+            var retrieved = searchResult.Select(point =>
+            {
+                var source = point.Payload.TryGetValue("source", out var sourceValue)
+                    ? sourceValue.StringValue
+                    : "unknown document";
+                var text = point.Payload.TryGetValue("text", out var textValue)
+                    ? textValue.StringValue
+                    : string.Empty;
+                return (Source: source, Text: text);
+            }).ToArray();
+            var context = string.Join("\n\n", retrieved.Select(item => $"Source: {item.Source}\n{item.Text}"));
+            var systemPrompt = $"""
+                Answer using only the retrieved context from the documents folder. Use prior chat turns only to understand the current question.
+                If the answer is not supported by the retrieved context, say you do not know. Cite the source filename for relevant facts.
+                Keep titles and names in their original languages. Explain clearly in Russian.
+
+                Retrieved document context:
+                {context}
+                """;
+
+            var answer = await GenerateConversationAnswerAsync(
+                userQuestion,
+                history,
+                systemPrompt,
+                cancellationToken);
+            var sources = retrieved.Select(item => item.Source)
+                .Where(source => !string.IsNullOrWhiteSpace(source))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return new ChatAnswer(answer, true, documents.Count, sources);
+        }
+        finally
+        {
+            _indexGate.Release();
+        }
     }
 
     internal async Task IngestDocumentsAsync(
@@ -207,6 +295,41 @@ public class RagPipeline
             if (stream?.Response != null)
             {
                 responseBuilder.Append(stream.Response);
+            }
+        }
+
+        return responseBuilder.ToString();
+    }
+
+    private async Task<string> GenerateConversationAnswerAsync(
+        string userQuestion,
+        IReadOnlyList<ConversationTurn> history,
+        string systemPrompt,
+        CancellationToken cancellationToken)
+    {
+        var messages = new List<OllamaSharp.Models.Chat.Message>
+        {
+            new(new OllamaSharp.Models.Chat.ChatRole("system"), systemPrompt)
+        };
+        messages.AddRange(history.Select(turn => new OllamaSharp.Models.Chat.Message(
+            new OllamaSharp.Models.Chat.ChatRole(turn.Role),
+            turn.Content)));
+        messages.Add(new OllamaSharp.Models.Chat.Message(
+            new OllamaSharp.Models.Chat.ChatRole("user"),
+            userQuestion));
+
+        var responseBuilder = new System.Text.StringBuilder();
+        await foreach (var stream in _ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
+        {
+            Model = LlmModel,
+            Messages = messages,
+            Stream = false,
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+        }, cancellationToken))
+        {
+            if (!string.IsNullOrEmpty(stream?.Message?.Content))
+            {
+                responseBuilder.Append(stream.Message.Content);
             }
         }
 

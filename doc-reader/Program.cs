@@ -1,5 +1,26 @@
+using doc_reader.Data;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("ChatDatabase")
+    ?? throw new InvalidOperationException(
+        "ConnectionStrings:ChatDatabase is required. Configure PostgreSQL using the environment variable " +
+        "ConnectionStrings__ChatDatabase.");
+
+builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddSingleton<RagPipeline>();
+builder.Services.AddScoped<doc_reader.Services.ChatService>();
+builder.Services.AddControllers();
+
 var app = builder.Build();
+
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var database = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
+    await database.Database.MigrateAsync();
+}
+
 await using var localServices = await LocalDependencyManager.StartIfEnabledAsync(
     app.Logger,
     app.Lifetime.ApplicationStopping);
@@ -8,12 +29,12 @@ var documentRoot = Path.GetFullPath(
     Environment.GetEnvironmentVariable("DOCUMENT_ROOT")
     ?? Path.Combine(AppContext.BaseDirectory, "documents"));
 Directory.CreateDirectory(documentRoot);
-var rag = new RagPipeline();
+var rag = app.Services.GetRequiredService<RagPipeline>();
 
 app.MapGet("/", () => Results.Ok(new
 {
     service = "doc-reader",
-    endpoint = "POST /query"
+    endpoints = new[] { "POST /query", "GET /api/chats", "POST /api/chats" }
 }));
 
 app.MapPost("/query", async (QueryRequest request, CancellationToken cancellationToken) =>
@@ -65,6 +86,7 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
     }
 });
 
+app.MapControllers();
 app.Run();
 
 internal sealed record QueryRequest(string? Prompt, bool UseDocuments = true);
