@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
 using System.Linq;
 using System.Threading.Tasks;
 using OllamaSharp;
@@ -10,13 +12,16 @@ public class RagPipeline
 {
     private readonly OllamaApiClient _ollama;
     private readonly QdrantClient _qdrant;
+    private readonly SemaphoreSlim _indexGate = new(1, 1);
+    private string? _indexedCorpusHash;
     private const string CollectionName = "documents";
-    private const string LlmModel = "llama3.2";
+    private const string LlmModel = "qwen3.5:4b";
     private const string EmbeddingModel = "nomic-embed-text";
 
     // Параметры чанкинга: 500 символов с перекрытием 50 символов
     private const int ChunkSize = 500;
     private const int Overlap = 50;
+    private const int EmbeddingBatchSize = 24;
 
     public RagPipeline()
     {
@@ -28,80 +33,141 @@ public class RagPipeline
 
         var ollamaHttpClient = new HttpClient(new OllamaErrorHandler())
         {
-            BaseAddress = new Uri(ollamaUrl)
+            BaseAddress = new Uri(ollamaUrl),
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan
         };
         _ollama = new OllamaApiClient(ollamaHttpClient);
         _qdrant = new QdrantClient(qdrantHost, qdrantPort);
     }
 
-    public async Task InitializeCollectionAsync()
+    public async Task RecreateCollectionAsync(CancellationToken cancellationToken = default)
     {
-        if (!await _qdrant.CollectionExistsAsync(CollectionName))
+        if (await _qdrant.CollectionExistsAsync(CollectionName, cancellationToken))
         {
-            await _qdrant.CreateCollectionAsync(CollectionName, new VectorParams { Size = 768, Distance = Distance.Cosine });
+            await _qdrant.DeleteCollectionAsync(CollectionName, cancellationToken: cancellationToken);
+        }
+
+        await _qdrant.CreateCollectionAsync(
+            CollectionName,
+            new VectorParams { Size = 768, Distance = Distance.Cosine },
+            cancellationToken: cancellationToken);
+    }
+
+    internal async Task<string> QueryDocumentsAsync(
+        string userQuestion,
+        IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken = default)
+    {
+        await _indexGate.WaitAsync(cancellationToken);
+        try
+        {
+            var corpusHash = ComputeCorpusHash(documents);
+            if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
+            {
+                await RecreateCollectionAsync(cancellationToken);
+                await IngestDocumentsAsync(documents, cancellationToken);
+                _indexedCorpusHash = corpusHash;
+            }
+
+            return await QueryIndexedAsync(userQuestion, cancellationToken);
+        }
+        finally
+        {
+            _indexGate.Release();
         }
     }
 
-    // --- INGESTION PHASE ---
-    public async Task IngestDocumentAsync(string documentText)
+    internal async Task IngestDocumentsAsync(
+        IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken = default)
     {
-        var chunks = ChunkText(documentText, ChunkSize, Overlap);
+        var chunks = documents
+            .SelectMany(document => ChunkText(document.Text, ChunkSize, Overlap)
+                .Select(text => new DocumentChunk(document.Source, text)))
+            .ToList();
         if (chunks.Count == 0)
         {
-            throw new InvalidOperationException("Документ не содержит текста для индексации.");
+            throw new InvalidOperationException("The documents folder contains no readable text.");
         }
 
-        OllamaSharp.Models.EmbedResponse embeddings;
-        try
+        foreach (var chunkBatch in chunks.Chunk(EmbeddingBatchSize))
         {
-            embeddings = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+            cancellationToken.ThrowIfCancellationRequested();
+            OllamaSharp.Models.EmbedResponse embeddings;
+            try
             {
-                Model = EmbeddingModel,
-                Input = chunks
-            });
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            throw new InvalidOperationException("Ollama failed to embed the document: " + exception.Message, exception);
-        }
+                embeddings = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+                {
+                    Model = EmbeddingModel,
+                    Input = chunkBatch.Select(chunk => chunk.Text).ToList()
+                }, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                throw new InvalidOperationException("Ollama failed to embed document text: " + exception.Message, exception);
+            }
 
-        var points = chunks.Select((chunk, index) => new PointStruct
-        {
-            Id = new PointId { Uuid = Guid.NewGuid().ToString() },
-            Vectors = embeddings.Embeddings[index].ToArray(),
-            Payload = { ["text"] = chunk }
-        });
+            if (embeddings.Embeddings.Count != chunkBatch.Length)
+            {
+                throw new InvalidOperationException(
+                    $"Ollama returned {embeddings.Embeddings.Count} embeddings for {chunkBatch.Length} document chunks.");
+            }
 
-        try
-        {
-            await _qdrant.UpsertAsync(CollectionName, points.ToList());
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            throw new InvalidOperationException("Qdrant failed to store the document embeddings: " + exception.Message, exception);
+            var points = chunkBatch.Select((chunk, index) => new PointStruct
+            {
+                Id = new PointId { Uuid = Guid.NewGuid().ToString() },
+                Vectors = embeddings.Embeddings[index].ToArray(),
+                Payload =
+                {
+                    ["text"] = chunk.Text,
+                    ["source"] = chunk.Source
+                }
+            }).ToList();
+
+            try
+            {
+                await _qdrant.UpsertAsync(CollectionName, points, cancellationToken: cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                throw new InvalidOperationException("Qdrant failed to store document embeddings: " + exception.Message, exception);
+            }
         }
     }
 
     // --- QUERY PHASE ---
-    public async Task<string> QueryAsync(string userQuestion)
+    private async Task<string> QueryIndexedAsync(string userQuestion, CancellationToken cancellationToken)
     {
         var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
             Model = EmbeddingModel,
             Input = new List<string> { userQuestion }
-        });
+        }, cancellationToken);
 
         var searchResult = await _qdrant.SearchAsync(
             CollectionName,
             queryEmbedding.Embeddings[0].ToArray(),
-            limit: 3,
-            payloadSelector: true);
+            limit: 5,
+            payloadSelector: true,
+            cancellationToken: cancellationToken);
 
-        var context = string.Join("\n\n", searchResult.Select(p => p.Payload["text"].StringValue));
+        var context = string.Join("\n\n", searchResult.Select(point =>
+        {
+            var source = point.Payload.TryGetValue("source", out var sourceValue)
+                ? sourceValue.StringValue
+                : "unknown document";
+            var text = point.Payload.TryGetValue("text", out var textValue)
+                ? textValue.StringValue
+                : string.Empty;
+            return $"Source: {source}\n{text}";
+        }));
 
         var prompt = $"""
-            Answer the question based ONLY on the following context. 
+            Answer the question based only on the following context from the documents folder.
             If the answer is not in the context, state that you don't know.
+            Cite the source filename for each relevant fact.
+            Write titles and names in their languages. 
+            Explanain details explicitly in russian language.
 
             Context:
             {context}
@@ -115,7 +181,7 @@ public class RagPipeline
             Model = LlmModel,
             Prompt = prompt,
             Stream = false
-        }))
+        }, cancellationToken))
         {
             if (stream?.Response != null)
             {
@@ -171,6 +237,22 @@ public class RagPipeline
             if (start >= text.Length) break;
         }
         return chunks;
+    }
+
+    private sealed record DocumentChunk(string Source, string Text);
+
+    private static string ComputeCorpusHash(IReadOnlyList<SourceDocument> documents)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var document in documents)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(document.Source));
+            hash.AppendData(new byte[] { 0 });
+            hash.AppendData(Encoding.UTF8.GetBytes(document.Text));
+            hash.AppendData(new byte[] { 0 });
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private sealed class OllamaErrorHandler : DelegatingHandler

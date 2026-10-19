@@ -8,6 +8,7 @@ var documentRoot = Path.GetFullPath(
     Environment.GetEnvironmentVariable("DOCUMENT_ROOT")
     ?? Path.Combine(AppContext.BaseDirectory, "documents"));
 Directory.CreateDirectory(documentRoot);
+var rag = new RagPipeline();
 
 app.MapGet("/", () => Results.Ok(new
 {
@@ -22,44 +23,25 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
         return Results.BadRequest(new { error = "The prompt field is required." });
     }
 
-    if (string.IsNullOrWhiteSpace(request.FilePath))
+    var documents = await DocumentLoader.LoadAllAsync(documentRoot, cancellationToken);
+    if (documents.Count == 0)
     {
-        return Results.BadRequest(new { error = "The filePath field is required." });
+        return Results.BadRequest(new
+        {
+            error = "No readable documents were found in the documents directory.",
+            supportedExtensions = DocumentLoader.GetSupportedExtensions()
+        });
     }
 
-    string resolvedPath;
+    var failedStep = "indexing the documents folder and generating an answer";
     try
     {
-        resolvedPath = ResolveDocumentPath(request.FilePath, documentRoot);
+        var answer = await rag.QueryDocumentsAsync(request.Prompt, documents, cancellationToken);
+        return Results.Ok(new QueryResponse(answer, documents.Count, documents.Select(document => document.Source).ToArray()));
     }
-    catch (ArgumentException)
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
-        return Results.BadRequest(new { error = "The filePath must refer to a file inside the document directory." });
-    }
-
-    if (!File.Exists(resolvedPath))
-    {
-        return Results.NotFound(new { error = "The requested document was not found in the document directory." });
-    }
-
-    var documentText = await File.ReadAllTextAsync(resolvedPath, cancellationToken);
-    if (string.IsNullOrWhiteSpace(documentText))
-    {
-        return Results.BadRequest(new { error = "The document contains no text." });
-    }
-
-    var failedStep = "initializing the Qdrant collection";
-    try
-    {
-        var rag = new RagPipeline();
-        await rag.InitializeCollectionAsync();
-
-        failedStep = "embedding and storing the document";
-        await rag.IngestDocumentAsync(documentText);
-
-        failedStep = "searching the document and generating an answer";
-        var answer = await rag.QueryAsync(request.Prompt);
-        return Results.Ok(new QueryResponse(answer));
+        throw;
     }
     catch (Exception exception)
     {
@@ -73,27 +55,6 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
 
 app.Run();
 
-static string ResolveDocumentPath(string requestedPath, string allowedRoot)
-{
-    var fullPath = Path.GetFullPath(Path.IsPathRooted(requestedPath)
-        ? requestedPath
-        : Path.Combine(allowedRoot, requestedPath));
+internal sealed record QueryRequest(string? Prompt);
 
-    var comparison = OperatingSystem.IsWindows()
-        ? StringComparison.OrdinalIgnoreCase
-        : StringComparison.Ordinal;
-    var rootPrefix = Path.EndsInDirectorySeparator(allowedRoot)
-        ? allowedRoot
-        : allowedRoot + Path.DirectorySeparatorChar;
-
-    if (!fullPath.Equals(allowedRoot, comparison) && !fullPath.StartsWith(rootPrefix, comparison))
-    {
-        throw new ArgumentException("The requested path is outside the document directory.", nameof(requestedPath));
-    }
-
-    return fullPath;
-}
-
-internal sealed record QueryRequest(string? Prompt, string? FilePath);
-
-internal sealed record QueryResponse(string Answer);
+internal sealed record QueryResponse(string Answer, int DocumentsSearched, IReadOnlyList<string> Sources);

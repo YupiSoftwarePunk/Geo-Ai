@@ -45,7 +45,7 @@ internal sealed class LocalDependencyManager : IAsyncDisposable
             await manager.WaitForServiceAsync("Ollama", $"{OllamaUrl}/api/tags", cancellationToken);
             await manager.WaitForServiceAsync("Qdrant", QdrantUrl, cancellationToken);
 
-            await manager.PullModelAsync("llama3.2", cancellationToken);
+            await manager.PullModelAsync("qwen3.5:4b", cancellationToken);
             await manager.PullModelAsync("nomic-embed-text", cancellationToken);
 
             return manager;

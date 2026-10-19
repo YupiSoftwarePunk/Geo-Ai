@@ -55,6 +55,10 @@ nunit-*.xml
 [Rr]eleasePS/
 dlldata.c
 
+# Keep the documents directory in Git, but ignore its contents.
+/doc-reader/documents/**
+!/doc-reader/documents/.gitkeep
+
 # Benchmark Results
 BenchmarkDotNet.Artifacts/
 
