@@ -1,0 +1,22 @@
+{
+  "profiles": {
+    "doc-reader": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:5080",
+      "environmentVariables": {
+        "DOCUMENT_ROOT": "documents"
+      }
+    },
+    "Container (Dockerfile)": {
+      "commandName": "Docker",
+      "containerRunArguments": "-p 5080:8080 -v \"{ProjectDir}/documents:/app/documents\" -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models",
+      "environmentVariables": {
+        "START_LOCAL_SERVICES": "true",
+        "QDRANT_HOST": "127.0.0.1",
+        "QDRANT_GRPC_PORT": "6334",
+        "OLLAMA_URL": "http://127.0.0.1:11434",
+        "DOCUMENT_ROOT": "/app/documents"
+      }
+    }
+  }
+}
