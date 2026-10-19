@@ -23,21 +23,33 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
         return Results.BadRequest(new { error = "The prompt field is required." });
     }
 
-    var documents = await DocumentLoader.LoadAllAsync(documentRoot, cancellationToken);
-    if (documents.Count == 0)
-    {
-        return Results.BadRequest(new
-        {
-            error = "No readable documents were found in the documents directory.",
-            supportedExtensions = DocumentLoader.GetSupportedExtensions()
-        });
-    }
-
-    var failedStep = "indexing the documents folder and generating an answer";
+    var failedStep = request.UseDocuments
+        ? "indexing the documents folder and generating an answer"
+        : "generating an answer with the model";
     try
     {
-        var answer = await rag.QueryDocumentsAsync(request.Prompt, documents, cancellationToken);
-        return Results.Ok(new QueryResponse(answer, documents.Count, documents.Select(document => document.Source).ToArray()));
+        if (!request.UseDocuments)
+        {
+            var answer = await rag.QueryModelAsync(request.Prompt, cancellationToken);
+            return Results.Ok(new QueryResponse(answer, false, 0, Array.Empty<string>()));
+        }
+
+        var documents = await DocumentLoader.LoadAllAsync(documentRoot, cancellationToken);
+        if (documents.Count == 0)
+        {
+            return Results.BadRequest(new
+            {
+                error = "No readable documents were found in the documents directory.",
+                supportedExtensions = DocumentLoader.GetSupportedExtensions()
+            });
+        }
+
+        var documentAnswer = await rag.QueryDocumentsAsync(request.Prompt, documents, cancellationToken);
+        return Results.Ok(new QueryResponse(
+            documentAnswer,
+            true,
+            documents.Count,
+            documents.Select(document => document.Source).ToArray()));
     }
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
@@ -55,6 +67,6 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
 
 app.Run();
 
-internal sealed record QueryRequest(string? Prompt);
+internal sealed record QueryRequest(string? Prompt, bool UseDocuments = true);
 
-internal sealed record QueryResponse(string Answer, int DocumentsSearched, IReadOnlyList<string> Sources);
+internal sealed record QueryResponse(string Answer, bool UsedDocuments, int DocumentsSearched, IReadOnlyList<string> Sources);

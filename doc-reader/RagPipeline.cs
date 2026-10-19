@@ -17,6 +17,7 @@ public class RagPipeline
     private const string CollectionName = "documents";
     private const string LlmModel = "qwen3.5:4b";
     private const string EmbeddingModel = "nomic-embed-text";
+    private const int GpuLayerCount = 999;
 
     // Параметры чанкинга: 500 символов с перекрытием 50 символов
     private const int ChunkSize = 500;
@@ -77,6 +78,17 @@ public class RagPipeline
         }
     }
 
+    internal Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default)
+    {
+        var prompt = $"""
+            Answer the user's request directly using your general knowledge. Do not use or refer to the documents folder.
+
+            User request:
+            {userPrompt}
+            """;
+        return GenerateAnswerAsync(prompt, cancellationToken);
+    }
+
     internal async Task IngestDocumentsAsync(
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default)
@@ -99,7 +111,8 @@ public class RagPipeline
                 embeddings = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
                 {
                     Model = EmbeddingModel,
-                    Input = chunkBatch.Select(chunk => chunk.Text).ToList()
+                    Input = chunkBatch.Select(chunk => chunk.Text).ToList(),
+                    Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
                 }, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -141,7 +154,8 @@ public class RagPipeline
         var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
             Model = EmbeddingModel,
-            Input = new List<string> { userQuestion }
+            Input = new List<string> { userQuestion },
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
         }, cancellationToken);
 
         var searchResult = await _qdrant.SearchAsync(
@@ -168,6 +182,7 @@ public class RagPipeline
             Cite the source filename for each relevant fact.
             Write titles and names in their languages. 
             Explanain details explicitly in russian language.
+            Do not send empty responces. If you don't have any info explicitly state that.
 
             Context:
             {context}
@@ -175,12 +190,18 @@ public class RagPipeline
             Question: {userQuestion}
             """;
 
+        return await GenerateAnswerAsync(prompt, cancellationToken);
+    }
+
+    private async Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken)
+    {
         var responseBuilder = new System.Text.StringBuilder();
         await foreach (var stream in _ollama.GenerateAsync(new OllamaSharp.Models.GenerateRequest
         {
             Model = LlmModel,
             Prompt = prompt,
-            Stream = false
+            Stream = false,
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
         }, cancellationToken))
         {
             if (stream?.Response != null)
