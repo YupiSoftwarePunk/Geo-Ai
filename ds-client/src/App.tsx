@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { Pan } from "./components/Pan";
 import type { IPanButton } from "./components/PanButton";
-import { Cog, MessageSquare } from "lucide-react";
+import { BookOpen, MessageSquare } from "lucide-react";
 import type { IPanPage } from "./components/PanPage";
 import { ChatPage } from "./pages/ChatPage";
+import { TutorialPage } from "./pages/TutorialPage";
 
 function App() {
   const [PanButtons] = useState<IPanButton[]>([]);
@@ -20,12 +21,12 @@ function App() {
     },
     {
       id: 1,
-      title: "Параметры",
-      icon: <Cog className="size-10 p-1" strokeWidth={"2px"} />,
+      title: "Как пользоваться",
+      icon: <BookOpen className="size-10 p-1" strokeWidth={"2px"} />,
       isDetailed: false,
       onClick: function (): void {},
       isSelected: false,
-      containedPage: undefined,
+      containedPage: <TutorialPage />,
     },
   ]);
   const [SelectedPageId, setSelectedPageId] = useState<number | undefined>(

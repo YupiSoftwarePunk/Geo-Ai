@@ -37,7 +37,9 @@ export const PanPage: React.FC<IPanPage> = ({
       onClick={() => {
         onClick();
       }}
-      aria-label="hello world"
+      aria-label={title}
+      aria-current={isSelected ? "page" : undefined}
+      title={title}
       className="flex group px-2 "
     >
       <div
