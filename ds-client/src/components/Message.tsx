@@ -29,7 +29,7 @@ export const Message: React.FC<IMessage> = ({
 
   return (
     <article
-      className={`flex max-w-[85%] flex-col gap-2 rounded-md p-3 shadow-sm ${
+      className={`relative flex min-w-0 max-w-[85%] flex-col gap-2 rounded-md p-3 shadow-sm [overflow-wrap:anywhere] ${
         source === "user"
           ? "self-end bg-(--terracotta-soft)"
           : "self-start bg-(--panel-surface)"

@@ -33,7 +33,7 @@ function App() {
   );
 
   return (
-    <main className="flex h-dvh overflow-hidden bg-(--paper) over">
+    <main className="flex h-dvh w-full min-w-0 overflow-hidden bg-(--paper)">
       <Pan
         selectedPage={(id) => {
           setSelectedPageId(id);
