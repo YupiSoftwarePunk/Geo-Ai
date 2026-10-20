@@ -2,35 +2,50 @@
 
 ## Run with Docker Compose
 
-PostgreSQL runs as a separate container and stores its data in a named Docker volume. Copy `.env.example` to `.env` and set a local database password, then start the app and its services:
+Install and start Docker Desktop, then run the setup script from PowerShell:
 
-```sh
-docker compose up --build
+```powershell
+./setup-local.ps1
 ```
 
-The API is available at `http://localhost:5080`, and PostgreSQL is available to local tools at `localhost:5432`. The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
+On a new device, the script creates a random local database password in `.env`,
+generates `doc-reader/.env.container`, and starts PostgreSQL, waiting until it is
+ready and checking database login. Both files are ignored by Git. Each device
+gets its own database and password; no credentials need to be copied between
+devices. Later runs preserve the existing credentials and database data and
+recreate `.env.container` if it is missing. Keep `.env` while reusing its database
+volume; the script refuses to generate replacement credentials for an existing
+volume if that file is missing.
+
+To generate or refresh the container environment file without starting the database:
+
+```powershell
+./setup-local.ps1 -SkipDatabaseStart
+```
+
+To run the whole application with Compose after setup:
+
+```sh
+docker compose -p doc-reader up --build
+```
+
+The API is available at `http://localhost:5080`, and PostgreSQL is available to local tools at `localhost:15432` by default (`POSTGRES_PORT` in `.env`). The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
 
 The app applies pending Entity Framework migrations during startup. Chat data is stored in PostgreSQL; document vectors remain in Qdrant. When running the app outside Compose, configure `ConnectionStrings__ChatDatabase` to point to a reachable PostgreSQL database before starting it.
 
 ## Debug the container in Visual Studio
 
-Start only PostgreSQL before launching the `Container (Dockerfile)` profile:
+Run setup before launching the `Container (Dockerfile)` profile:
 
-```sh
-docker compose -p doc-reader up -d postgres
+```powershell
+./setup-local.ps1
 ```
 
 The profile joins the `doc-reader_default` network and reads
 `doc-reader/.env.container` (ignored by Git). That file must contain a connection
-string matching the database credentials in the root `.env`:
-
-```dotenv
-ConnectionStrings__ChatDatabase=Host=postgres;Port=5432;Database=docreader;Username=docreader;Password=<same password as POSTGRES_PASSWORD in .env>
-```
-
-If host port 5432 is unavailable, set `POSTGRES_PORT=15432` in the root `.env`.
-Local tools then connect to `localhost:15432`; the container connection string
-still uses `postgres:5432`.
+string matching the database credentials in the root `.env`; setup generates it
+automatically. If host port 15432 is unavailable, choose another `POSTGRES_PORT`
+in `.env`. The container connection string still uses `postgres:5432`.
 
 Start the container profile in Visual Studio after PostgreSQL is healthy. Keep
 the Compose `app` service stopped while debugging, since both use port 5080.
