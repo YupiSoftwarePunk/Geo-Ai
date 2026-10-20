@@ -1,6 +1,6 @@
 import { ArrowUpRight, BookOpen, FileSearchCornerIcon, Loader2, SendHorizonal, Sparkles } from "lucide-react";
 import { isAxiosError } from "axios";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { chatsApi, type ApiErrorResponse, type ChatMessageResponse } from "../api";
 import { SwitchButton } from "../components/SwitchButton";
 import { Message } from "../components/Message";
@@ -57,10 +57,25 @@ export const ChatPage = () => {
     return () => controller.abort();
   }, [loadAttempt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = messageList.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [lastMessageId]);
+  }, [lastMessageId, loading, messageBeingSent]);
+
+  useLayoutEffect(() => {
+    const list = messageList.current;
+    if (!list) return;
+
+    // Pages stay mounted while hidden, so history can arrive before chat has a height.
+    let wasVisible = list.clientHeight > 0;
+    const observer = new ResizeObserver(() => {
+      const isVisible = list.clientHeight > 0;
+      if (isVisible && !wasVisible) list.scrollTop = list.scrollHeight;
+      wasVisible = isVisible;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
 
   const loadOlderMessages = async () => {
     if (!chatId || !messages.length || loadingOlder) return;
