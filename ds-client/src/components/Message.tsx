@@ -1,0 +1,77 @@
+import { Copy } from "lucide-react";
+import { useState } from "react";
+
+export interface IMessage {
+  source: "AI" | "user";
+  content: string | undefined;
+  usedDocuments: boolean;
+  sources: string[];
+  documentsSearched: number;
+}
+
+export const Message: React.FC<IMessage> = ({
+  source,
+  content,
+  usedDocuments,
+  sources,
+  documentsSearched,
+}) => {
+  const [copyStatus, setCopyStatus] = useState("");
+
+  const copyContent = async () => {
+    try {
+      await navigator.clipboard.writeText(content ?? "");
+      setCopyStatus("Скопировано");
+    } catch {
+      setCopyStatus("Не удалось скопировать");
+    }
+  };
+
+  return (
+    <article
+      className={`flex max-w-[85%] flex-col gap-2 rounded-md p-3 shadow-sm ${
+        source === "user"
+          ? "self-end bg-(--terracotta-soft)"
+          : "self-start bg-(--panel-surface)"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <span className="select-none text-sm font-bold">
+          {source === "user" ? "Вы" : "Бот"}
+        </span>
+        <button
+          type="button"
+          onClick={copyContent}
+          disabled={!content}
+          aria-label="Копировать сообщение"
+          title="Копировать сообщение"
+          className="select-none rounded p-1 hover:bg-(--terracotta-soft) disabled:opacity-50"
+        >
+          <Copy className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+      <span role="status" className="sr-only">
+        {copyStatus}
+      </span>
+      <p className="whitespace-pre-wrap wrap-break-word">{content}</p>
+      {usedDocuments && (
+        <details className="border-t border-(--input-border) pt-2 text-xs">
+          <summary className="cursor-pointer select-none">
+            Использована библиотека
+          </summary>
+          {sources.length > 0 && (
+            <div className="mt-2">
+              <p className="font-bold">Источники</p>
+              <ul className="list-inside list-disc">
+                {sources.map((item, index) => (
+                  <li key={`${index}-${item}`}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="mt-2">Просмотрено документов: {documentsSearched}</p>
+        </details>
+      )}
+    </article>
+  );
+};
