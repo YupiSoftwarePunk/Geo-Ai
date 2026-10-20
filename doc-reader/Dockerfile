@@ -10,8 +10,8 @@ COPY --from=ollama /bin/ollama /usr/local/bin/ollama
 COPY --from=ollama /usr/lib/ollama /usr/local/lib/ollama
 COPY --from=qdrant /qdrant /qdrant
 RUN test -x /usr/local/lib/ollama/llama-server
-RUN mkdir -p /app/documents /var/lib/ollama/models /var/lib/qdrant/storage /qdrant/storage/audit /qdrant/snapshots/tmp \
-    && chown -R $APP_UID:$APP_UID /app/documents /var/lib/ollama /var/lib/qdrant /qdrant/storage /qdrant/snapshots \
+RUN mkdir -p /app/documents /app/keys /var/lib/ollama/models /var/lib/qdrant/storage /qdrant/storage/audit /qdrant/snapshots/tmp \
+    && chown -R $APP_UID:$APP_UID /app/documents /app/keys /var/lib/ollama /var/lib/qdrant /qdrant/storage /qdrant/snapshots \
     && chown $APP_UID:$APP_UID /qdrant \
     && chmod +x /qdrant/qdrant
 ENV ASPNETCORE_HTTP_PORTS=8080 \

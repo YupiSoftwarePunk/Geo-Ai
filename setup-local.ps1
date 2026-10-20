@@ -42,6 +42,23 @@ if (-not (Test-Path -LiteralPath $envPath)) {
 
 # Let Compose interpret dotenv quoting, defaults and environment overrides, so
 # the Visual Studio container receives exactly the same database credentials.
+$existingSettings = [System.IO.File]::ReadAllText($envPath)
+$adminSettings = ""
+if ($existingSettings -notmatch '(?m)^INITIAL_ADMIN_USERNAME=[^\r\n]+\r?$') {
+    $adminSettings += "`nINITIAL_ADMIN_USERNAME=admin`n"
+}
+if ($existingSettings -notmatch '(?m)^INITIAL_ADMIN_PASSWORD=[^\r\n]+\r?$') {
+    $adminBytes = New-Object byte[] 24
+    $adminGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $adminGenerator.GetBytes($adminBytes) } finally { $adminGenerator.Dispose() }
+    $adminPassword = [System.BitConverter]::ToString($adminBytes).Replace('-', '').ToLowerInvariant()
+    $adminSettings += "`nINITIAL_ADMIN_PASSWORD=$adminPassword`n"
+}
+if ($adminSettings) {
+    [System.IO.File]::AppendAllText($envPath, $adminSettings, $utf8)
+    Write-Host 'Initial admin credentials saved in .env. They are used only when no accounts exist.'
+}
+
 $composeArgs = @('compose', '--project-directory', $repoRoot, '--env-file', $envPath, '-p', 'doc-reader')
 $configJson = & docker @composeArgs config --format json
 if ($LASTEXITCODE -ne 0) { throw 'Could not read the Compose configuration. Check .env and Docker Compose.' }
@@ -59,9 +76,12 @@ $connection.Add('Database', [string]$database.POSTGRES_DB)
 $connection.Add('Username', [string]$database.POSTGRES_USER)
 $connection.Add('Password', [string]$database.POSTGRES_PASSWORD)
 $containerContents = "ConnectionStrings__ChatDatabase=$($connection.ConnectionString)`n"
-if ($containerContents.Contains("`r") -or $containerContents.TrimEnd("`n").Contains("`n")) {
+if ($containerContents.Contains("`r") -or $containerContents.TrimEnd("`n").Contains("`n") -or
+    $config.services.app.environment.INITIAL_ADMIN_USERNAME -match '[\r\n]' -or
+    $config.services.app.environment.INITIAL_ADMIN_PASSWORD -match '[\r\n]') {
     throw 'Database credentials cannot contain line breaks in a Docker environment file.'
 }
+$containerContents += "INITIAL_ADMIN_USERNAME=$($config.services.app.environment.INITIAL_ADMIN_USERNAME)`nINITIAL_ADMIN_PASSWORD=$($config.services.app.environment.INITIAL_ADMIN_PASSWORD)`n"
 if (-not (Test-Path -LiteralPath $containerEnvPath) -or
     [System.IO.File]::ReadAllText($containerEnvPath) -cne $containerContents) {
     [System.IO.File]::WriteAllText($containerEnvPath, $containerContents, $utf8)

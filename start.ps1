@@ -3,13 +3,30 @@ param()
 
 $ErrorActionPreference = 'Stop'
 
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    throw 'Docker CLI was not found. Install Docker Desktop and reopen PowerShell.'
+}
+
+# Check the engine independently of container queries. Running `docker` alone
+# only displays client help and does not establish an engine connection.
+& docker info --format '{{.ServerVersion}}' | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw 'Docker engine is unavailable. Check the Docker error above, start Docker Desktop, and run docker version to confirm a Server section appears.'
+}
+
 # Detect a competing backend before changing running containers. Compose can
 # reuse its own app container, but cannot share the port with Visual Studio.
-$backendOwners = & docker ps --filter 'publish=5080' --format '{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}'
+$backendContainers = @(& docker ps --filter 'publish=5080' --format '{{.ID}}')
 if ($LASTEXITCODE -ne 0) {
-    throw 'Could not contact Docker. Start Docker Desktop and try again.'
+    throw 'Docker engine is reachable, but listing containers on port 5080 failed. See the Docker error above.'
 }
-if ($backendOwners | Where-Object { $_ -ne 'doc-reader/app' }) {
+# Avoid quoted Go-template arguments, which Windows PowerShell 5.1 strips
+# when passing arguments to native programs.
+$composeBackends = @(& docker ps --filter 'publish=5080' --filter 'label=com.docker.compose.project=doc-reader' --filter 'label=com.docker.compose.service=app' --format '{{.ID}}')
+if ($LASTEXITCODE -ne 0) {
+    throw 'Docker engine is reachable, but identifying the Compose backend failed. See the Docker error above.'
+}
+if ($backendContainers | Where-Object { $_ -and $_ -notin $composeBackends }) {
     throw 'Port 5080 is used by a container outside this Compose stack. Stop the Visual Studio container debugging session (or that container), then run ./start.ps1 again.'
 }
 

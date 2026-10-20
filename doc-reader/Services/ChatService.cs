@@ -4,6 +4,7 @@ using doc_reader.Data;
 using doc_reader.Data.Entities;
 using doc_reader.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 namespace doc_reader.Services;
 
@@ -11,9 +12,13 @@ public sealed class ChatService(
     ChatDbContext database,
     RagPipeline rag,
     IConfiguration configuration,
-    ILogger<ChatService> logger)
+    ILogger<ChatService> logger,
+    IHttpContextAccessor httpContext)
 {
     private const int HistoryMessageLimit = 12;
+    private Guid CurrentUserId => Guid.Parse(httpContext.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? throw new UnauthorizedAccessException("A signed-in account is required."));
+    private IQueryable<Chat> OwnedChats => database.Chats.Where(chat => chat.UserId == CurrentUserId);
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ChatLocks = new();
 
     private readonly string _documentRoot = Path.GetFullPath(
@@ -24,6 +29,7 @@ public sealed class ChatService(
         var now = DateTime.UtcNow;
         var chat = new Chat
         {
+            UserId = CurrentUserId,
             Title = NormalizeTitle(title) ?? "New chat",
             CreatedAtUtc = now,
             UpdatedAtUtc = now
@@ -36,7 +42,7 @@ public sealed class ChatService(
 
     public async Task<IReadOnlyList<ChatSummaryResponse>> GetChatsAsync(CancellationToken cancellationToken)
     {
-        return await database.Chats
+        return await OwnedChats
             .AsNoTracking()
             .OrderByDescending(chat => chat.UpdatedAtUtc)
             .Select(chat => new ChatSummaryResponse(
@@ -50,7 +56,7 @@ public sealed class ChatService(
 
     public async Task<ChatDetailResponse?> GetChatAsync(Guid chatId, CancellationToken cancellationToken)
     {
-        return await database.Chats
+        return await OwnedChats
             .AsNoTracking()
             .Where(chat => chat.Id == chatId)
             .Select(chat => new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc))
@@ -63,7 +69,7 @@ public sealed class ChatService(
         int limit,
         CancellationToken cancellationToken)
     {
-        if (!await database.Chats.AnyAsync(chat => chat.Id == chatId, cancellationToken))
+        if (!await OwnedChats.AnyAsync(chat => chat.Id == chatId, cancellationToken))
         {
             return null;
         }
@@ -93,7 +99,7 @@ public sealed class ChatService(
         await chatLock.WaitAsync(cancellationToken);
         try
         {
-            var chat = await database.Chats.SingleOrDefaultAsync(
+            var chat = await OwnedChats.SingleOrDefaultAsync(
                 item => item.Id == chatId,
                 cancellationToken);
             if (chat is null)
@@ -205,7 +211,7 @@ public sealed class ChatService(
 
     public async Task<bool> DeleteAsync(Guid chatId, CancellationToken cancellationToken)
     {
-        var chat = await database.Chats.SingleOrDefaultAsync(item => item.Id == chatId, cancellationToken);
+        var chat = await OwnedChats.SingleOrDefaultAsync(item => item.Id == chatId, cancellationToken);
         if (chat is null)
         {
             return false;

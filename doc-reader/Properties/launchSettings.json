@@ -12,9 +12,10 @@
       "httpPort": 5080,
       "publishAllPorts": false,
       "useSSL": false,
-      "containerRunArguments": "--gpus all --network doc-reader_default --env-file \"{ProjectDir}/.env.container\" -v \"{ProjectDir}/documents:/app/documents\" -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models",
+      "containerRunArguments": "--gpus all --network doc-reader_default --env-file \"{ProjectDir}/.env.container\" -v \"{ProjectDir}/documents:/app/documents\" -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models -v doc-reader-auth-keys:/app/keys",
       "environmentVariables": {
         "ASPNETCORE_HTTP_PORTS": "8080",
+        "DataProtection__KeyPath": "/app/keys",
         "START_LOCAL_SERVICES": "true",
         "QDRANT_HOST": "127.0.0.1",
         "QDRANT_GRPC_PORT": "6334",

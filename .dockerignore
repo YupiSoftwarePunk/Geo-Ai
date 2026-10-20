@@ -2,6 +2,8 @@
 **/.dockerignore
 **/.env
 **/.env.container
+**/.keys
+**/.tools
 **/.env.example
 **/.git
 **/.gitignore

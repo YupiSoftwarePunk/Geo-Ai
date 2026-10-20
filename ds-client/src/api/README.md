@@ -2,6 +2,11 @@ Import API methods from `src/api`. They return response data and reject with the
 original Axios error on HTTP or network failures. Requests accept an optional
 `AbortSignal`; failed message submissions are never automatically retried.
 
+Sign in with `accountsApi.login(username, password)` before calling chat or query
+methods. The shared Axios client sends the HTTP-only session cookie and fetches
+a fresh CSRF token before every state-changing request. Only admins can call
+`accountsApi.list()` and `accountsApi.create(...)`. There is no public signup.
+
 ```ts
 import { chatsApi, queryApi } from "./api";
 

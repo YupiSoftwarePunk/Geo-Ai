@@ -90,6 +90,48 @@ commands so its proxy continues to target the Visual Studio backend. To switch
 back to the full Compose stack, stop Visual Studio debugging and run
 `docker compose -p doc-reader up -d --build` without the override.
 
+## Accounts and sign-in
+
+Run `./setup-local.ps1` (or `./start.ps1`) after pulling the account-system update.
+Setup adds `INITIAL_ADMIN_USERNAME` and a randomly generated
+`INITIAL_ADMIN_PASSWORD` to the Git-ignored root `.env`, preserving existing
+database credentials. On the first backend start with an empty users table,
+these values create the initial administrator. Read the values locally from
+`.env` to sign in at `http://localhost:3000`. Existing anonymous chats are
+preserved and assigned to that initial administrator.
+
+After signing in, administrators can open **Аккаунты** to create users or other
+administrators. Usernames use 3–100 ASCII letters, digits, dots, underscores or
+hyphens and are unique without regard to case. Passwords require 12–128
+characters and are stored as salted password hashes. No self-registration
+endpoint exists. Both roles can use AI; each account can access only its own
+chats, including administrators.
+
+The backend requires authentication for chat history and both AI routes, even
+when called directly without the frontend. Sessions last up to eight hours;
+logout revokes the session in the database. Five failed password attempts lock
+that account for five minutes, and login requests are rate-limited. Changing
+bootstrap values in `.env` does not reset an existing account's password.
+
+Cookie encryption keys persist in a Docker volume across restarts. For access
+beyond local development, serve the app over HTTPS and set
+`AUTH_REQUIRE_HTTPS=true` so the authentication cookie is always marked Secure.
+
+Authentication routes:
+
+- `GET /api/auth/csrf` returns `{ "token": "..." }` and sets an antiforgery cookie.
+- `POST /api/auth/login` accepts `{ "username": "...", "password": "..." }` and sets an HTTP-only session cookie.
+- `GET /api/auth/me` returns the signed-in account.
+- `POST /api/auth/logout` revokes the session.
+- `GET /api/users` lists accounts (admin only).
+- `POST /api/users` accepts `{ "username": "...", "password": "...", "role": "user" }` (admin only; role may also be `admin`).
+
+All POST/DELETE requests, including login, require a current CSRF token in the
+`X-CSRF-TOKEN` header and its matching cookie. Fetch a fresh token after login or
+logout, since tokens are tied to the current identity. The client API handles
+this automatically. API requests return 401 for a missing/expired session and
+403 for an insufficient role.
+
 ## Chat API
 
 - `POST /api/chats` with `{ "title": "Optional title" }` creates a chat.
@@ -99,11 +141,14 @@ back to the full Compose stack, stop Visual Studio debugging and run
 - `POST /api/chats/{chatId}/messages` with `{ "prompt": "...", "useDocuments": true }` stores the user message, generates a response using recent chat history, and stores the assistant response. Set `useDocuments` to `false` for a general model answer.
 - `DELETE /api/chats/{chatId}` deletes the chat and its messages.
 
-For example, create a chat and send a message:
+For example, after signing in through the client API:
 
-```sh
-curl -X POST http://localhost:5080/api/chats -H "Content-Type: application/json" -d '{"title":"Project notes"}'
-curl -X POST http://localhost:5080/api/chats/<chat-id>/messages -H "Content-Type: application/json" -d '{"prompt":"Summarize the key points","useDocuments":true}'
+```ts
+const chat = await chatsApi.create({ title: "Project notes" });
+const reply = await chatsApi.sendMessage(chat.id, {
+  prompt: "Summarize the key points",
+  useDocuments: true,
+});
 ```
 
 The message history sent to Ollama is limited to the latest 12 completed messages. Message records include whether documents were used, source filenames, processing status, and any generation error.

@@ -1,10 +1,12 @@
 using doc_reader.Contracts;
 using doc_reader.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 
 namespace doc_reader.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/chats")]
 public sealed class ChatsController(ChatService chats, ILogger<ChatsController> logger) : ControllerBase
 {

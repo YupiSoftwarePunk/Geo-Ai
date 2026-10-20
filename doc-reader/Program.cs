@@ -1,5 +1,13 @@
 using doc_reader.Data;
 using Microsoft.EntityFrameworkCore;
+using doc_reader.Data.Entities;
+using doc_reader.Services;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +20,41 @@ builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connec
 builder.Services.AddSingleton<RagPipeline>();
 builder.Services.AddScoped<doc_reader.Services.ChatService>();
 builder.Services.AddControllers();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
+builder.Services.AddDataProtection().SetApplicationName("doc-reader")
+    .PersistKeysToFileSystem(new DirectoryInfo(builder.Configuration["DataProtection:KeyPath"]
+        ?? Path.Combine(builder.Environment.ContentRootPath, ".keys")));
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "doc-reader.csrf";
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+{
+    options.Cookie.Name = "doc-reader.session";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = builder.Configuration.GetValue<bool>("AUTH_REQUIRE_HTTPS")
+        ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
+    options.SlidingExpiration = false;
+    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
+    options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+    options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices
+        .GetRequiredService<AccountService>().ValidateSessionAsync(context);
+});
+builder.Services.AddAuthorization(options => options.FallbackPolicy =
+    new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 
 var app = builder.Build();
 
@@ -19,7 +62,29 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var database = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
     await database.Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<AccountService>().BootstrapAsync(app.Configuration);
 }
+
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) &&
+        !HttpMethods.IsOptions(context.Request.Method))
+    {
+        try { await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context); }
+        catch (AntiforgeryValidationException)
+        {
+            context.Response.StatusCode = 400;
+            await context.Response.WriteAsJsonAsync(new { error = "Недействительный токен защиты запроса. Обновите страницу." });
+            return;
+        }
+    }
+    await next(context);
+});
 
 await using var localServices = await LocalDependencyManager.StartIfEnabledAsync(
     app.Logger,
@@ -35,7 +100,7 @@ app.MapGet("/", () => Results.Ok(new
 {
     service = "doc-reader",
     endpoints = new[] { "POST /query", "GET /api/chats", "POST /api/chats" }
-}));
+})).AllowAnonymous();
 
 app.MapPost("/query", async (QueryRequest request, CancellationToken cancellationToken) =>
 {
@@ -84,7 +149,7 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
             detail: $"Failed while {failedStep}: {exception.Message}",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
-});
+}).RequireAuthorization();
 
 app.MapControllers();
 app.Run();

@@ -1,0 +1,73 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { isAxiosError } from "axios";
+import { accountsApi, type Account, type ApiErrorResponse } from "../api";
+
+export const AccountsPage = () => {
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<Account["role"]>("user");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void accountsApi.list(controller.signal).then(setAccounts).catch(() => {
+      if (!controller.signal.aborted) setError("Не удалось загрузить аккаунты.");
+    });
+    return () => controller.abort();
+  }, [reload]);
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const account = await accountsApi.create({ username, password, role });
+      setAccounts((current) => [...current, account]);
+      setPassword("");
+      setUsername("");
+      setRole("user");
+      setSuccess(`Аккаунт «${account.username}» создан.`);
+    } catch (error) {
+      setError(isAxiosError<ApiErrorResponse>(error)
+        ? error.response?.data?.error || "Не удалось создать аккаунт. Проверьте данные и попробуйте снова."
+        : "Не удалось создать аккаунт.");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-(--terracotta-soft) p-4 text-(--ink)">
+      <div className="mx-auto flex max-w-2xl flex-col gap-4 rounded-lg bg-(--panel-surface) p-5 shadow-md">
+        <h2 className="text-2xl font-bold">Аккаунты</h2>
+        <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать аккаунты.</p>
+        <form onSubmit={create} className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-sm">Логин
+            <input required minLength={3} maxLength={100} pattern="[a-zA-Z0-9_.\-]{3,100}" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+          </label>
+          <p className="text-xs">От 3 до 100 символов: латинские буквы, цифры, точка, дефис и подчёркивание.</p>
+          <label className="flex flex-col gap-1 text-sm">Пароль
+            <input type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+          </label>
+          <p className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
+          <label className="flex flex-col gap-1 text-sm">Роль
+            <select value={role} onChange={(event) => setRole(event.target.value as Account["role"])} disabled={busy} className="rounded border border-(--input-border) p-2">
+              <option value="user">Пользователь (user)</option>
+              <option value="admin">Администратор (admin)</option>
+            </select>
+          </label>
+          <button type="submit" disabled={busy} className="self-start rounded bg-(--pan-surface) px-4 py-2 text-white">{busy ? "Создание…" : "Создать аккаунт"}</button>
+        </form>
+        {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" onClick={() => { setError(""); setReload((value) => value + 1); }} className="underline">Обновить список</button></p>}
+        {success && <p role="status" className="text-sm">{success}</p>}
+        <ul className="divide-y divide-(--input-border)">
+          {accounts.map((account) => <li key={account.id} className="flex flex-wrap justify-between gap-2 py-2 [overflow-wrap:anywhere]"><span>{account.username}</span><span className="text-sm">{account.role === "admin" ? "Администратор" : "Пользователь"}</span></li>)}
+        </ul>
+      </div>
+    </section>
+  );
+};
