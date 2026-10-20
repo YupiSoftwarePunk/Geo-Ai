@@ -30,6 +30,40 @@ public sealed class UsersController(ChatDbContext database, AccountService accou
         return StatusCode(StatusCodes.Status201Created, AccountService.ToResponse(user));
     }
 
+    [HttpGet("{userId:guid}/chats")]
+    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats(
+        Guid userId, CancellationToken cancellationToken)
+    {
+        if (!await database.Users.AnyAsync(user => user.Id == userId, cancellationToken))
+            return NotFound();
+
+        return Ok(await database.Chats.AsNoTracking()
+            .Where(chat => chat.UserId == userId)
+            .OrderByDescending(chat => chat.UpdatedAtUtc)
+            .ThenBy(chat => chat.Id)
+            .Select(chat => new ChatSummaryResponse(
+                chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, chat.Messages.Count))
+            .ToListAsync(cancellationToken));
+    }
+
+    [HttpGet("{userId:guid}/chats/{chatId:guid}/messages")]
+    public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
+        Guid userId, Guid chatId, [FromQuery] long? beforeMessageId,
+        [FromQuery] int limit = 50, CancellationToken cancellationToken = default)
+    {
+        if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.UserId == userId, cancellationToken))
+            return NotFound();
+
+        var query = database.ChatMessages.AsNoTracking().Where(message => message.ChatId == chatId);
+        if (beforeMessageId.HasValue)
+            query = query.Where(message => message.Id < beforeMessageId.Value);
+
+        var messages = await query.OrderByDescending(message => message.Id)
+            .Take(Math.Clamp(limit, 1, 100)).ToListAsync(cancellationToken);
+        messages.Reverse();
+        return Ok(messages.Select(ChatService.ToResponse).ToArray());
+    }
+
     [HttpDelete("{userId:guid}")]
     public async Task<IActionResult> Delete(Guid userId, CancellationToken cancellationToken)
     {

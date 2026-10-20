@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { isAxiosError } from "axios";
-import { Trash2 } from "lucide-react";
+import { MessagesSquare, Trash2 } from "lucide-react";
 import { accountsApi, type Account, type ApiErrorResponse } from "../api";
+import { UserChatHistory } from "../components/UserChatHistory";
 
 export const AccountsPage = ({ currentAccountId }: { currentAccountId: string }) => {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -14,6 +15,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
   const [reload, setReload] = useState(0);
   const [deleting, setDeleting] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState<string>();
+  const [historyAccount, setHistoryAccount] = useState<Account>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,10 +64,10 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
 
   return (
     <section className="settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
-      <div className="settings-card mx-auto flex max-w-2xl flex-col gap-4">
+      <div className="settings-card mx-auto flex max-w-3xl flex-col gap-4">
         <span className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</span>
         <h2 className="text-2xl font-bold">Аккаунты</h2>
-        <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать и удалять аккаунты. Последнего администратора удалить нельзя.</p>
+        <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать и удалять аккаунты и просматривать историю чатов всех пользователей. Последнего администратора удалить нельзя.</p>
         <form onSubmit={create} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm">Логин
             <input required minLength={3} maxLength={100} pattern="[a-zA-Z0-9_.\-]{3,100}" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
@@ -85,15 +87,29 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
         </form>
         {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" onClick={() => { setError(""); setReload((value) => value + 1); }} className="underline">Обновить список</button></p>}
         {success && <p role="status" className="text-sm">{success}</p>}
-        <ul className="divide-y divide-(--input-border)">
+        <div className="overflow-x-auto rounded-lg border border-(--input-border)">
+          <table className="accounts-table w-full min-w-[560px] border-collapse text-left text-sm">
+            <caption className="sr-only">Список аккаунтов</caption>
+            <thead>
+              <tr>
+                <th scope="col">Логин</th>
+                <th scope="col">Роль</th>
+                <th scope="col">Действия</th>
+              </tr>
+            </thead>
+            <tbody>
           {accounts.map((account) => (
-            <li key={account.id} className="flex flex-col gap-2 py-3 [overflow-wrap:anywhere]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>{account.username}{account.id === currentAccountId ? " (вы)" : ""}</span>
-                <span className="text-sm">{account.role === "admin" ? "Администратор" : "Пользователь"}</span>
+            <Fragment key={account.id}>
+              <tr>
+                <th scope="row" className="max-w-48 font-medium [overflow-wrap:anywhere]">{account.username}{account.id === currentAccountId ? " (вы)" : ""}</th>
+                <td className="text-(--muted)">{account.role === "admin" ? "Администратор" : "Пользователь"}</td>
+                <td><div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>
                 <button type="button" disabled={busy || !!deleting || account.id === currentAccountId} title={account.id === currentAccountId ? "Нельзя удалить собственный аккаунт" : undefined} onClick={() => setConfirmDelete(account.id)} aria-label={`Удалить аккаунт ${account.username}`} className="flex items-center gap-1 rounded border border-red-700 px-2 py-1 text-sm text-red-700"><Trash2 className="size-4" aria-hidden="true" />Удалить</button>
-              </div>
+                </div></td>
+              </tr>
               {confirmDelete === account.id && account.id !== currentAccountId && (
+                <tr><td colSpan={3}>
                 <div className="rounded border border-red-700 p-3 text-sm">
                   <p>Удалить аккаунт «{account.username}»? Все его чаты и сообщения будут удалены без возможности восстановления, а сеансы завершатся.</p>
                   <div className="mt-2 flex flex-wrap gap-3">
@@ -101,11 +117,15 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
                     <button type="button" disabled={!!deleting} onClick={() => setConfirmDelete(undefined)}>Отмена</button>
                   </div>
                 </div>
+                </td></tr>
               )}
-            </li>
+            </Fragment>
           ))}
-        </ul>
+            </tbody>
+          </table>
+        </div>
       </div>
+      {historyAccount && <UserChatHistory key={historyAccount.id} account={historyAccount} onClose={() => setHistoryAccount(undefined)} />}
     </section>
   );
 };

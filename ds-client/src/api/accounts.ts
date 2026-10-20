@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ChatMessageResponse, ChatSummaryResponse, GetMessagesParams } from "./types";
 
 export interface Account {
   id: string;
@@ -25,6 +26,17 @@ export const accountsApi = {
   },
   async list(signal?: AbortSignal) {
     return (await apiClient.get<Account[]>("/api/users", { signal })).data;
+  },
+  async getChats(accountId: string, signal?: AbortSignal) {
+    return (await apiClient.get<ChatSummaryResponse[]>(
+      `/api/users/${encodeURIComponent(accountId)}/chats`, { signal },
+    )).data;
+  },
+  async getChatMessages(accountId: string, chatId: string, params: GetMessagesParams = {}, signal?: AbortSignal) {
+    return (await apiClient.get<ChatMessageResponse[]>(
+      `/api/users/${encodeURIComponent(accountId)}/chats/${encodeURIComponent(chatId)}/messages`,
+      { params, signal },
+    )).data;
   },
   async create(request: CreateAccountRequest) {
     return (await apiClient.post<Account>("/api/users", request)).data;

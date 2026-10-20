@@ -73,6 +73,10 @@ p { line-height: 1.65; }
 .mode-badge { display: flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: 30px; font-size: 11px; color: #526d99; background: #edf2fb; }
 .message-list { display: flex; flex: 1; flex-direction: column; gap: 22px; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 30px max(28px, calc((100% - 820px) / 2)); scrollbar-width: thin; scrollbar-color: #c5d1e3 transparent; }
 .message-list > article { flex-shrink: 0; }
+.user-chat-history { margin: auto; width: min(900px, calc(100vw - 32px)); height: min(760px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--white, #fff); color: var(--ink); box-shadow: 0 24px 80px #152b4d40; }
+.user-chat-history::backdrop { background: #152b4d80; }
+.user-chat-history .message-list { padding: 24px; }
+.user-chat-history .message-list > div { flex-shrink: 0; }
 .chat-welcome { width: 100%; max-width: 780px; margin: auto; padding: 22px 0; text-align: center; }
 .welcome-icon { display: inline-flex; align-items: center; justify-content: center; height: 60px; width: 60px; border: 1px solid #d7e2f4; border-radius: 20px; margin-bottom: 24px; color: #5678ad; background: #eaf0fb; transform: rotate(-6deg); }
 .welcome-icon svg { transform: rotate(6deg); }
@@ -120,8 +124,9 @@ p { line-height: 1.65; }
 .settings-card dd { font-size: 14px; }
 .settings-card form { padding-block: 16px; }
 .settings-card button.button-contrast { border-radius: 8px; padding: 11px 16px; font-size: 13px; }
-.settings-card li { padding-block: 18px; font-size: 13px; }
-.settings-card li > div > span:nth-child(2) { color: var(--muted); font-size: 11px; }
+.accounts-table th, .accounts-table td { padding: 14px 16px; vertical-align: middle; }
+.accounts-table thead { background: var(--paper); color: var(--muted); font-size: 12px; }
+.accounts-table tbody tr { border-top: 1px solid var(--line); }
 .tutorial-content { padding: 36px; }
 .tutorial-content ol { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .tutorial-content ol li { padding: 24px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }

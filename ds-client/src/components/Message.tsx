@@ -7,6 +7,7 @@ export interface IMessage {
   usedDocuments: boolean;
   sources: string[];
   documentsSearched: number;
+  userLabel?: string;
 }
 
 export const Message: React.FC<IMessage> = ({
@@ -15,6 +16,7 @@ export const Message: React.FC<IMessage> = ({
   usedDocuments,
   sources,
   documentsSearched,
+  userLabel = "Вы",
 }) => {
   const [copyStatus, setCopyStatus] = useState("");
 
@@ -37,7 +39,7 @@ export const Message: React.FC<IMessage> = ({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="select-none text-sm font-bold">
-          {source === "user" ? "Вы" : "Бот"}
+          {source === "user" ? userLabel : "Бот"}
         </span>
         <button
           type="button"

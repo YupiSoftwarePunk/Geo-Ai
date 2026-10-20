@@ -225,7 +225,7 @@ public sealed class ChatService(
     private static ChatSummaryResponse ToSummary(Chat chat, int messageCount) =>
         new(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, messageCount);
 
-    private static ChatMessageResponse ToResponse(ChatMessage message) =>
+    internal static ChatMessageResponse ToResponse(ChatMessage message) =>
         new(
             message.Id,
             message.Role.ToString().ToLowerInvariant(),
