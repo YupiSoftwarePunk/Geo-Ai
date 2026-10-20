@@ -1,100 +1,306 @@
 # doc-reader
 
-## Run with Docker Compose
+A local document assistant with a React frontend, an ASP.NET Core (.NET 10)
+backend, PostgreSQL for accounts and chat history, Ollama for AI inference,
+and Qdrant for document vectors.
 
-On Windows, start Docker Desktop and double-click `start.cmd`. It runs setup
-and starts all containers, then opens the frontend in your default browser
-using its configured port. If startup fails, the window stays open to show the
-error. The launcher applies PowerShell execution policy only to its own process;
-it does not change your saved policy settings.
+## Launch from scratch on Windows
 
-Install and start Docker Desktop, stop any Visual Studio container debugging
-session using port 5080, then launch all services with one PowerShell command:
+### 1. Install the prerequisites
 
-```powershell
-./start.ps1
-```
+- Git, to clone the repository (or download and extract its source archive).
+- Docker Desktop, running **Linux containers**. On Windows, enable its WSL 2
+  backend and complete any installation/restart steps before continuing.
+- PowerShell. The Windows launcher uses the built-in Windows PowerShell.
+- A compatible NVIDIA GPU, an updated NVIDIA driver, and GPU support working
+  inside Docker. The checked-in Compose configuration requests `gpus: all`;
+  see [GPU acceleration](#gpu-acceleration) before launching on a CPU-only machine.
+- Internet access for container images, build dependencies, and the initial
+  model downloads. Allow disk space for images, both models, and your documents.
 
-This prepares local credentials automatically, builds the images, and starts
-PostgreSQL, the C# backend, and the frontend in that order. Compose waits for
-the database and backend health checks before starting dependent services.
-The first backend start downloads its language models and may take several
-minutes. Later starts reuse the existing database and downloaded models.
+The normal Docker launch builds everything inside containers. You do not need
+Node.js, a .NET SDK, a separate PostgreSQL installation, Ollama, or Qdrant on
+the host. Use a Docker Compose version that supports `gpus`, `--wait`, and
+`--wait-timeout`.
 
-For database setup only (for example, when debugging in Visual Studio), use:
-
-```powershell
-./setup-local.ps1
-```
-
-On a new device, the script creates a random local database password in `.env`,
-generates `doc-reader/.env.container`, and starts PostgreSQL, waiting until it is
-ready and checking database login. Both files are ignored by Git. Each device
-gets its own database and password; no credentials need to be copied between
-devices. Later runs preserve the existing credentials and database data and
-recreate `.env.container` if it is missing. Keep `.env` while reusing its database
-volume; the script refuses to generate replacement credentials for an existing
-volume if that file is missing.
-
-To generate or refresh the container environment file without starting the database:
+Open PowerShell and confirm Docker is ready:
 
 ```powershell
-./setup-local.ps1 -SkipDatabaseStart
+docker version
+docker compose version
 ```
 
-To run the whole application with Compose after setup:
+`docker version` must show both **Client** and **Server** information. If the
+Server section fails, start Docker Desktop and wait for its engine to be ready.
 
-```sh
+### 2. Get the source
+
+```powershell
+git clone https://github.com/RiftSquadronFounder/doc-summarizer.git doc-reader
+Set-Location doc-reader
+```
+
+Run the commands below from this repository root, where `compose.yaml`,
+`start.cmd`, and `start.ps1` are located.
+
+### 3. Start the whole application
+
+Double-click **start.cmd** in the repository folder, or run:
+
+```powershell
+.\start.cmd
+```
+
+The launcher prepares local credentials, builds and starts all containers,
+waits for readiness, and opens the frontend in your default browser. If startup
+fails, its window stays open so you can read the error. It bypasses PowerShell
+execution policy only for its own process; it does not change saved policies.
+
+You can also launch directly from PowerShell:
+
+```powershell
+.\start.ps1 -OpenBrowser
+```
+
+Omit `-OpenBrowser` if you do not want to open a browser. If PowerShell blocks
+scripts, use `start.cmd`.
+
+The launcher performs these steps automatically:
+
+1. Checks the Docker engine and competing containers on backend port 5080.
+2. Runs `setup-local.ps1`, which creates a root `.env` with random database and
+   initial administrator passwords, generates `doc-reader/.env.container` for
+   Visual Studio, starts PostgreSQL, and checks database login.
+3. Builds and starts the backend after PostgreSQL is healthy. The backend
+   applies database migrations, creates the first administrator if no accounts
+   exist, starts Ollama and Qdrant inside its container, and ensures the models
+   `qwen3.5:4b` and `nomic-embed-text` are downloaded.
+4. Starts the Nginx frontend after the backend is healthy.
+
+The first launch can take several minutes. The launcher allows up to 30 minutes
+for Compose readiness; follow the logs if downloads are slow. Later launches
+reuse database data and downloaded models.
+
+### 4. Open the app and sign in
+
+| Component | Default address | Purpose |
+| --- | --- | --- |
+| Frontend | http://localhost:3000 | Open this in your browser |
+| Backend | http://localhost:5080 | API and backend readiness response |
+| PostgreSQL | localhost:15432 | Optional host database access |
+| Ollama / Qdrant | Internal to the backend container | No host ports published by Compose |
+
+Open the root `.env` locally and use `INITIAL_ADMIN_USERNAME` and
+`INITIAL_ADMIN_PASSWORD` to sign in. Setup defaults the username to `admin` and
+generates the password. Keep this file private. Do not use the example database
+password from `.env.example`.
+
+The first administrator can create more accounts in **Аккаунты**. Bootstrap
+credentials apply only when the users table is empty; editing `.env` later
+does not reset an existing account password.
+
+### 5. Add documents and check an answer
+
+Copy documents into **doc-reader/documents/** in this repository. Compose mounts
+that folder at `/app/documents`; nested folders are included. Its contents are
+ignored by Git, so a fresh clone contains no sample documents.
+
+Supported formats include `.txt`, `.md`, `.rtf`, `.csv`, `.tsv`, `.json`, `.xml`,
+`.html`, `.htm`, `.log`, `.yaml`, `.yml`, `.ini`, `.toml`, `.cs`, `.js`, `.ts`,
+`.py`, `.java`, `.sql`, `.sh`, `.ps1`, `.pdf`, `.docx`, `.xlsx`, and `.pptx`.
+PDFs must contain extractable text; there is no OCR step for scanned images.
+
+After signing in, create a chat and send a message. Enable the document toggle
+to ask about files; leave it off for a general model answer. Documents are read
+when a document question is submitted, and their index is rebuilt when the
+loaded content changes. Adding files requires no image rebuild or restart.
+The first document question can take longer while embeddings are generated.
+
+To check container readiness and the frontend-to-backend connection:
+
+```powershell
+docker compose ps
+Invoke-RestMethod http://localhost:3000/backend/
+```
+
+The three services should be running and healthy. The second command should
+return a response with `service` set to `doc-reader`. Sign-in and a successful
+chat answer also verify authentication and model inference.
+
+## Configuration and saved data
+
+On a fresh machine, let setup create `.env`; copying `.env.example` is optional.
+If you copy the example manually, replace `POSTGRES_PASSWORD` before running
+setup. The placeholder is deliberately rejected. Setup fills in missing initial
+administrator credentials and preserves existing settings.
+
+| Root `.env` setting | Default / behavior |
+| --- | --- |
+| `POSTGRES_DB` | `docreader` |
+| `POSTGRES_USER` | `docreader` |
+| `POSTGRES_PASSWORD` | Randomly generated by setup |
+| `POSTGRES_PORT` | `15432`, host access only; containers use `postgres:5432` |
+| `FRONTEND_PORT` | `3000` |
+| `INITIAL_ADMIN_USERNAME` | `admin`, used only to bootstrap the first account |
+| `INITIAL_ADMIN_PASSWORD` | Randomly generated by setup, used only to bootstrap the first account |
+| `FRONTEND_BACKEND_ADDRESS` | `app:8080`; the full-stack launcher enforces this value during startup |
+| `AUTH_REQUIRE_HTTPS` | `false`; set to `true` when serving the app over HTTPS |
+
+Edit `FRONTEND_PORT` or `POSTGRES_PORT` in `.env` if the defaults are occupied,
+then rerun the launcher. Backend host port **5080** is set in `compose.yaml`
+and the Visual Studio profile; it is not controlled by these variables.
+
+Both `.env` and `doc-reader/.env.container` are ignored by Git. Setup can
+regenerate `.env.container`, but keep the original root `.env` with an existing
+database volume. Changing `POSTGRES_PASSWORD` does not change a password already
+stored in PostgreSQL. Setup refuses to invent new credentials if `.env` is
+missing while the database volume exists.
+
+Compose uses project name `doc-reader` and these persistent volumes:
+
+| Volume | Contents |
+| --- | --- |
+| `doc-reader_postgres-data` | Accounts, sessions, chats, and messages |
+| `doc-reader_ollama-models` | Downloaded AI models |
+| `doc-reader_qdrant-storage` | Document vectors |
+| `doc-reader_auth-keys` | Authentication cookie encryption keys |
+
+Original documents stay in the host folder `doc-reader/documents/`.
+
+## Stop, restart, update, and inspect
+
+Run these commands from the repository root:
+
+```powershell
+# Stop and remove containers while keeping saved data.
+docker compose down
+
+# Start again, including setup and rebuilding changed code.
+.\start.cmd
+
+# Follow logs (Ctrl+C stops following logs, not the containers).
+docker compose logs -f
+
+# Inspect backend startup/model downloads only.
+docker compose logs --tail 100 -f app
+```
+
+After pulling source updates with `git pull`, rerun `start.cmd`. The backend
+applies pending database migrations on startup. To rebuild only the frontend
+while the Compose backend is already running:
+
+```powershell
+docker compose up -d --build frontend
+```
+
+For manual startup after setup has completed:
+
+```powershell
+.\setup-local.ps1
 docker compose up -d --build --wait --wait-timeout 1800
 ```
 
-The frontend is available at `http://localhost:3000`, the API at `http://localhost:5080`, and PostgreSQL at `localhost:15432` by default (`POSTGRES_PORT` in `.env`). The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
+Unlike `start.ps1`, manual Compose commands respect any
+`FRONTEND_BACKEND_ADDRESS` override in your shell or `.env`. Use `app:8080`
+for the full Compose stack.
 
-The separate `frontend` container builds the React application and serves it
-through Nginx. Browser requests to `/backend/` are forwarded to the C# app on
-the Docker network, so no browser CORS configuration is needed. Set
-`FRONTEND_PORT` in `.env` to change the frontend port. After changing frontend
-code, rebuild with `docker compose -p doc-reader up -d --build frontend`.
+**Destructive reset:** `docker compose down -v` deletes all four Compose volumes,
+including accounts, chats, downloaded models, vectors, and authentication keys.
+Use it only when intentionally discarding that data. It leaves the host documents
+folder and `.env` in place. Ordinary shutdown requires no `-v`.
 
-The app applies pending Entity Framework migrations during startup. Chat data is stored in PostgreSQL; document vectors remain in Qdrant. When running the app outside Compose, configure `ConnectionStrings__ChatDatabase` to point to a reachable PostgreSQL database before starting it.
+## Develop with Visual Studio and Vite
 
-To stop the stack while keeping its data, use `docker compose down`.
-Use `docker compose logs -f` to follow service logs. Ollama and Qdrant are
-started automatically inside the backend container.
+### Backend container debugging
 
-## Debug the container in Visual Studio
+In addition to Docker prerequisites, install Visual Studio with .NET 10 support,
+the ASP.NET/web workload, and container development tools.
 
-Run setup before launching the `Container (Dockerfile)` profile:
+1. Stop the full Compose stack with `docker compose down` if it is running.
+2. Prepare PostgreSQL and the container environment:
+
+   ```powershell
+   .\setup-local.ps1
+   ```
+
+3. Open `doc-reader.slnx` in Visual Studio, select **Container (Dockerfile)**,
+   and start debugging. The plain **doc-reader** profile runs on the host and
+   does not automatically provide Ollama or Qdrant.
+4. Wait until the backend responds at http://localhost:5080/.
+
+Setup alone starts only PostgreSQL. The container debugging profile joins the
+`doc-reader_default` network, reads `doc-reader/.env.container`, and starts
+Ollama and Qdrant inside its backend container. Keep the Compose `app` service
+stopped because both backends use port 5080.
+
+To refresh the generated environment file without starting PostgreSQL:
 
 ```powershell
-./setup-local.ps1
+.\setup-local.ps1 -SkipDatabaseStart
 ```
 
-The profile joins the `doc-reader_default` network and reads
-`doc-reader/.env.container` (ignored by Git). That file must contain a connection
-string matching the database credentials in the root `.env`; setup generates it
-automatically. If host port 15432 is unavailable, choose another `POSTGRES_PORT`
-in `.env`. The container connection string still uses `postgres:5432`.
+Docker is still required to resolve the Compose configuration. This option does
+not start containers or verify database login.
 
-Start the container profile in Visual Studio after PostgreSQL is healthy. Keep
-the Compose `app` service stopped while debugging, since both use port 5080.
-Changing `.env` does not change the password of an existing database volume;
-use its existing credentials in that case.
+### Option A: frontend development server
 
-To run the frontend container against the backend started by Visual Studio,
-launch the backend profile first, then use PowerShell:
+Install Node.js 24 (matching the frontend Docker build), then open a second
+PowerShell window in the repository root while the backend is running:
+
+```powershell
+Set-Location ds-client
+npm ci
+npm run dev
+```
+
+Open the address printed by Vite, usually http://localhost:5173. Vite forwards
+`/backend` requests to `http://localhost:5080`, so it works with either the
+Compose backend or the Visual Studio backend. `VITE_API_BASE_URL` defaults to
+`/backend`; no frontend `.env` is required for this setup. Stop the development
+server with Ctrl+C.
+
+### Option B: frontend container with the Visual Studio backend
+
+Start the Visual Studio backend first, then run from the repository root:
 
 ```powershell
 $env:FRONTEND_BACKEND_ADDRESS = 'host.docker.internal:5080'
-docker compose -p doc-reader up -d --build --no-deps frontend
-Remove-Item Env:FRONTEND_BACKEND_ADDRESS
+try {
+    docker compose up -d --build --no-deps frontend
+} finally {
+    Remove-Item Env:FRONTEND_BACKEND_ADDRESS
+}
 ```
 
-Open `http://localhost:3000`. The `--no-deps` option avoids starting a second
-backend on port 5080. For subsequent frontend rebuilds in this mode, use the same
-commands so its proxy continues to target the Visual Studio backend. To switch
-back to the full Compose stack, stop Visual Studio debugging and run
-`docker compose -p doc-reader up -d --build` without the override.
+Open http://localhost:3000 (or your configured `FRONTEND_PORT`). `--no-deps`
+avoids starting a second backend. Repeat these commands for frontend rebuilds
+in this mode so the proxy continues to target Visual Studio.
+
+The Visual Studio profile uses separate volumes named `doc-reader-ollama`,
+`doc-reader-qdrant`, and `doc-reader-auth-keys`. Switching between debugging
+and Compose may download models again and require signing in again; both modes
+use the same PostgreSQL database prepared by setup.
+
+To return to the full Compose stack, stop Visual Studio debugging and run
+`start.cmd`.
+
+## Troubleshooting startup
+
+| Symptom | What to check |
+| --- | --- |
+| Docker CLI is missing | Install Docker Desktop, then reopen PowerShell. |
+| Docker Server is unavailable or access is denied | Start Docker Desktop, wait for its Linux engine, and make sure the current user can access it; check `docker version`. |
+| PowerShell says scripts are disabled | Run `start.cmd`; it sets execution policy for its own process only. |
+| Port 5080 is already allocated | Stop Visual Studio container debugging or the other process/container using that port. |
+| Frontend or PostgreSQL host port is occupied | Change `FRONTEND_PORT` or `POSTGRES_PORT` in `.env` and rerun the launcher. |
+| Docker cannot select a GPU device driver | Check NVIDIA driver and Docker GPU support, or follow the CPU-only configuration note below. |
+| Backend remains unhealthy on the first launch | Follow `docker compose logs -f app`; check model downloads, network access, and Ollama/Qdrant errors. Rerun the launcher after resolving the cause. |
+| Existing database login fails / `.env` is missing | Restore the credentials that initialized that database volume; changing the file alone cannot reset its password. |
+| Login fails after editing bootstrap credentials | Use the existing account credentials; bootstrap values do not update existing users. |
+| General chat works but document questions fail | Add supported, readable text files to `doc-reader/documents/` and check backend logs. |
+| Frontend returns 502 | Check backend health and proxy target: `app:8080` for Compose or `host.docker.internal:5080` for Visual Studio. |
+| Inference fails with an out-of-memory error | Free GPU memory and inspect Ollama output in the backend logs. |
+
 
 ## Accounts and sign-in
 
@@ -170,14 +376,18 @@ The message history sent to Ollama is limited to the latest 12 completed message
 
 ## GPU acceleration
 
-The Docker launch profile passes all NVIDIA GPUs into the app container. Requests ask Ollama to offload all model layers, including both the Qwen answer model and the embedding model, to GPU VRAM. Ollama needs enough free VRAM for the model and its working context; if it does not fit, inference can fail with an out-of-memory error. The host must have a compatible NVIDIA GPU, current NVIDIA drivers, and Docker configured with the NVIDIA Container Toolkit. The Visual Studio container profile uses `--gpus all`; when starting the image manually, use the same Docker option:
+Both Compose (`gpus: all`) and the Visual Studio container profile (`--gpus all`)
+request NVIDIA GPU access. Configure the host driver and Docker GPU support
+before launching. On Linux hosts, this includes the NVIDIA Container Toolkit.
+Ollama reports device detection and model offloading in the backend logs.
 
-```sh
-docker run --gpus all -p 5080:8080 \
-  -v ./documents:/app/documents \
-  -v doc-reader-qdrant:/var/lib/qdrant/storage \
-  -v doc-reader-ollama:/var/lib/ollama/models \
-  doc-reader
-```
+The application requests GPU offloading for both the answer and embedding
+models. Available VRAM must accommodate the model and its working context;
+inference can fail if memory is insufficient.
 
-Ollama logs GPU detection and model offloading at startup and during inference. If no compatible GPU is exposed to Docker, Ollama falls back to CPU. See the [Ollama Docker GPU instructions](https://github.com/ollama/ollama/blob/main/docs/docker.mdx) for host setup.
+For a CPU-only machine, remove `gpus: all` from the `app` service in
+`compose.yaml` before using Compose. If debugging in Visual Studio, also remove
+`--gpus all` from `containerRunArguments` in
+`doc-reader/Properties/launchSettings.json`. Docker can otherwise reject container
+creation before Ollama has a chance to fall back to CPU. CPU inference can be
+substantially slower; verify it by sending a chat message after startup.
