@@ -1,5 +1,8 @@
 import { Copy } from "lucide-react";
 import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 
 export interface IMessage {
   source: "AI" | "user";
@@ -55,7 +58,9 @@ export const Message: React.FC<IMessage> = ({
       <span role="status" className="sr-only">
         {copyStatus}
       </span>
-      <p className="whitespace-pre-wrap wrap-break-word">{content}</p>
+      <div className="message-markdown min-w-0 max-w-full">
+        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]}>{content ?? ""}</Markdown>
+      </div>
       {usedDocuments && (
         <details className="border-t border-(--input-border) pt-2 text-xs">
           <summary className="cursor-pointer select-none">
