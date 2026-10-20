@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+    [switch]$OpenBrowser
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -46,6 +48,13 @@ try {
     }
     & docker @composeArgs ps
     Write-Host 'All services are ready. Open the frontend using the port shown above (default http://localhost:3000).'
+    if ($OpenBrowser) {
+        $frontendAddress = & docker @composeArgs port frontend 80 | Select-Object -First 1
+        if ($LASTEXITCODE -ne 0 -or $frontendAddress -notmatch ':(\d+)$') {
+            throw 'Containers started, but the frontend port could not be detected. Open the port shown by docker compose ps.'
+        }
+        Start-Process -FilePath "http://localhost:$($Matches[1])"
+    }
 } finally {
     $env:FRONTEND_BACKEND_ADDRESS = $previousBackendAddress
 }

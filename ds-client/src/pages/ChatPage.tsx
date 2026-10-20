@@ -129,7 +129,7 @@ export const ChatPage = () => {
   const busy = loading || loadingOlder || messageBeingSent;
 
   return (
-    <div className="flex min-h-0 min-w-0 overflow-hidden text-(--pan-surface) flex-col p-2 flex-1 gap-2 bg-(--terracotta-soft)">
+    <div className="flex min-h-0 min-w-0 overflow-hidden page-text flex-col p-2 flex-1 gap-2 bg-(--terracotta-soft)">
       <div className="flex shrink-0 bg-(--panel-surface) px-2 shadow-md rounded-md">
         <h2 className="font-bold text-2xl">Чат с ботом</h2>
       </div>
@@ -189,7 +189,7 @@ export const ChatPage = () => {
               disabled={busy || !prompt.trim()}
               type="submit"
               aria-label="Отправить сообщение"
-              className="border self-start p-1 rounded-full border-(--input-border) transition-all enabled:active:bg-(--pan-surface) enabled:hover:bg-(--terracotta-soft) disabled:opacity-50 group"
+              className="button-contrast-active border self-start p-1 rounded-full border-(--input-border) transition-all enabled:active:bg-(--pan-surface) enabled:hover:bg-(--terracotta-soft) disabled:opacity-50 group"
             >
               {messageBeingSent
                 ? <Loader2 className="size-6 animate-spin" />

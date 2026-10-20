@@ -2,6 +2,12 @@
 
 ## Run with Docker Compose
 
+On Windows, start Docker Desktop and double-click `start.cmd`. It runs setup
+and starts all containers, then opens the frontend in your default browser
+using its configured port. If startup fails, the window stays open to show the
+error. The launcher applies PowerShell execution policy only to its own process;
+it does not change your saved policy settings.
+
 Install and start Docker Desktop, stop any Visual Studio container debugging
 session using port 5080, then launch all services with one PowerShell command:
 
@@ -107,6 +113,14 @@ characters and are stored as salted password hashes. No self-registration
 endpoint exists. Both roles can use AI; each account can access only its own
 chats, including administrators.
 
+The **Мой аккаунт** sidebar tab shows the current login, role and creation date,
+and provides a sign-out button. Administrators can delete accounts from
+**Аккаунты** after confirming the action. Deletion permanently removes the
+account's chats and messages and revokes all its sessions. Administrators may
+never delete their own account; the final administrator
+cannot be deleted either. This is enforced by the API, including concurrent deletion
+requests.
+
 The backend requires authentication for chat history and both AI routes, even
 when called directly without the frontend. Sessions last up to eight hours;
 logout revokes the session in the database. Five failed password attempts lock
@@ -125,6 +139,7 @@ Authentication routes:
 - `POST /api/auth/logout` revokes the session.
 - `GET /api/users` lists accounts (admin only).
 - `POST /api/users` accepts `{ "username": "...", "password": "...", "role": "user" }` (admin only; role may also be `admin`).
+- `DELETE /api/users/{userId}` deletes an account, its chat history and sessions (admin only; 409 if it is the last administrator, 404 if it does not exist).
 
 All POST/DELETE requests, including login, require a current CSRF token in the
 `X-CSRF-TOKEN` header and its matching cookie. Fetch a fresh token after login or

@@ -25,8 +25,9 @@ export const SwitchButton: React.FC<ISwitchButton> = ({
       }}
       type="button"
       disabled={disabled}
+      aria-pressed={State}
       className={`flex gap-1 border rounded-md px-2 py-1 transition-all
-        ${State ? "bg-(--pan-surface) text-(--white)" : "border-(--input-border)"}
+        ${State ? "button-contrast bg-(--pan-surface)" : "border-(--input-border)"}
         ${disabled ? "" : ""}`}
     >
       <p

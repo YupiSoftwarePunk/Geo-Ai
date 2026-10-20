@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Security.Claims;
 
 namespace doc_reader.Controllers;
 
@@ -27,5 +28,29 @@ public sealed class UsersController(ChatDbContext database, AccountService accou
             return Conflict(new { error = "Такой логин уже существует." });
         }
         return StatusCode(StatusCodes.Status201Created, AccountService.ToResponse(user));
+    }
+
+    [HttpDelete("{userId:guid}")]
+    public async Task<IActionResult> Delete(Guid userId, CancellationToken cancellationToken)
+    {
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentUserId) && userId == currentUserId)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Нельзя удалить собственный аккаунт." });
+
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        // Serialize account deletion so concurrent requests cannot remove both
+        // of the final administrators. Lock the user row against new chat FKs.
+        await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE", cancellationToken);
+        var user = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {userId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (user is null) return NotFound();
+        if (user.Role == "admin" && !await database.Users.AnyAsync(other => other.Role == "admin" && other.Id != userId, cancellationToken))
+            return Conflict(new { error = "Нельзя удалить последнего администратора. Сначала создайте другого администратора." });
+
+        // Messages cascade from chats; sessions cascade from users.
+        await database.Chats.Where(chat => chat.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        database.Users.Remove(user);
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return NoContent();
     }
 }

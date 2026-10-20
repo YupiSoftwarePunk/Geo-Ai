@@ -50,7 +50,7 @@ const controls = [
 export const TutorialPage = () => (
   <section
     aria-labelledby="tutorial-title"
-    className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden bg-(--terracotta-soft) p-2 text-(--pan-surface)"
+    className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden bg-(--terracotta-soft) p-2 page-text"
   >
     <header className="shrink-0 rounded-md bg-(--panel-surface) px-3 py-2 shadow-md">
       <h2

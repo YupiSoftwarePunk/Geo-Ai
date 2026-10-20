@@ -29,4 +29,7 @@ export const accountsApi = {
   async create(request: CreateAccountRequest) {
     return (await apiClient.post<Account>("/api/users", request)).data;
   },
+  async delete(accountId: string) {
+    await apiClient.delete(`/api/users/${encodeURIComponent(accountId)}`);
+  },
 };
