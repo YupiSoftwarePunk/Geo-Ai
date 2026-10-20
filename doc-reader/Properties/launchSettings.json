@@ -9,8 +9,12 @@
     },
     "Container (Dockerfile)": {
       "commandName": "Docker",
-      "containerRunArguments": "--gpus all -p 5080:8080 -v \"{ProjectDir}/documents:/app/documents\" -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models",
+      "httpPort": 5080,
+      "publishAllPorts": false,
+      "useSSL": false,
+      "containerRunArguments": "--gpus all --network doc-reader_default --env-file \"{ProjectDir}/.env.container\" -v \"{ProjectDir}/documents:/app/documents\" -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models",
       "environmentVariables": {
+        "ASPNETCORE_HTTP_PORTS": "8080",
         "START_LOCAL_SERVICES": "true",
         "QDRANT_HOST": "127.0.0.1",
         "QDRANT_GRPC_PORT": "6334",

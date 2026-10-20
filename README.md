@@ -12,6 +12,31 @@ The API is available at `http://localhost:5080`, and PostgreSQL is available to 
 
 The app applies pending Entity Framework migrations during startup. Chat data is stored in PostgreSQL; document vectors remain in Qdrant. When running the app outside Compose, configure `ConnectionStrings__ChatDatabase` to point to a reachable PostgreSQL database before starting it.
 
+## Debug the container in Visual Studio
+
+Start only PostgreSQL before launching the `Container (Dockerfile)` profile:
+
+```sh
+docker compose -p doc-reader up -d postgres
+```
+
+The profile joins the `doc-reader_default` network and reads
+`doc-reader/.env.container` (ignored by Git). That file must contain a connection
+string matching the database credentials in the root `.env`:
+
+```dotenv
+ConnectionStrings__ChatDatabase=Host=postgres;Port=5432;Database=docreader;Username=docreader;Password=<same password as POSTGRES_PASSWORD in .env>
+```
+
+If host port 5432 is unavailable, set `POSTGRES_PORT=15432` in the root `.env`.
+Local tools then connect to `localhost:15432`; the container connection string
+still uses `postgres:5432`.
+
+Start the container profile in Visual Studio after PostgreSQL is healthy. Keep
+the Compose `app` service stopped while debugging, since both use port 5080.
+Changing `.env` does not change the password of an existing database volume;
+use its existing credentials in that case.
+
 ## Chat API
 
 - `POST /api/chats` with `{ "title": "Optional title" }` creates a chat.
