@@ -33,12 +33,10 @@ export const PanButton: React.FC<IPanButton> = ({
       type="button"
       onClick={onClick}
       aria-label={title}
-      className="sidebar-link flex group px-2"
+      className="sidebar-link"
     >
       <div
-        className="flex rounded-md transition-all
-            group-hover:bg-[var(--pan-hover)]
-            group-active:bg-[var(--pan-active)]"
+        className="sidebar-link-content"
       >
         {icon}
         <p

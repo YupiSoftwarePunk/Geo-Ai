@@ -80,16 +80,16 @@ function SignedInApp({
       icon: <MessageSquare className="size-10 p-1" strokeWidth={"2px"} />,
       isDetailed: false,
       onClick: function (): void {},
-      isSelected: true,
+      isSelected: false,
       containedPage: <ChatPage></ChatPage>,
     },
     {
       id: 1,
-      title: "Как пользоваться",
+      title: "Руководство",
       icon: <BookOpen className="size-10 p-1" strokeWidth={"2px"} />,
       isDetailed: false,
       onClick: function (): void {},
-      isSelected: false,
+      isSelected: true,
       containedPage: <TutorialPage />,
     },
     ...(account.role === "admin"
@@ -101,11 +101,7 @@ function SignedInApp({
             isDetailed: false,
             onClick: () => {},
             isSelected: false,
-            containedPage: (
-              <AccountsPage
-                currentAccountId={account.id}
-              />
-            ),
+            containedPage: <AccountsPage currentAccountId={account.id} />,
           },
         ]
       : []),

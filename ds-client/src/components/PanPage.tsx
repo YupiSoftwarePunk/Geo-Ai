@@ -40,16 +40,11 @@ export const PanPage: React.FC<IPanPage> = ({
       aria-label={title}
       aria-current={isSelected ? "page" : undefined}
       title={title}
-      className="sidebar-link flex group px-2"
+      className="sidebar-link"
     >
       <div
-        className="flex rounded-md w-full transition-all relative group
-            group-hover:bg-[var(--pan-hover)]
-            group-active:bg-[var(--pan-active)]"
+        className="sidebar-link-content"
       >
-        <div
-          className={`${isSelected ? "w-1" : "w-0 group-hover:w-0.5"} absolute rounded-2xl right-full top-0 bottom-0 bg-[var(--white)] transition-all`}
-        ></div>
         {icon}
         <p
           aria-hidden={!isDetailed}
