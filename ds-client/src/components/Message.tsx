@@ -29,10 +29,10 @@ export const Message: React.FC<IMessage> = ({
 
   return (
     <article
-      className={`relative flex min-w-0 max-w-[85%] flex-col gap-2 rounded-md p-3 shadow-sm [overflow-wrap:anywhere] ${
+      className={`chat-message relative flex min-w-0 max-w-[85%] flex-col gap-2 rounded-md p-3 [overflow-wrap:anywhere] ${
         source === "user"
-          ? "self-end bg-(--terracotta-soft)"
-          : "self-start bg-(--panel-surface)"
+          ? "message-user self-end"
+          : "message-assistant self-start"
       }`}
     >
       <div className="flex items-center justify-between gap-3">

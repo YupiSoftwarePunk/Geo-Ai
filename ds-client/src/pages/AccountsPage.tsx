@@ -61,8 +61,9 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
   };
 
   return (
-    <section className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-(--terracotta-soft) p-4 page-text">
-      <div className="mx-auto flex max-w-2xl flex-col gap-4 rounded-lg bg-(--panel-surface) p-5 shadow-md">
+    <section className="settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
+      <div className="settings-card mx-auto flex max-w-2xl flex-col gap-4">
+        <span className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</span>
         <h2 className="text-2xl font-bold">Аккаунты</h2>
         <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать и удалять аккаунты. Последнего администратора удалить нельзя.</p>
         <form onSubmit={create} className="flex flex-col gap-3">

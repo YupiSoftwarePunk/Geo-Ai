@@ -40,7 +40,7 @@ export const PanPage: React.FC<IPanPage> = ({
       aria-label={title}
       aria-current={isSelected ? "page" : undefined}
       title={title}
-      className="flex group px-2 "
+      className="sidebar-link flex group px-2"
     >
       <div
         className="flex rounded-md w-full transition-all relative group

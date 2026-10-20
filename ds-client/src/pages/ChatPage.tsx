@@ -1,4 +1,4 @@
-import { FileSearchCornerIcon, Loader2, SendHorizonal } from "lucide-react";
+import { ArrowUpRight, BookOpen, FileSearchCornerIcon, Loader2, SendHorizonal, Sparkles } from "lucide-react";
 import { isAxiosError } from "axios";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { chatsApi, type ApiErrorResponse, type ChatMessageResponse } from "../api";
@@ -129,11 +129,12 @@ export const ChatPage = () => {
   const busy = loading || loadingOlder || messageBeingSent;
 
   return (
-    <div className="flex min-h-0 min-w-0 overflow-hidden page-text flex-col p-2 flex-1 gap-2 bg-(--terracotta-soft)">
-      <div className="flex shrink-0 bg-(--panel-surface) px-2 shadow-md rounded-md">
-        <h2 className="font-bold text-2xl">Чат с ботом</h2>
-      </div>
-      <div ref={messageList} aria-busy={loading || messageBeingSent} className="flex min-h-0 flex-col gap-3 overflow-x-hidden overflow-y-scroll p-3 shadow-md rounded-md bg-(--panel-surface) flex-1 [&>article]:shrink-0">
+    <section aria-labelledby="chat-title" className="chat-page page-text">
+      <header className="workspace-header">
+        <div><span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h2 id="chat-title">Ваш диалог</h2></div>
+        <span className="mode-badge"><BookOpen size={14} aria-hidden="true" />{useDocuments ? "Поиск в библиотеке" : "Свободный диалог"}</span>
+      </header>
+      <div ref={messageList} aria-busy={loading || messageBeingSent} className="message-list">
         {loading && <p role="status">Загрузка сообщений…</p>}
         {hasOlderMessages && (
           <button type="button" onClick={loadOlderMessages} disabled={busy} className="self-center text-sm underline disabled:opacity-50">
@@ -141,7 +142,21 @@ export const ChatPage = () => {
           </button>
         )}
         {!loading && !error && messages.length === 0 && (
-          <p className="text-sm">Отправьте сообщение, чтобы начать разговор.</p>
+          <div className="chat-welcome">
+            <span className="welcome-icon"><Sparkles size={28} strokeWidth={1.5} aria-hidden="true" /></span>
+            <span className="eyebrow">МЕСТО ДЛЯ ХОРОШИХ ВОПРОСОВ</span>
+            <h1>От вопроса —<br /><em>к пониманию.</em></h1>
+            <p>Разберитесь в сложном, найдите главное<br className="desktop-break" /> и посмотрите на ваши документы по-новому.</p>
+            <div className="prompt-suggestions">
+              {[
+                ["Найти главное", "Помоги выделить ключевые идеи по интересующей меня теме."],
+                ["Объяснить проще", "Помоги разобраться в сложной теме. С чего начать?"],
+                ["Исследовать вопрос", "Помоги рассмотреть мой вопрос с разных точек зрения."],
+              ].map(([title, suggestion]) => (
+                <button key={title} type="button" disabled={busy} onClick={() => setPrompt(suggestion)}><span>{title}</span><ArrowUpRight size={17} aria-hidden="true" /><small>{suggestion}</small></button>
+              ))}
+            </div>
+          </div>
         )}
         {messages.map((message) => (
           <Message
@@ -158,18 +173,19 @@ export const ChatPage = () => {
         {messageBeingSent && <p role="status" className="text-sm">Бот готовит ответ…</p>}
       </div>
       {error && (
-        <div role="alert" className="shrink-0 text-sm">
+        <div role="alert" className="chat-error shrink-0 text-sm">
           {error}
           <button type="button" disabled={busy} onClick={() => setLoadAttempt((attempt) => attempt + 1)} className="ml-2 underline disabled:opacity-50">
             Обновить сообщения
           </button>
         </div>
       )}
-      <form onSubmit={sendMessage} className="flex shrink-0 shadow-md rounded-md bg-(--panel-surface)">
+      <form onSubmit={sendMessage} className="chat-composer">
         <div className="flex flex-col p-2 flex-1 transition-all gap-1 w-full">
           <textarea
             aria-label="Сообщение"
-            rows={3}
+            placeholder="О чём хотите узнать?"
+            rows={2}
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
             disabled={busy}
@@ -189,7 +205,7 @@ export const ChatPage = () => {
               disabled={busy || !prompt.trim()}
               type="submit"
               aria-label="Отправить сообщение"
-              className="button-contrast-active border self-start p-1 rounded-full border-(--input-border) transition-all enabled:active:bg-(--pan-surface) enabled:hover:bg-(--terracotta-soft) disabled:opacity-50 group"
+              className="send-button group"
             >
               {messageBeingSent
                 ? <Loader2 className="size-6 animate-spin" />
@@ -198,6 +214,7 @@ export const ChatPage = () => {
           </div>
         </div>
       </form>
-    </div>
+      <p className="composer-note">Ответы ИИ могут быть неточными. Проверяйте важную информацию.</p>
+    </section>
   );
 };

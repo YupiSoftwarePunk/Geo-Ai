@@ -38,10 +38,13 @@ function App() {
 
   if (account === undefined)
     return (
-      <main className="flex h-dvh flex-col items-center justify-center gap-3 bg-(--paper) p-4">
+      <main className="session-status flex h-dvh flex-col items-center justify-center gap-3 bg-(--paper) p-4">
+        <BookOpen size={36} strokeWidth={1.5} aria-hidden="true" />
+        <span className="eyebrow">DOC READER</span>
         <p role={error ? "alert" : "status"}>{error || "Проверка входа…"}</p>
         {error && (
           <button
+            className="primary-button"
             onClick={() => {
               setError("");
               setAttempt((value) => value + 1);

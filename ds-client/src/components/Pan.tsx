@@ -17,7 +17,7 @@ export const Pan: React.FC<IPan> = ({
 }) => {
   const [Buttons] = useState(buttons);
   const [Pages, setPages] = useState(pages);
-  const [IsDetailed, setIsDetailed] = useState<boolean>(false);
+  const [IsDetailed, setIsDetailed] = useState<boolean>(true);
 
   const selectPageById = (id: number) => {
     let selectedPage = Pages?.find((x) => x.isSelected === true);
@@ -29,33 +29,23 @@ export const Pan: React.FC<IPan> = ({
   };
 
   return (
-    <div
-      className="flex w-fit shrink-0 flex-col overflow-hidden
-    py-2 text-xl 
-    text-[var(--white)] bg-[var(--pan-surface)] 
-    shadow-2xl"
-    >
+    <nav aria-label="Основная навигация" className={`app-sidebar ${IsDetailed ? "is-expanded" : "is-collapsed"}`}>
       <button
         onClick={() => {
           setIsDetailed((previous) => !previous);
         }}
         type="button"
         aria-expanded={IsDetailed}
-        aria-label={IsDetailed ? "Collapse sidebar" : "Expand sidebar"}
-        className="flex group px-2 "
+        aria-label={IsDetailed ? "Свернуть меню" : "Развернуть меню"}
+        title={IsDetailed ? "Свернуть меню" : "Развернуть меню"}
+        className="sidebar-toggle"
       >
-        <div
-          className="rounded-md transition-all w-full justify-items-end
-            group-hover:bg-[var(--pan-hover)]
-            group-active:bg-[var(--pan-active)]"
-        >
           <ChevronDown
             className={`size-10 transition-transform duration-200 ease-in-out motion-reduce:transition-none
             ${IsDetailed ? "rotate-90" : "-rotate-90"}`}
           ></ChevronDown>
-        </div>
       </button>
-      <div className="bg-[var(--white)] h-px rounded-2xl mx-3"></div>
+      <div className="sidebar-rule" />
       {Pages?.map((i) => (
         <PanPage
           key={i.id}
@@ -72,7 +62,7 @@ export const Pan: React.FC<IPan> = ({
           containedPage={i.containedPage}
         ></PanPage>
       ))}
-      <div className="bg-[var(--white)] h-px rounded-2xl mx-3"></div>
+      <div className="sidebar-rule" />
       {Buttons?.map((i) => (
         <PanButton
           key={i.title}
@@ -85,6 +75,6 @@ export const Pan: React.FC<IPan> = ({
           type={i.type}
         ></PanButton>
       ))}
-    </div>
+    </nav>
   );
 };

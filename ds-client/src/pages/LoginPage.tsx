@@ -27,10 +27,8 @@ export const LoginPage = ({ onLogin }: { onLogin: (account: Account) => void }) 
   };
 
   return (
-    <main className="flex h-dvh items-center justify-center overflow-y-auto bg-(--terracotta-soft) p-4 page-text">
-      <form onSubmit={login} aria-labelledby="login-title" className="flex w-full max-w-sm flex-col gap-4 rounded-lg bg-(--panel-surface) p-6 shadow-md">
-        <h2 id="login-title" className="text-2xl font-bold">Вход в Doc Reader</h2>
-        <p className="text-sm">Для общения с ботом войдите в свой аккаунт.</p>
+    <main className="login-page page-text">
+      <form onSubmit={login} aria-label="Вход в Doc Reader" className="login-form">
         <label className="flex flex-col gap-1 text-sm">Логин
           <input name="username" autoComplete="username" required maxLength={100} value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
         </label>
@@ -38,8 +36,8 @@ export const LoginPage = ({ onLogin }: { onLogin: (account: Account) => void }) 
           <input name="password" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
         </label>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-        <button disabled={busy} type="submit" className="rounded bg-(--pan-surface) p-2 button-contrast">{busy ? "Вход…" : "Войти"}</button>
-        <p className="text-xs">Аккаунты создаёт администратор. Обратитесь к нему, чтобы получить доступ.</p>
+        <button disabled={busy} type="submit" className="primary-button">{busy ? "Вход…" : "Войти"}</button>
+        <p className="login-help">Нужен доступ?<br />Обратитесь к администратору, чтобы получить аккаунт.</p>
       </form>
     </main>
   );

@@ -16,8 +16,9 @@ export const AccountPage = ({ account, onLogout }: { account: Account; onLogout:
   };
 
   return (
-    <section aria-labelledby="account-title" className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-(--terracotta-soft) p-4 page-text">
-      <div className="mx-auto flex max-w-xl flex-col gap-5 rounded-lg bg-(--panel-surface) p-5 shadow-md">
+    <section aria-labelledby="account-title" className="settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
+      <div className="settings-card mx-auto flex max-w-xl flex-col gap-5">
+        <span className="eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</span>
         <h2 id="account-title" className="flex items-center gap-2 text-2xl font-bold"><UserRound className="size-6 shrink-0" aria-hidden="true" />Мой аккаунт</h2>
         <dl className="flex flex-col gap-3 [overflow-wrap:anywhere]">
           <div><dt className="text-sm text-(--muted)">Логин</dt><dd className="font-bold">{account.username}</dd></div>

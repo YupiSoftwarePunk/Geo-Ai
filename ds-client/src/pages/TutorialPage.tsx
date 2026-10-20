@@ -50,9 +50,10 @@ const controls = [
 export const TutorialPage = () => (
   <section
     aria-labelledby="tutorial-title"
-    className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden bg-(--terracotta-soft) p-2 page-text"
+    className="tutorial-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden page-text"
   >
-    <header className="shrink-0 rounded-md bg-(--panel-surface) px-3 py-2 shadow-md">
+    <header className="workspace-header shrink-0">
+      <div><span className="eyebrow">НЕБОЛЬШОЙ ПУТЕВОДИТЕЛЬ</span>
       <h2
         id="tutorial-title"
         className="flex items-center gap-2 text-2xl font-bold"
@@ -63,8 +64,9 @@ export const TutorialPage = () => (
       <p className="mt-1 text-sm">
         Задайте вопрос, выберите режим и дождитесь ответа.
       </p>
+      </div>
     </header>
-    <div className="min-h-0 flex-1 overflow-y-auto rounded-md bg-(--panel-surface) p-4 shadow-md">
+    <div className="tutorial-content min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-3xl">
         <ol className="flex flex-col gap-4">
           {controls.map(({ icon: Icon, title, description }, index) => (
