@@ -2,7 +2,20 @@
 
 ## Run with Docker Compose
 
-Install and start Docker Desktop, then run the setup script from PowerShell:
+Install and start Docker Desktop, stop any Visual Studio container debugging
+session using port 5080, then launch all services with one PowerShell command:
+
+```powershell
+./start.ps1
+```
+
+This prepares local credentials automatically, builds the images, and starts
+PostgreSQL, the C# backend, and the frontend in that order. Compose waits for
+the database and backend health checks before starting dependent services.
+The first backend start downloads its language models and may take several
+minutes. Later starts reuse the existing database and downloaded models.
+
+For database setup only (for example, when debugging in Visual Studio), use:
 
 ```powershell
 ./setup-local.ps1
@@ -26,7 +39,7 @@ To generate or refresh the container environment file without starting the datab
 To run the whole application with Compose after setup:
 
 ```sh
-docker compose -p doc-reader up --build
+docker compose up -d --build --wait --wait-timeout 1800
 ```
 
 The frontend is available at `http://localhost:3000`, the API at `http://localhost:5080`, and PostgreSQL at `localhost:15432` by default (`POSTGRES_PORT` in `.env`). The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
@@ -38,6 +51,10 @@ the Docker network, so no browser CORS configuration is needed. Set
 code, rebuild with `docker compose -p doc-reader up -d --build frontend`.
 
 The app applies pending Entity Framework migrations during startup. Chat data is stored in PostgreSQL; document vectors remain in Qdrant. When running the app outside Compose, configure `ConnectionStrings__ChatDatabase` to point to a reachable PostgreSQL database before starting it.
+
+To stop the stack while keeping its data, use `docker compose down`.
+Use `docker compose logs -f` to follow service logs. Ollama and Qdrant are
+started automatically inside the backend container.
 
 ## Debug the container in Visual Studio
 

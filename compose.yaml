@@ -1,3 +1,5 @@
+name: doc-reader
+
 services:
   frontend:
     build:
@@ -5,7 +7,7 @@ services:
       dockerfile: Dockerfile
     depends_on:
       app:
-        condition: service_started
+        condition: service_healthy
     environment:
       BACKEND_ADDRESS: ${FRONTEND_BACKEND_ADDRESS:-app:8080}
     ports:
@@ -34,6 +36,13 @@ services:
       - ./doc-reader/documents:/app/documents
       - qdrant-storage:/var/lib/qdrant/storage
       - ollama-models:/var/lib/ollama/models
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://localhost:8080/"]
+      interval: 5s
+      timeout: 5s
+      # The first start downloads the local language and embedding models.
+      start_period: 30m
+      retries: 12
     restart: unless-stopped
 
   postgres:
@@ -43,7 +52,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-docreader}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
