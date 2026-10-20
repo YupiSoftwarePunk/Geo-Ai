@@ -37,7 +37,7 @@ services:
     ports:
       - "5080:8080"
     volumes:
-      - ./doc-reader/documents:/app/documents
+      - library:/app/documents
       - qdrant-storage:/var/lib/qdrant/storage
       - ollama-models:/var/lib/ollama/models
       - auth-keys:/app/keys
@@ -68,6 +68,8 @@ services:
     restart: unless-stopped
 
 volumes:
+  library:
+    name: doc-reader_library
   ollama-models:
   postgres-data:
   qdrant-storage:

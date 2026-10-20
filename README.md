@@ -101,9 +101,26 @@ does not reset an existing account password.
 
 ### 5. Add documents and check an answer
 
-Copy documents into **doc-reader/documents/** in this repository. Compose mounts
-that folder at `/app/documents`; nested folders are included. Its contents are
-ignored by Git, so a fresh clone contains no sample documents.
+The shared library lives in the Docker volume **doc-reader_library**, mounted
+at `/app/documents` in the backend. Compose creates it automatically on startup.
+With the app running, copy a file or a folder's contents into the library:
+
+```powershell
+# Add one file (replace the example path with your file).
+docker compose cp "C:/Users/you/Documents/manual.pdf" app:/app/documents/manual.pdf
+
+# Add all files and nested folders from the previous local document folder.
+docker compose cp ./doc-reader/documents/. app:/app/documents/
+
+# List the library contents.
+docker compose exec app find /app/documents -type f
+```
+
+Existing files in `doc-reader/documents/` are not moved automatically; use the
+folder-copy command above to migrate them. The trailing `/.` copies the folder's
+contents, including nested folders. Files persist when the backend container is
+replaced. The library is shared by all signed-in users and by the Compose and
+Visual Studio backend containers.
 
 Supported formats include `.txt`, `.md`, `.rtf`, `.csv`, `.tsv`, `.json`, `.xml`,
 `.html`, `.htm`, `.log`, `.yaml`, `.yml`, `.ini`, `.toml`, `.cs`, `.js`, `.ts`,
@@ -160,12 +177,15 @@ Compose uses project name `doc-reader` and these persistent volumes:
 
 | Volume | Contents |
 | --- | --- |
+| `doc-reader_library` | Original library documents used for document prompts |
 | `doc-reader_postgres-data` | Accounts, sessions, chats, and messages |
 | `doc-reader_ollama-models` | Downloaded AI models |
 | `doc-reader_qdrant-storage` | Document vectors |
 | `doc-reader_auth-keys` | Authentication cookie encryption keys |
 
-Original documents stay in the host folder `doc-reader/documents/`.
+The backend reads the library again for each prompt with documents enabled.
+Supported files are indexed for retrieval, and relevant excerpts are supplied
+to the model with the prompt.
 
 ## Stop, restart, update, and inspect
 
@@ -204,10 +224,11 @@ Unlike `start.ps1`, manual Compose commands respect any
 `FRONTEND_BACKEND_ADDRESS` override in your shell or `.env`. Use `app:8080`
 for the full Compose stack.
 
-**Destructive reset:** `docker compose down -v` deletes all four Compose volumes,
-including accounts, chats, downloaded models, vectors, and authentication keys.
-Use it only when intentionally discarding that data. It leaves the host documents
-folder and `.env` in place. Ordinary shutdown requires no `-v`.
+**Destructive reset:** `docker compose down -v` deletes all five Compose volumes,
+including library documents, accounts, chats, downloaded models, vectors, and
+authentication keys. Use it only when intentionally discarding that data. It
+leaves any original host files and `.env` in place. Ordinary shutdown requires
+no `-v`.
 
 ## Develop with Visual Studio and Vite
 
@@ -279,7 +300,8 @@ in this mode so the proxy continues to target Visual Studio.
 The Visual Studio profile uses separate volumes named `doc-reader-ollama`,
 `doc-reader-qdrant`, and `doc-reader-auth-keys`. Switching between debugging
 and Compose may download models again and require signing in again; both modes
-use the same PostgreSQL database prepared by setup.
+use the same PostgreSQL database prepared by setup and the same
+`doc-reader_library` document volume.
 
 To return to the full Compose stack, stop Visual Studio debugging and run
 `start.cmd`.
@@ -297,7 +319,7 @@ To return to the full Compose stack, stop Visual Studio debugging and run
 | Backend remains unhealthy on the first launch | Follow `docker compose logs -f app`; check model downloads, network access, and Ollama/Qdrant errors. Rerun the launcher after resolving the cause. |
 | Existing database login fails / `.env` is missing | Restore the credentials that initialized that database volume; changing the file alone cannot reset its password. |
 | Login fails after editing bootstrap credentials | Use the existing account credentials; bootstrap values do not update existing users. |
-| General chat works but document questions fail | Add supported, readable text files to `doc-reader/documents/` and check backend logs. |
+| General chat works but document questions fail | Copy supported, readable files into the library with `docker compose cp` (see step 5), enable the document toggle, and check backend logs. |
 | Frontend returns 502 | Check backend health and proxy target: `app:8080` for Compose or `host.docker.internal:5080` for Visual Studio. |
 | Inference fails with an out-of-memory error | Free GPU memory and inspect Ollama output in the backend logs. |
 
