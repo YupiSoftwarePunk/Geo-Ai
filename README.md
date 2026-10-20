@@ -29,7 +29,13 @@ To run the whole application with Compose after setup:
 docker compose -p doc-reader up --build
 ```
 
-The API is available at `http://localhost:5080`, and PostgreSQL is available to local tools at `localhost:15432` by default (`POSTGRES_PORT` in `.env`). The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
+The frontend is available at `http://localhost:3000`, the API at `http://localhost:5080`, and PostgreSQL at `localhost:15432` by default (`POSTGRES_PORT` in `.env`). The app receives the database connection string through `ConnectionStrings__ChatDatabase` (host `postgres` on the Compose network). Database data persists when containers are recreated; `docker compose down -v` removes the database volume.
+
+The separate `frontend` container builds the React application and serves it
+through Nginx. Browser requests to `/backend/` are forwarded to the C# app on
+the Docker network, so no browser CORS configuration is needed. Set
+`FRONTEND_PORT` in `.env` to change the frontend port. After changing frontend
+code, rebuild with `docker compose -p doc-reader up -d --build frontend`.
 
 The app applies pending Entity Framework migrations during startup. Chat data is stored in PostgreSQL; document vectors remain in Qdrant. When running the app outside Compose, configure `ConnectionStrings__ChatDatabase` to point to a reachable PostgreSQL database before starting it.
 
@@ -51,6 +57,21 @@ Start the container profile in Visual Studio after PostgreSQL is healthy. Keep
 the Compose `app` service stopped while debugging, since both use port 5080.
 Changing `.env` does not change the password of an existing database volume;
 use its existing credentials in that case.
+
+To run the frontend container against the backend started by Visual Studio,
+launch the backend profile first, then use PowerShell:
+
+```powershell
+$env:FRONTEND_BACKEND_ADDRESS = 'host.docker.internal:5080'
+docker compose -p doc-reader up -d --build --no-deps frontend
+Remove-Item Env:FRONTEND_BACKEND_ADDRESS
+```
+
+Open `http://localhost:3000`. The `--no-deps` option avoids starting a second
+backend on port 5080. For subsequent frontend rebuilds in this mode, use the same
+commands so its proxy continues to target the Visual Studio backend. To switch
+back to the full Compose stack, stop Visual Studio debugging and run
+`docker compose -p doc-reader up -d --build` without the override.
 
 ## Chat API
 

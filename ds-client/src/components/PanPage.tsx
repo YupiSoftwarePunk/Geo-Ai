@@ -11,13 +11,11 @@ export interface IPanPage {
 }
 
 export const PanPage: React.FC<IPanPage> = ({
-  id,
   title,
   icon,
   onClick,
   isDetailed,
   isSelected,
-  containedPage,
 }) => {
   const labelRef = useRef<HTMLSpanElement>(null);
   const [labelWidth, setLabelWidth] = useState(0);

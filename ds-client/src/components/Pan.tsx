@@ -15,7 +15,7 @@ export const Pan: React.FC<IPan> = ({
   pages = [],
   selectedPage,
 }) => {
-  const [Buttons, setButtons] = useState(buttons);
+  const [Buttons] = useState(buttons);
   const [Pages, setPages] = useState(pages);
   const [IsDetailed, setIsDetailed] = useState<boolean>(false);
 

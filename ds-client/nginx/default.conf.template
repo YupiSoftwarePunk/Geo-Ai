@@ -1,0 +1,46 @@
+upstream backend {
+    zone backend 64k;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    server ${BACKEND_ADDRESS} resolve;
+}
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location = /backend {
+        return 308 /backend/;
+    }
+
+    location /backend/ {
+        proxy_pass http://backend/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Local model generation can take several minutes.
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_next_upstream off;
+    }
+
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}

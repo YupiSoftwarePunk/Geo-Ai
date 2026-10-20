@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Pan } from "./components/Pan";
 import type { IPanButton } from "./components/PanButton";
 import { Cog, MessageSquare } from "lucide-react";
@@ -7,8 +7,8 @@ import type { IPanPage } from "./components/PanPage";
 import { ChatPage } from "./pages/ChatPage";
 
 function App() {
-  const [PanButtons, setPanButtons] = useState<IPanButton[]>([]);
-  const [PanPages, setPanPages] = useState<IPanPage[]>([
+  const [PanButtons] = useState<IPanButton[]>([]);
+  const [PanPages] = useState<IPanPage[]>([
     {
       id: 0,
       title: "Чат",
@@ -33,7 +33,7 @@ function App() {
   );
 
   return (
-    <main className="flex h-dvh overflow-hidden bg-(--paper)">
+    <main className="flex h-dvh overflow-hidden bg-(--paper) over">
       <Pan
         selectedPage={(id) => {
           setSelectedPageId(id);

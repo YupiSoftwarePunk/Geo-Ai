@@ -1,4 +1,17 @@
 services:
+  frontend:
+    build:
+      context: ./ds-client
+      dockerfile: Dockerfile
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      BACKEND_ADDRESS: ${FRONTEND_BACKEND_ADDRESS:-app:8080}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
+    restart: unless-stopped
+
   app:
     build:
       context: .

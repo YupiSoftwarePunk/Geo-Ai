@@ -1,4 +1,3 @@
-import { FileSearchCornerIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 interface ISwitchButton {
@@ -15,7 +14,7 @@ export const SwitchButton: React.FC<ISwitchButton> = ({
   icon,
   disabled,
 }) => {
-  const [State, setState] = useState<boolean>(false);
+  const [State, setState] = useState<boolean>(startState);
   return (
     <button
       onClick={() => {
