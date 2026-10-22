@@ -13,6 +13,8 @@ public class RagPipeline
 {
     private readonly OllamaApiClient _ollama;
     private readonly QdrantClient _qdrant;
+    private readonly int _contextLength;
+    private readonly string _keepAlive;
     private readonly SemaphoreSlim _indexGate = new(1, 1);
     private string? _indexedCorpusHash;
     private const string CollectionName = "documents";
@@ -25,8 +27,16 @@ public class RagPipeline
     private const int Overlap = 50;
     private const int EmbeddingBatchSize = 24;
 
-    public RagPipeline()
+    public RagPipeline(IConfiguration configuration)
     {
+        _contextLength = Math.Min(configuration.GetValue<int?>("OLLAMA_CONTEXT_LENGTH") ?? 4096, 4096);
+        if (_contextLength <= 0)
+        {
+            throw new InvalidOperationException("OLLAMA_CONTEXT_LENGTH must be a positive token count.");
+        }
+        // Retain the runner (and its reusable context cache) between requests.
+        // Ollama may still evict it under memory pressure; history remains in PostgreSQL.
+        _keepAlive = configuration["OLLAMA_KEEP_ALIVE"] ?? "-1m";
         var ollamaUrl = Environment.GetEnvironmentVariable("OLLAMA_URL") ?? "http://localhost:11434";
         var qdrantHost = Environment.GetEnvironmentVariable("QDRANT_HOST") ?? "localhost";
         var qdrantPort = int.TryParse(Environment.GetEnvironmentVariable("QDRANT_GRPC_PORT"), out var configuredPort)
@@ -95,6 +105,7 @@ public class RagPipeline
         IReadOnlyList<ConversationTurn> history,
         bool useDocuments,
         IReadOnlyList<SourceDocument> documents,
+        int? contextTokens = null,
         CancellationToken cancellationToken = default)
     {
         if (!useDocuments)
@@ -103,6 +114,7 @@ public class RagPipeline
                 userQuestion,
                 history,
                 "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.",
+                contextTokens,
                 cancellationToken);
             return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
         }
@@ -164,6 +176,7 @@ public class RagPipeline
                 userQuestion,
                 history,
                 systemPrompt,
+                contextTokens,
                 cancellationToken);
             var sources = retrieved.Select(item => item.Source)
                 .Where(source => !string.IsNullOrWhiteSpace(source))
@@ -289,7 +302,8 @@ public class RagPipeline
             Model = LlmModel,
             Prompt = prompt,
             Stream = false,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+            KeepAlive = _keepAlive,
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount, NumCtx = _contextLength }
         }, cancellationToken))
         {
             if (stream?.Response != null)
@@ -305,6 +319,7 @@ public class RagPipeline
         string userQuestion,
         IReadOnlyList<ConversationTurn> history,
         string systemPrompt,
+        int? contextTokens,
         CancellationToken cancellationToken)
     {
         var messages = new List<OllamaSharp.Models.Chat.Message>
@@ -324,7 +339,8 @@ public class RagPipeline
             Model = LlmModel,
             Messages = messages,
             Stream = false,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+            KeepAlive = _keepAlive,
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount, NumCtx = contextTokens ?? _contextLength }
         }, cancellationToken))
         {
             if (!string.IsNullOrEmpty(stream?.Message?.Content))

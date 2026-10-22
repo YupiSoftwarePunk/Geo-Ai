@@ -91,6 +91,12 @@ p { line-height: 1.65; }
 .chat-composer:focus-within { border-color: #8ca8d0; box-shadow: 0 0 0 3px #527cc510; }
 .chat-composer textarea { padding: 8px; border: 0; outline: none; color: var(--ink); min-height: 52px; }
 .chat-composer textarea::placeholder { color: #7e8ba1; }
+.context-control { display: flex; align-items: center; width: 100%; gap: 8px; padding: 0 8px; color: var(--muted); font-size: 11px; }
+.context-control label { color: var(--ink); font-weight: 500; white-space: nowrap; }
+.context-control output { order: 2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.context-control input { order: 1; flex: 1; min-width: 0; height: 20px; accent-color: var(--pan-surface); cursor: pointer; }
+.context-control input:disabled { cursor: default; opacity: .5; }
+.context-control input:focus-visible { outline: 2px solid #527cc5; outline-offset: 3px; border-radius: 4px; }
 .chat-composer button[aria-pressed] { padding: 8px 10px; border-radius: 8px; }
 .chat-composer button[aria-pressed="false"] { color: #5c7399; background: #f2f5fb; border-color: #e3eaf5; }
 .chat-composer button[aria-pressed] p { font-weight: 500; font-size: 11px; }

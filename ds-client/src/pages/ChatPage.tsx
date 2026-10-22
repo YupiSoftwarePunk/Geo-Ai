@@ -22,6 +22,7 @@ export const ChatPage = () => {
   const [chatId, setChatId] = useState<string>();
   const [prompt, setPrompt] = useState("");
   const [useDocuments, setUseDocuments] = useState(false);
+  const [contextTokens, setContextTokens] = useState(4096);
   const [messageBeingSent, setMessageBeingSent] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -111,7 +112,7 @@ export const ChatPage = () => {
         activeChatId = chat.id;
         setChatId(chat.id);
       }
-      reply = await chatsApi.sendMessage(activeChatId, { prompt: content, useDocuments });
+      reply = await chatsApi.sendMessage(activeChatId, { prompt: content, useDocuments, contextTokens });
       setPrompt("");
     } catch (error) {
       setError(errorText(error));
@@ -226,6 +227,23 @@ export const ChatPage = () => {
                 ? <Loader2 className="size-6 animate-spin" />
                 : <SendHorizonal className="size-6 group-active:text-(--white)" />}
             </button>
+          </div>
+          <div className="context-control">
+            <label htmlFor="context-tokens">Контекст</label>
+            <output htmlFor="context-tokens">{contextTokens.toLocaleString("ru-RU")} токенов</output>
+            <input
+              id="context-tokens"
+              type="range"
+              min={1024}
+              max={4096}
+              step={1024}
+              value={contextTokens}
+              onChange={(event) => setContextTokens(Number(event.target.value))}
+              disabled={busy}
+              aria-describedby="context-tokens-help"
+              aria-valuetext={`${contextTokens.toLocaleString("ru-RU")} токенов`}
+            />
+            <p id="context-tokens-help" className="sr-only">История, документы и ответ. Больше контекст — больше памяти GPU.</p>
           </div>
         </div>
       </form>

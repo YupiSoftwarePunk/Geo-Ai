@@ -93,6 +93,7 @@ public sealed class ChatService(
         Guid chatId,
         string prompt,
         bool useDocuments,
+        int? contextTokens,
         CancellationToken cancellationToken)
     {
         var chatLock = ChatLocks.GetOrAdd(chatId, static _ => new SemaphoreSlim(1, 1));
@@ -172,6 +173,7 @@ public sealed class ChatService(
                     history,
                     useDocuments,
                     documents,
+                    contextTokens,
                     cancellationToken);
 
                 assistantMessage.Content = result.Answer;

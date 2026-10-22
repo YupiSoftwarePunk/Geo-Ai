@@ -14,6 +14,7 @@ const chat = await chatsApi.create({ title: "My chat" });
 const reply = await chatsApi.sendMessage(chat.id, {
   prompt: "Summarize the documents",
   useDocuments: true,
+  contextTokens: 4096,
 });
 const messages = await chatsApi.getMessages(chat.id, { limit: 50 });
 const olderMessages = await chatsApi.getMessages(chat.id, {
@@ -22,6 +23,11 @@ const olderMessages = await chatsApi.getMessages(chat.id, {
 });
 const answer = await queryApi.query({ prompt: "Hello", useDocuments: false });
 ```
+
+`contextTokens` optionally overrides the model context window for this message
+only (1,024–4,096 tokens, including prompt, history, documents, and output).
+Omitting it uses the backend's `OLLAMA_CONTEXT_LENGTH` setting. Invalid values
+return HTTP 400 before saving the message.
 
 `useDocuments` defaults to `true` on the server. Message history arrives in
 chronological order. Sending a chat message saves the user message and assistant

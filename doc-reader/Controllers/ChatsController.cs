@@ -65,6 +65,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
                 chatId,
                 request.Prompt,
                 request.UseDocuments,
+                request.ContextTokens,
                 cancellationToken);
             return response is null ? NotFound() : Ok(response);
         }

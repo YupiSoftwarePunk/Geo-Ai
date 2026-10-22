@@ -2,7 +2,7 @@ FROM node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --include=dev --include=optional
 
 COPY . .
 ENV VITE_API_BASE_URL=/backend

@@ -42,8 +42,14 @@ $composeArgs = @('compose', '--project-directory', $PSScriptRoot,
 $previousBackendAddress = $env:FRONTEND_BACKEND_ADDRESS
 try {
     $env:FRONTEND_BACKEND_ADDRESS = 'app:8080'
-    & docker @composeArgs up -d --build --wait --wait-timeout 1800
+    & docker @composeArgs build
     if ($LASTEXITCODE -ne 0) {
+        throw 'Application images could not be built. See the build error above. Containers have not been started by this step.'
+    }
+    & docker @composeArgs up -d --no-build --wait --wait-timeout 1800
+    if ($LASTEXITCODE -ne 0) {
+        & docker @composeArgs ps -a
+        & docker @composeArgs logs --tail 80 app frontend
         throw 'The stack could not become ready. Check docker compose logs. The initial model download may take several minutes.'
     }
     & docker @composeArgs ps

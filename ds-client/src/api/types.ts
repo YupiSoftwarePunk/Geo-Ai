@@ -5,6 +5,8 @@ export interface CreateChatRequest {
 export interface SendChatMessageRequest {
   prompt: string;
   useDocuments?: boolean;
+  /** Total context window (prompt, history, documents and output), 1024–4096 tokens. */
+  contextTokens?: number;
 }
 
 export interface ChatDetailResponse {

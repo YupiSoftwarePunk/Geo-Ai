@@ -82,6 +82,13 @@ if ($containerContents.Contains("`r") -or $containerContents.TrimEnd("`n").Conta
     throw 'Database credentials cannot contain line breaks in a Docker environment file.'
 }
 $containerContents += "INITIAL_ADMIN_USERNAME=$($config.services.app.environment.INITIAL_ADMIN_USERNAME)`nINITIAL_ADMIN_PASSWORD=$($config.services.app.environment.INITIAL_ADMIN_PASSWORD)`n"
+foreach ($settingName in @('OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_FLASH_ATTENTION')) {
+    $settingValue = [string]$config.services.app.environment.$settingName
+    if ($settingValue -match '[\r\n]') {
+        throw "$settingName cannot contain line breaks in a Docker environment file."
+    }
+    $containerContents += "$settingName=$settingValue`n"
+}
 if (-not (Test-Path -LiteralPath $containerEnvPath) -or
     [System.IO.File]::ReadAllText($containerEnvPath) -cne $containerContents) {
     [System.IO.File]::WriteAllText($containerEnvPath, $containerContents, $utf8)
