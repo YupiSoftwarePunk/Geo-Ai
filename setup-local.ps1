@@ -28,7 +28,7 @@ if (-not (Test-Path -LiteralPath $envPath)) {
     $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
     try { $generator.GetBytes($randomBytes) } finally { $generator.Dispose() }
     $password = [System.BitConverter]::ToString($randomBytes).Replace('-', '').ToLowerInvariant()
-    $envContents = "POSTGRES_DB=docreader`nPOSTGRES_USER=docreader`nPOSTGRES_PORT=15432`nPOSTGRES_PASSWORD=$password`n"
+    $envContents = "POSTGRES_DB=docreader`nPOSTGRES_USER=docreader`nPOSTGRES_PASSWORD=$password`n"
     # CreateNew also protects against overwriting a file created by another launch.
     $stream = [System.IO.File]::Open($envPath, [System.IO.FileMode]::CreateNew)
     try {
@@ -97,6 +97,14 @@ Write-Host 'Container environment file is ready. Both environment files are igno
 
 if ($SkipDatabaseStart) { return }
 
+# Visual Studio joins both networks even when setup starts only PostgreSQL.
+$frontendNetworks = & docker network ls --filter 'name=^doc-reader_frontend$' --format '{{.Name}}'
+if ($LASTEXITCODE -ne 0) { throw 'Could not check the frontend Docker network.' }
+if (-not $frontendNetworks) {
+    & docker network create --driver bridge --label com.docker.compose.project=doc-reader --label com.docker.compose.network=frontend doc-reader_frontend | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the frontend Docker network.' }
+}
+
 # This volume is external to Compose so removing/recreating the stack cannot
 # delete the database. Creation is idempotent and reuses all existing data.
 & docker volume create doc-reader_postgres-data | Out-Null
@@ -106,7 +114,7 @@ if ($LASTEXITCODE -ne 0) {
 
 & docker @composeArgs up -d --wait --wait-timeout 120 postgres
 if ($LASTEXITCODE -ne 0) {
-    throw 'PostgreSQL could not start. Check Docker Desktop and POSTGRES_PORT in .env. Database data was not removed.'
+    throw 'PostgreSQL could not start. Check Docker Desktop and docker compose logs postgres. Database data was not removed.'
 }
 
 # Read the password inside the container, without printing it or putting it in

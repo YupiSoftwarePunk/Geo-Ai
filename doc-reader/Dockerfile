@@ -1,7 +1,7 @@
-FROM ollama/ollama:latest AS ollama
-FROM qdrant/qdrant:v1.19.1 AS qdrant
+FROM ollama/ollama@sha256:2b8eecdb85aa6ea67c381c8ecffec04b2658496cf2821a8f88b0485bdff198e8 AS ollama
+FROM qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10 AS qdrant
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca AS base
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libopenblas0 libunwind8 libvulkan1 \
@@ -9,6 +9,7 @@ RUN apt-get update \
 COPY --from=ollama /bin/ollama /usr/local/bin/ollama
 COPY --from=ollama /usr/lib/ollama /usr/local/lib/ollama
 COPY --from=qdrant /qdrant /qdrant
+COPY --chmod=755 doc-reader/healthcheck.sh /usr/local/bin/doc-reader-healthcheck
 RUN test -x /usr/local/lib/ollama/llama-server
 RUN mkdir -p /app/documents /app/keys /var/lib/ollama/models /var/lib/qdrant/storage /qdrant/storage/audit /qdrant/snapshots/tmp \
     && chown -R $APP_UID:$APP_UID /app/documents /app/keys /var/lib/ollama /var/lib/qdrant /qdrant/storage /qdrant/snapshots \
@@ -33,9 +34,11 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     QDRANT__STORAGE__STORAGE_PATH=/var/lib/qdrant/storage \
     RUST_BACKTRACE=1
 EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=8s --start-period=30m --retries=3 \
+    CMD ["/usr/local/bin/doc-reader-healthcheck"]
 USER $APP_UID
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["doc-reader/doc-reader.csproj", "doc-reader/"]
