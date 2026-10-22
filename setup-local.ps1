@@ -97,6 +97,13 @@ Write-Host 'Container environment file is ready. Both environment files are igno
 
 if ($SkipDatabaseStart) { return }
 
+# This volume is external to Compose so removing/recreating the stack cannot
+# delete the database. Creation is idempotent and reuses all existing data.
+& docker volume create doc-reader_postgres-data | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw 'Could not prepare the persistent database volume. Existing database data was not removed.'
+}
+
 & docker @composeArgs up -d --wait --wait-timeout 120 postgres
 if ($LASTEXITCODE -ne 0) {
     throw 'PostgreSQL could not start. Check Docker Desktop and POSTGRES_PORT in .env. Database data was not removed.'

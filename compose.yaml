@@ -75,5 +75,8 @@ volumes:
     name: doc-reader_library
   ollama-models:
   postgres-data:
+    # Managed outside Compose so even `docker compose down -v` preserves the database.
+    name: doc-reader_postgres-data
+    external: true
   qdrant-storage:
   auth-keys:

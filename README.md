@@ -205,7 +205,7 @@ Compose uses project name `doc-reader` and these persistent volumes:
 | Volume | Contents |
 | --- | --- |
 | `doc-reader_library` | Original library documents used for document prompts |
-| `doc-reader_postgres-data` | Accounts, sessions, chats, and messages |
+| `doc-reader_postgres-data` | Accounts, sessions, chats, and messages; external volume preserved when Compose removes the stack |
 | `doc-reader_ollama-models` | Downloaded AI models |
 | `doc-reader_qdrant-storage` | Document vectors |
 | `doc-reader_auth-keys` | Authentication cookie encryption keys |
@@ -258,11 +258,17 @@ Unlike `start.ps1`, manual Compose commands respect any
 `FRONTEND_BACKEND_ADDRESS` override in your shell or `.env`. Use `app:8080`
 for the full Compose stack.
 
-**Destructive reset:** `docker compose down -v` deletes all five Compose volumes,
-including library documents, accounts, chats, downloaded models, vectors, and
-authentication keys. Use it only when intentionally discarding that data. It
-leaves any original host files and `.env` in place. Ordinary shutdown requires
-no `-v`.
+Database data lives in the external volume **doc-reader_postgres-data**, created
+by `setup-local.ps1` on first launch. Container rebuilds, replacements, and
+`docker compose down` reuse it. Even `docker compose down -v` leaves this
+database volume intact. Existing installations reuse the same volume without
+moving or resetting records. Keep the original `.env` credentials.
+
+**Other saved data:** `docker compose down -v` still deletes the Compose-managed
+library, model, vector, and authentication-key volumes. Ordinary shutdown
+requires no `-v`. Explicitly deleting the external database volume or resetting
+Docker Desktop storage can still erase the database; volume persistence is not
+a backup.
 
 ## Develop with Visual Studio and Vite
 
