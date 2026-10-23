@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Authorization;
 using doc_reader.Infrastructure.Health;
 
 namespace doc_reader.Controllers;
 
 [ApiController]
 [Route("health")]
+[AllowAnonymous]
 public class HealthController : ControllerBase
 {
     private readonly HealthCheckService _healthCheckService;

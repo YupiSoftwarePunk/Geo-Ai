@@ -11,13 +11,11 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using doc_reader.Infrastructure.Health;
 using System.Threading.RateLimiting;
 
-
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("ChatDatabase")
-    ?? throw new InvalidOperationException(
-        "ConnectionStrings:ChatDatabase is required. Configure PostgreSQL using the environment variable " +
-        "ConnectionStrings__ChatDatabase.");
+DotNetEnv.Env.Load();
+
+var connectionString = Environment.GetEnvironmentVariable("DATABASE_CONNECTION_STRING");
 
 builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddSingleton<RagPipeline>();
@@ -77,7 +75,18 @@ await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<AccountService>().BootstrapAsync(app.Configuration);
 }
 
-app.UseRouting();
+app.MapGet("/health/live", 
+    async (Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService healthService, HttpContext ctx) =>{ 
+    var report = await healthService.CheckHealthAsync(reg => reg.Tags.Contains("live"));
+    await doc_reader.Infrastructure.Health.HealthCheckResponseWriter.WriteJsonResponse(ctx, report);
+}).AllowAnonymous();
+
+app.MapGet("/health/ready", async (Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService healthService, HttpContext ctx) => 
+{
+    var report = await healthService.CheckHealthAsync(reg => reg.Tags.Contains("ready"));
+    await doc_reader.Infrastructure.Health.HealthCheckResponseWriter.WriteJsonResponse(ctx, report);
+}).AllowAnonymous();
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
