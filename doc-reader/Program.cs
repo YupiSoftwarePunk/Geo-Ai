@@ -7,7 +7,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using doc_reader.Infrastructure.Health;
 using System.Threading.RateLimiting;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -56,6 +59,15 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
+// Register health checks (PostgreSQL + RagPipeline + self)
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<ChatDbContext>(
+        name: "postgres",
+        failureStatus: HealthStatus.Unhealthy,
+        tags: new[] { "ready" })
+    .AddCheck<RagPipelineHealthCheck>("rag-pipeline", tags: new[] { "ready" })
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: new[] { "live" });
+
 var app = builder.Build();
 
 await using (var scope = app.Services.CreateAsyncScope())
@@ -69,6 +81,8 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+
+// Health endpoints are now provided by HealthController
 app.Use(async (context, next) =>
 {
     context.Response.Headers.CacheControl = "no-store";
