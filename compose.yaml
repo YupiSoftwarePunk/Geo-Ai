@@ -44,7 +44,7 @@ services:
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       AUTH_REQUIRE_HTTPS: ${AUTH_REQUIRE_HTTPS:-false}
       DataProtection__KeyPath: /app/keys
-    gpus: all
+    # gpus: all
     ports:
       - "127.0.0.1:5080:8080"
     networks:
