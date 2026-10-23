@@ -75,23 +75,15 @@ await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<AccountService>().BootstrapAsync(app.Configuration);
 }
 
-app.MapGet("/health/live", 
-    async (Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService healthService, HttpContext ctx) =>{ 
-    var report = await healthService.CheckHealthAsync(reg => reg.Tags.Contains("live"));
-    await doc_reader.Infrastructure.Health.HealthCheckResponseWriter.WriteJsonResponse(ctx, report);
-}).AllowAnonymous();
+// 1. Сначала маршрутизация, чтобы система определила эндпоинты и атрибуты ([AllowAnonymous])
+app.UseRouting();
 
-app.MapGet("/health/ready", async (Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService healthService, HttpContext ctx) => 
-{
-    var report = await healthService.CheckHealthAsync(reg => reg.Tags.Contains("ready"));
-    await doc_reader.Infrastructure.Health.HealthCheckResponseWriter.WriteJsonResponse(ctx, report);
-}).AllowAnonymous();
-
+// 2. Аутентификация и авторизация
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
-// Health endpoints are now provided by HealthController
+// 3. Кастомный middleware безопасности
 app.Use(async (context, next) =>
 {
     context.Response.Headers.CacheControl = "no-store";
@@ -174,7 +166,9 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
     }
 }).RequireAuthorization();
 
+// 4. Маппинг контроллеров (включает HealthController с путями /health/live и /health/ready)
 app.MapControllers();
+
 app.Run();
 
 internal sealed record QueryRequest(string? Prompt, bool UseDocuments = true);

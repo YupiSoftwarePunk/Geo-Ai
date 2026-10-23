@@ -26,8 +26,8 @@ public sealed class AccountService(ChatDbContext database, IPasswordHasher<AppUs
     {
         if (await database.Users.AnyAsync()) return;
         await using var transaction = await database.Database.BeginTransactionAsync();
-        var username = configuration["INITIAL_ADMIN_USERNAME"] ?? "admin";
-        var password = configuration["INITIAL_ADMIN_PASSWORD"];
+        var username = Environment.GetEnvironmentVariable("INITIAL_ADMIN_USERNAME") ?? "admin";
+        var password = Environment.GetEnvironmentVariable("INITIAL_ADMIN_PASSWORD");
         if (!Regex.IsMatch(username, @"\A[a-zA-Z0-9_.-]{3,100}\z") || password is null || password.Length is < 12 or > 128)
             throw new InvalidOperationException("For the first launch, run setup-local.ps1 to configure INITIAL_ADMIN_USERNAME and INITIAL_ADMIN_PASSWORD (12–128 characters). No default password is provided.");
         var admin = CreateUser(username, password, "admin");
