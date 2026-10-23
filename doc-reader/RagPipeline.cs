@@ -145,7 +145,7 @@ public class RagPipeline
                 Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
             }, cancellationToken);
 
-            var searchResult = await _qdrant.SearchAsync(
+            var searchResult = await _qdrant.QueryAsync(
                 CollectionName,
                 queryEmbedding.Embeddings[0].ToArray(),
                 limit: 5,
@@ -259,7 +259,7 @@ public class RagPipeline
             Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
         }, cancellationToken);
 
-        var searchResult = await _qdrant.SearchAsync(
+        var searchResult = await _qdrant.QueryAsync(
             CollectionName,
             queryEmbedding.Embeddings[0].ToArray(),
             limit: 5,
