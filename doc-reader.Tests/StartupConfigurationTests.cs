@@ -1,0 +1,79 @@
+using System.Diagnostics;
+using doc_reader.Data;
+using doc_reader.Infrastructure.Configuration;
+using Xunit;
+
+namespace doc_reader.Tests;
+
+public sealed class StartupConfigurationTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Host=localhost;Port=AUDIT_SYNTHETIC_SECRET;Password=AUDIT_SYNTHETIC_SECRET")]
+    [InlineData("Host=localhost;Password=AUDIT_SYNTHETIC_SECRET")]
+    public async Task InvalidConfigurationStopsBeforeMigrationsWithoutExposingValues(string? value)
+    {
+        var result = await RunAsync(value);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Configuration error:", result.Output);
+        Assert.Contains(DatabaseConfiguration.EnvironmentKey, result.Output);
+        Assert.DoesNotContain("AUDIT_SYNTHETIC_SECRET", result.Output);
+        Assert.DoesNotContain("Unhandled exception", result.Output);
+        Assert.DoesNotContain("Microsoft.EntityFrameworkCore", result.Output);
+        Assert.DoesNotContain("Now listening", result.Output);
+    }
+
+    [Fact]
+    public async Task MalformedDotenvIsAlsoSanitizedAtStartup()
+    {
+        var result = await RunAsync(null, "INVALID LINE AUDIT_SYNTHETIC_SECRET\n");
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Could not load the local .env", result.Output);
+        Assert.DoesNotContain("AUDIT_SYNTHETIC_SECRET", result.Output);
+        Assert.DoesNotContain("Unhandled exception", result.Output);
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunAsync(string? value, string? dotenv = null)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "geo-ai-startup-tests-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            if (dotenv is not null) await File.WriteAllTextAsync(Path.Combine(directory, ".env"), dotenv);
+            var start = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            start.ArgumentList.Add(typeof(ChatDbContext).Assembly.Location);
+            start.Environment.Remove(DatabaseConfiguration.EnvironmentKey);
+            start.Environment.Remove("ConnectionStrings:ChatDatabase");
+            start.Environment.Remove("DATABASE_CONNECTION_STRING");
+            start.Environment["DOTNET_ENVIRONMENT"] = "Production";
+            start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+            start.Environment["START_LOCAL_SERVICES"] = "false";
+            if (value is not null) start.Environment[DatabaseConfiguration.EnvironmentKey] = value;
+            using var process = Process.Start(start)!;
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
+            }
+            return (process.ExitCode, await stdout + await stderr);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}

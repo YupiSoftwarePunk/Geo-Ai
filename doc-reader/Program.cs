@@ -10,12 +10,31 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using doc_reader.Infrastructure.Health;
 using System.Threading.RateLimiting;
+using doc_reader.Infrastructure.Configuration;
 
+try
+{
+    LocalEnvironment.Load();
+}
+catch (ApplicationConfigurationException exception)
+{
+    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Environment.ExitCode = 1;
+    return;
+}
 var builder = WebApplication.CreateBuilder(args);
 
-DotNetEnv.Env.Load();
-
-var connectionString = Environment.GetEnvironmentVariable("DATABASE_CONNECTION_STRING");
+string connectionString;
+try
+{
+    connectionString = DatabaseConfiguration.GetConnectionString(builder.Configuration);
+}
+catch (ApplicationConfigurationException exception)
+{
+    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Environment.ExitCode = 1;
+    return;
+}
 
 builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddSingleton<RagPipeline>();

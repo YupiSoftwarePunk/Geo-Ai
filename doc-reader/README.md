@@ -14,7 +14,7 @@
   INITIAL_ADMIN_USERNAME=admin
   INITIAL_ADMIN_PASSWORD=admin123
   ```
-  Переменная `POSTGRES_PASSWORD` обязательна – её используют Docker‑compose и бекенд для построения строки подключения к PostgreSQL.
+  Переменная `POSTGRES_PASSWORD` обязательна для Docker Compose. Compose передаёт backend готовую строку в `ConnectionStrings__ChatDatabase`; при прямом запуске её нужно задать отдельно.
 
 ## Запуск полного стека через Docker Compose
 1. Откройте терминал в корневой папке проекта (`C:\\Users\\Denis\\Documents\\Geo-AI\\Geo-AI`).
@@ -40,10 +40,10 @@
    Чтобы также удалить сохранённые данные PostgreSQL, добавьте `-v`.
 
 ## Запуск бекенда без Docker (для отладки)
-1. Убедитесь, что в `.env` прописан корректный `POSTGRES_PASSWORD`.
-2. При желании задайте строку подключения к локальному PostgreSQL:
+1. Подготовьте доступный PostgreSQL. База из текущего Compose не публикует порт на host.
+2. Обязательно задайте строку подключения к этой БД:
    ```powershell
-   $Env:DATABASE_CONNECTION_STRING = "Host=localhost;Port=5432;Database=docreader;Username=postgres;Password=ВашПароль"
+   $Env:ConnectionStrings__ChatDatabase = "Host=localhost;Port=5432;Database=docreader;Username=postgres;Password=ВашПароль"
    ```
 3. Из корня репозитория выполните:
    ```powershell
