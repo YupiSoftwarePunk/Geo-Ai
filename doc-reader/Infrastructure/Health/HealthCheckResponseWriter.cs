@@ -9,17 +9,18 @@ internal static class HealthCheckResponseWriter
     public static async Task WriteJsonResponse(HttpContext context, HealthReport report)
     {
         context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.StatusCode = report.Status == HealthStatus.Healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
+        context.Response.Headers.CacheControl = "no-store";
         var options = new JsonSerializerOptions { WriteIndented = true };
         var json = JsonSerializer.Serialize(new
         {
             status = report.Status.ToString(),
+            requestId = context.TraceIdentifier,
             results = report.Entries.ToDictionary(e => e.Key, e => new
             {
-                status = e.Value.Status.ToString(),
-                description = e.Value.Description,
-                error = e.Value.Exception?.Message
+                status = e.Value.Status.ToString()
             })
         }, options);
-        await context.Response.WriteAsync(json);
+        await context.Response.WriteAsync(json, context.RequestAborted);
     }
 }

@@ -187,10 +187,10 @@ public sealed class ChatService(
 
                 return ToResponse(assistantMessage);
             }
-            catch (Exception exception)
+            catch (Exception)
             {
                 assistantMessage.Status = ChatMessageStatus.Failed;
-                assistantMessage.Error = Truncate(exception.Message, 2000);
+                assistantMessage.Error = "Не удалось получить ответ. Повторите запрос позже.";
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
                 try

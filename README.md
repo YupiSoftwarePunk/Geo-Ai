@@ -4,6 +4,9 @@ A local document assistant with a React frontend, an ASP.NET Core (.NET 10)
 backend, PostgreSQL for accounts and chat history, Ollama for AI inference,
 and Qdrant for document vectors.
 
+For backend-only startup, health endpoints, request IDs and isolated diagnostics tests,
+see [the backend guide](doc-reader/README.md).
+
 ## Launch from scratch on Windows
 
 ### 1. Install the prerequisites

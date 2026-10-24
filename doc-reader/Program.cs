@@ -7,10 +7,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using doc_reader.Infrastructure.Health;
 using System.Threading.RateLimiting;
 using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Diagnostics;
+using doc_reader.Controllers;
+using Microsoft.AspNetCore.Mvc.Controllers;
 
 try
 {
@@ -25,9 +27,11 @@ catch (ApplicationConfigurationException exception)
 var builder = WebApplication.CreateBuilder(args);
 
 string connectionString;
+HealthProbeOptions healthProbes;
 try
 {
     connectionString = DatabaseConfiguration.GetConnectionString(builder.Configuration);
+    healthProbes = HealthProbeOptions.FromConfiguration(builder.Configuration);
 }
 catch (ApplicationConfigurationException exception)
 {
@@ -40,6 +44,9 @@ builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connec
 builder.Services.AddSingleton<RagPipeline>();
 builder.Services.AddScoped<doc_reader.Services.ChatService>();
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+    context.ProblemDetails.Extensions["requestId"] = context.HttpContext.TraceIdentifier);
+builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
@@ -63,8 +70,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
     options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
-    options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices
-        .GetRequiredService<AccountService>().ValidateSessionAsync(context);
+    options.Events.OnValidatePrincipal = context =>
+    {
+        // Anonymous health probes must not query the session database, even when a browser sends a cookie.
+        if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerTypeInfo.AsType() == typeof(HealthController))
+            return Task.CompletedTask;
+        return context.HttpContext.RequestServices.GetRequiredService<AccountService>().ValidateSessionAsync(context);
+    };
 });
 builder.Services.AddAuthorization(options => options.FallbackPolicy =
     new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
@@ -76,14 +88,7 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
-// Register health checks (PostgreSQL + RagPipeline + self)
-builder.Services.AddHealthChecks()
-    .AddDbContextCheck<ChatDbContext>(
-        name: "postgres",
-        failureStatus: HealthStatus.Unhealthy,
-        tags: new[] { "ready" })
-    .AddCheck<RagPipelineHealthCheck>("rag-pipeline", tags: new[] { "ready" })
-    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: new[] { "live" });
+builder.Services.AddServiceHealth(healthProbes);
 
 var app = builder.Build();
 
@@ -94,7 +99,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<AccountService>().BootstrapAsync(app.Configuration);
 }
 
-// 1. Сначала маршрутизация, чтобы система определила эндпоинты и атрибуты ([AllowAnonymous])
+// Correlation must cover routing, authentication and all early rejections.
+app.UseMiddleware<RequestDiagnosticsMiddleware>();
 app.UseRouting();
 
 // 2. Аутентификация и авторизация
@@ -113,7 +119,7 @@ app.Use(async (context, next) =>
         catch (AntiforgeryValidationException)
         {
             context.Response.StatusCode = 400;
-            await context.Response.WriteAsJsonAsync(new { error = "Недействительный токен защиты запроса. Обновите страницу." });
+            await context.Response.WriteAsJsonAsync(new { error = "Недействительный токен защиты запроса. Обновите страницу.", requestId = context.TraceIdentifier });
             return;
         }
     }
@@ -180,7 +186,6 @@ app.MapPost("/query", async (QueryRequest request, CancellationToken cancellatio
         app.Logger.LogError(exception, "Document query failed while {FailedStep}.", failedStep);
         return Results.Problem(
             title: "The document query could not be completed.",
-            detail: $"Failed while {failedStep}: {exception.Message}",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }).RequireAuthorization();

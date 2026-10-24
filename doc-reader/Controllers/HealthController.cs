@@ -11,27 +11,25 @@ namespace doc_reader.Controllers;
 public class HealthController : ControllerBase
 {
     private readonly HealthCheckService _healthCheckService;
-    private readonly ILogger<HealthController> _logger;
 
-    public HealthController(HealthCheckService healthCheckService, ILogger<HealthController> logger)
+    public HealthController(HealthCheckService healthCheckService)
     {
         _healthCheckService = healthCheckService;
-        _logger = logger;
     }
 
     // Liveness probe – minimal check indicating the app is running
     [HttpGet("live")]
-    public async Task Live()
+    public async Task Live(CancellationToken cancellationToken)
     {
-        var report = await _healthCheckService.CheckHealthAsync(registration => registration.Tags.Contains("live"));
+        var report = await _healthCheckService.CheckHealthAsync(registration => registration.Tags.Contains("live"), cancellationToken);
         await HealthCheckResponseWriter.WriteJsonResponse(HttpContext, report);
     }
 
-    // Readiness probe – checks dependencies (DB, RAG pipeline)
+    // Readiness probes connectivity, not inference quality or model availability.
     [HttpGet("ready")]
-    public async Task Ready()
+    public async Task Ready(CancellationToken cancellationToken)
     {
-        var report = await _healthCheckService.CheckHealthAsync(registration => registration.Tags.Contains("ready"));
+        var report = await _healthCheckService.CheckHealthAsync(registration => registration.Tags.Contains("ready"), cancellationToken);
         await HealthCheckResponseWriter.WriteJsonResponse(HttpContext, report);
     }
 }

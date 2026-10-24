@@ -86,7 +86,6 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
             logger.LogError(exception, "Chat message generation failed for chat {ChatId}.", chatId);
             return Problem(
                 title: "The chat message could not be completed.",
-                detail: exception.Message,
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }
