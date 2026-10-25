@@ -33,7 +33,23 @@ public sealed class StartupConfigurationTests
         Assert.DoesNotContain("Unhandled exception", result.Output);
     }
 
-    private static async Task<(int ExitCode, string Output)> RunAsync(string? value, string? dotenv = null)
+    [Theory]
+    [InlineData("OLLAMA_MODEL", "SYNTHETIC_SECRET --flag")]
+    [InlineData("QDRANT_GRPC_PORT", "SYNTHETIC_SECRET")]
+    [InlineData("RAG_CHUNK_OVERLAP", "99999")]
+    [InlineData("START_LOCAL_SERVICES", "SYNTHETIC_SECRET")]
+    [InlineData("AUTH_REQUIRE_HTTPS", "SYNTHETIC_SECRET")]
+    public async Task ModelAndStorageConfigurationFailsBeforeDatabaseAccess(string key, string value)
+    {
+        var result = await RunAsync("Host=127.0.0.1;Port=1;Database=audit;Username=audit", setting: new(key, value));
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains(key, result.Output);
+        Assert.DoesNotContain("SYNTHETIC_SECRET", result.Output);
+        Assert.DoesNotContain("Unhandled exception", result.Output);
+        Assert.DoesNotContain("Microsoft.EntityFrameworkCore", result.Output);
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunAsync(string? value, string? dotenv = null, KeyValuePair<string, string>? setting = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "geo-ai-startup-tests-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);
@@ -56,6 +72,7 @@ public sealed class StartupConfigurationTests
             start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
             start.Environment["START_LOCAL_SERVICES"] = "false";
             if (value is not null) start.Environment[DatabaseConfiguration.EnvironmentKey] = value;
+            if (setting.HasValue) start.Environment[setting.Value.Key] = setting.Value.Value;
             using var process = Process.Start(start)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();

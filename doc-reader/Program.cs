@@ -28,10 +28,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 string connectionString;
 HealthProbeOptions healthProbes;
+BackendOptions backendOptions;
 try
 {
     connectionString = DatabaseConfiguration.GetConnectionString(builder.Configuration);
-    healthProbes = HealthProbeOptions.FromConfiguration(builder.Configuration);
+    backendOptions = BackendOptions.Read(builder.Configuration, builder.Environment.ContentRootPath);
+    healthProbes = HealthProbeOptions.FromConfiguration(builder.Configuration, backendOptions.Endpoints);
+    backendOptions.Storage.Prepare();
 }
 catch (ApplicationConfigurationException exception)
 {
@@ -41,6 +44,7 @@ catch (ApplicationConfigurationException exception)
 }
 
 builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddSingleton(backendOptions);
 builder.Services.AddSingleton<RagPipeline>();
 builder.Services.AddScoped<doc_reader.Services.ChatService>();
 builder.Services.AddControllers();
@@ -51,8 +55,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddDataProtection().SetApplicationName("doc-reader")
-    .PersistKeysToFileSystem(new DirectoryInfo(builder.Configuration["DataProtection:KeyPath"]
-        ?? Path.Combine(builder.Environment.ContentRootPath, ".keys")));
+    .PersistKeysToFileSystem(new DirectoryInfo(backendOptions.Storage.KeyPath));
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
@@ -64,7 +67,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.Cookie.Name = "doc-reader.session";
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
-    options.Cookie.SecurePolicy = builder.Configuration.GetValue<bool>("AUTH_REQUIRE_HTTPS")
+    options.Cookie.SecurePolicy = backendOptions.RequireHttps
         ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     options.SlidingExpiration = false;
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
@@ -92,11 +95,18 @@ builder.Services.AddServiceHealth(healthProbes);
 
 var app = builder.Build();
 
-await using (var scope = app.Services.CreateAsyncScope())
+try
 {
+    await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
     await database.Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<AccountService>().BootstrapAsync(app.Configuration);
+}
+catch (ApplicationConfigurationException exception)
+{
+    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Environment.ExitCode = 1;
+    return;
 }
 
 // Correlation must cover routing, authentication and all early rejections.
@@ -127,13 +137,10 @@ app.Use(async (context, next) =>
 });
 
 await using var localServices = await LocalDependencyManager.StartIfEnabledAsync(
-    app.Logger,
+    backendOptions, app.Logger,
     app.Lifetime.ApplicationStopping);
 
-var documentRoot = Path.GetFullPath(
-    Environment.GetEnvironmentVariable("DOCUMENT_ROOT")
-    ?? Path.Combine(AppContext.BaseDirectory, "documents"));
-Directory.CreateDirectory(documentRoot);
+var documentRoot = backendOptions.Storage.DocumentRoot;
 var rag = app.Services.GetRequiredService<RagPipeline>();
 
 app.MapGet("/", () => Results.Ok(new

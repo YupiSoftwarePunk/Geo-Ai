@@ -1,0 +1,138 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace doc_reader.Infrastructure.Configuration;
+
+public sealed record ServiceEndpoints(Uri Ollama, string QdrantHost, int QdrantHttpPort, int QdrantGrpcPort)
+{
+    public Uri OllamaHealth => new(Ollama, "api/tags");
+    public Uri QdrantHealth => new UriBuilder("http", QdrantHost, QdrantHttpPort, "healthz").Uri;
+
+    public static ServiceEndpoints Read(IConfiguration configuration)
+    {
+        var url = configuration["OLLAMA_URL"] ?? "http://localhost:11434";
+        if (!Uri.TryCreate(url.TrimEnd('/') + "/", UriKind.Absolute, out var ollama) ||
+            (ollama.Scheme != "http" && ollama.Scheme != "https") ||
+            ollama.UserInfo.Length > 0 || ollama.Query.Length > 0 || ollama.Fragment.Length > 0)
+            throw ConfigurationValue.Error("OLLAMA_URL", "must be an absolute HTTP(S) URL without credentials, query or fragment");
+        var host = configuration["QDRANT_HOST"] ?? "localhost";
+        if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            throw ConfigurationValue.Error("QDRANT_HOST", "must be a hostname or IP address without a scheme or path");
+        return new(ollama, host,
+            ConfigurationValue.Integer(configuration, "QDRANT_HTTP_PORT", 6333, 1, 65535),
+            ConfigurationValue.Integer(configuration, "QDRANT_GRPC_PORT", 6334, 1, 65535));
+    }
+}
+
+public sealed record ModelOptions(string ChatModel, string EmbeddingModel, int ContextLength, string KeepAlive, int GpuLayers, TimeSpan RequestTimeout);
+public sealed record VectorOptions(string Collection, int Dimensions);
+public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages);
+
+public sealed record StorageOptions(string DocumentRoot, string KeyPath)
+{
+    public void Prepare()
+    {
+        PrepareDirectory(DocumentRoot, "DOCUMENT_ROOT", writable: false);
+        PrepareDirectory(KeyPath, "DataProtection__KeyPath", writable: true);
+    }
+
+    private static void PrepareDirectory(string path, string key, bool writable)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            if (writable)
+            {
+                using var probe = new FileStream(Path.Combine(path, $".write-probe-{Guid.NewGuid():N}"),
+                    FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            else
+            {
+                using var entries = Directory.EnumerateFileSystemEntries(path).GetEnumerator();
+                entries.MoveNext();
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            throw ConfigurationValue.Error(key, writable ? "must identify a writable directory" : "must identify a readable directory (or a location where it can be created)");
+        }
+    }
+}
+
+public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Model, VectorOptions Vector, RagOptions Rag,
+    StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
+{
+    public static BackendOptions Read(IConfiguration configuration, string contentRoot)
+    {
+        var endpoints = ServiceEndpoints.Read(configuration);
+        var model = ConfigurationValue.Name(configuration, "OLLAMA_MODEL", "qwen3.5:4b", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
+        var embedding = ConfigurationValue.Name(configuration, "OLLAMA_EMBEDDING_MODEL", "nomic-embed-text", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
+        var keepAlive = configuration["OLLAMA_KEEP_ALIVE"] ?? "-1m";
+        if (!Regex.IsMatch(keepAlive, @"\A(?:0|-1|-?(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s|m|h))+)\z"))
+            throw ConfigurationValue.Error("OLLAMA_KEEP_ALIVE", "must be a duration such as 30m, 0 to unload, or -1m to retain the model");
+        var timeout = configuration["OLLAMA_REQUEST_TIMEOUT_SECONDS"] is null or "infinite"
+            ? Timeout.InfiniteTimeSpan
+            : TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "OLLAMA_REQUEST_TIMEOUT_SECONDS", 0, 1, int.MaxValue / 1000));
+        var chunkSize = ConfigurationValue.Integer(configuration, "RAG_CHUNK_SIZE", 500, 1);
+        var overlap = ConfigurationValue.Integer(configuration, "RAG_CHUNK_OVERLAP", 50, 0);
+        if (overlap >= chunkSize)
+            throw ConfigurationValue.Error("RAG_CHUNK_OVERLAP", "must be less than RAG_CHUNK_SIZE");
+        var startLocal = ConfigurationValue.Boolean(configuration, "START_LOCAL_SERVICES", false);
+        // The bundled supervisor starts services in this container, not on a remote host.
+        if (startLocal && (!endpoints.Ollama.IsLoopback || endpoints.Ollama.Scheme != "http" || endpoints.Ollama.AbsolutePath != "/" ||
+            !(endpoints.QdrantHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+              System.Net.IPAddress.TryParse(endpoints.QdrantHost.Trim('[', ']'), out var address) && System.Net.IPAddress.IsLoopback(address))))
+            throw ConfigurationValue.Error("START_LOCAL_SERVICES", "requires loopback OLLAMA_URL (HTTP, no path prefix) and QDRANT_HOST; disable it for external services");
+        return new(endpoints,
+            new(model, embedding, ConfigurationValue.Integer(configuration, "OLLAMA_CONTEXT_LENGTH", 4096, 1), keepAlive,
+                ConfigurationValue.Integer(configuration, "OLLAMA_GPU_LAYERS", 999, 0), timeout),
+            new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
+                ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),
+            new(chunkSize, overlap, ConfigurationValue.Integer(configuration, "EMBEDDING_BATCH_SIZE", 24, 1),
+                ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1)),
+            new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
+                ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
+            startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false));
+    }
+}
+
+internal static class ConfigurationValue
+{
+    internal static ApplicationConfigurationException Error(string key, string requirement) => new($"{key.Replace(":", "__")} {requirement}. Configuration value omitted.");
+
+    internal static int Integer(IConfiguration configuration, string key, int fallback, int min, int max = int.MaxValue)
+    {
+        if (configuration[key] is not { } text) return fallback;
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < min || value > max)
+            throw Error(key, $"must be an integer between {min} and {max}");
+        return value;
+    }
+
+    internal static bool Boolean(IConfiguration configuration, string key, bool fallback)
+    {
+        if (configuration[key] is not { } text) return fallback;
+        if (!bool.TryParse(text, out var value)) throw Error(key, "must be true or false");
+        return value;
+    }
+
+    internal static string Name(IConfiguration configuration, string key, string fallback, string pattern)
+    {
+        var value = configuration[key] ?? fallback;
+        if (!Regex.IsMatch(value, pattern)) throw Error(key, "must be a nonempty identifier with supported characters, without whitespace or control characters");
+        return value;
+    }
+
+    internal static string DirectoryPath(IConfiguration configuration, string key, string fallback, string contentRoot)
+    {
+        var value = configuration[key] ?? fallback;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException();
+            return Path.GetFullPath(value, contentRoot);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or IOException)
+        {
+            throw Error(key, "must be a valid nonempty directory path");
+        }
+    }
+}

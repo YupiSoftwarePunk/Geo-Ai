@@ -2,6 +2,8 @@
 
 Backend — ASP.NET Core **.NET 10**. Frontend для сборки, запуска и проверки API не требуется.
 
+Параметры модели, Qdrant, RAG и директорий: [контракт конфигурации](Infrastructure/Configuration/ModelAndStorage.md).
+
 ## Сборка и серверные тесты
 
 Из корня репозитория, с установленным .NET 10 SDK:

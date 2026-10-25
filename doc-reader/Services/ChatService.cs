@@ -5,24 +5,23 @@ using doc_reader.Data.Entities;
 using doc_reader.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using doc_reader.Infrastructure.Configuration;
 
 namespace doc_reader.Services;
 
 public sealed class ChatService(
     ChatDbContext database,
     RagPipeline rag,
-    IConfiguration configuration,
+    BackendOptions configuration,
     ILogger<ChatService> logger,
     IHttpContextAccessor httpContext)
 {
-    private const int HistoryMessageLimit = 12;
     private Guid CurrentUserId => Guid.Parse(httpContext.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? throw new UnauthorizedAccessException("A signed-in account is required."));
     private IQueryable<Chat> OwnedChats => database.Chats.Where(chat => chat.UserId == CurrentUserId);
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ChatLocks = new();
 
-    private readonly string _documentRoot = Path.GetFullPath(
-        configuration["DOCUMENT_ROOT"] ?? Path.Combine(AppContext.BaseDirectory, "documents"));
+    private readonly string _documentRoot = configuration.Storage.DocumentRoot;
 
     public async Task<ChatSummaryResponse> CreateAsync(string? title, CancellationToken cancellationToken)
     {
@@ -148,7 +147,7 @@ public sealed class ChatService(
                                       message.Id != userMessage.Id &&
                                       message.Status == ChatMessageStatus.Completed)
                     .OrderByDescending(message => message.Id)
-                    .Take(HistoryMessageLimit)
+                    .Take(configuration.Rag.HistoryMessages)
                     .ToListAsync(cancellationToken);
                 historyEntities.Reverse();
                 var history = historyEntities

@@ -69,6 +69,23 @@ try {
         HEALTH_CHECK_TIMEOUT_SECONDS = '1'
     }
     foreach ($entry in $settings.GetEnumerator()) { $start.Environment[$entry.Key] = $entry.Value }
+    # Bootstrap settings are conditionally mandatory: verify their failure on a real empty DB.
+    $start.Environment['INITIAL_ADMIN_PASSWORD'] = 's3cr3t'
+    $invalidBootstrap = [Diagnostics.Process]::Start($start)
+    try {
+        $invalidOut = $invalidBootstrap.StandardOutput.ReadToEndAsync()
+        $invalidError = $invalidBootstrap.StandardError.ReadToEndAsync()
+        if (-not $invalidBootstrap.WaitForExit(30000)) { throw 'Invalid bootstrap did not terminate.' }
+        $diagnostic = $invalidOut.GetAwaiter().GetResult() + $invalidError.GetAwaiter().GetResult()
+        if ($invalidBootstrap.ExitCode -ne 1 -or -not $diagnostic.Contains('INITIAL_ADMIN_PASSWORD') -or
+            $diagnostic.Contains('s3cr3t') -or $diagnostic.Contains('Unhandled exception')) {
+            throw 'Bootstrap validation did not produce a safe configuration error.'
+        }
+    } finally {
+        if (-not $invalidBootstrap.HasExited) { $invalidBootstrap.Kill($true); $invalidBootstrap.WaitForExit() }
+        $invalidBootstrap.Dispose()
+    }
+    $start.Environment['INITIAL_ADMIN_PASSWORD'] = 'audit-only-password'
     $backend = [Diagnostics.Process]::Start($start)
     $stdout = $backend.StandardOutput.ReadToEndAsync()
     $stderr = $backend.StandardError.ReadToEndAsync()
@@ -109,7 +126,7 @@ try {
     if (($readyAfterFailure.Content | ConvertFrom-Json).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
     if ($readyAfterFailure.Content.Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
     $passed = $true
-    Write-Output 'PASS: standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
+    Write-Output 'PASS: safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
 }
 finally {
     if ($null -ne $backend) {

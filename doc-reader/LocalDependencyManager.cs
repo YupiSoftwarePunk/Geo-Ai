@@ -1,52 +1,61 @@
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using doc_reader.Infrastructure.Configuration;
 
 internal sealed class LocalDependencyManager : IAsyncDisposable
 {
-    private const string OllamaUrl = "http://127.0.0.1:11434";
-    private const string QdrantUrl = "http://127.0.0.1:6333/healthz";
     private const int StartupTimeoutSeconds = 120;
 
     private readonly ILogger _logger;
+    private readonly BackendOptions _options;
     private readonly ConcurrentQueue<string> _qdrantOutput = new();
     private Process? _ollamaProcess;
     private Process? _qdrantProcess;
 
-    private LocalDependencyManager(ILogger logger)
+    private LocalDependencyManager(BackendOptions options, ILogger logger)
     {
         _logger = logger;
+        _options = options;
     }
 
     public static async Task<LocalDependencyManager?> StartIfEnabledAsync(
+        BackendOptions options,
         ILogger logger,
         CancellationToken cancellationToken)
     {
-        if (!bool.TryParse(Environment.GetEnvironmentVariable("START_LOCAL_SERVICES"), out var enabled) || !enabled)
+        if (!options.StartLocalServices)
         {
             return null;
         }
 
-        var manager = new LocalDependencyManager(logger);
+        var manager = new LocalDependencyManager(options, logger);
         try
         {
             manager._logger.LogInformation("Starting the Ollama service...");
-            manager._ollamaProcess = StartProcess("Ollama", "ollama", "serve", "/app", manager._logger);
+            manager._ollamaProcess = StartProcess("Ollama", "ollama", ["serve"], "/app", manager._logger,
+                environment: manager.OllamaEnvironment());
 
             manager._logger.LogInformation("Starting the Qdrant service...");
             manager._qdrantProcess = StartProcess(
                 "Qdrant",
                 "/qdrant/qdrant",
-                "--config-path config/production.yaml",
+                ["--config-path", "config/production.yaml"],
                 "/qdrant",
                 manager._logger,
-                manager._qdrantOutput);
+                manager._qdrantOutput,
+                new Dictionary<string, string>
+                {
+                    ["QDRANT__SERVICE__HOST"] = options.Endpoints.QdrantHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) ? "127.0.0.1" : options.Endpoints.QdrantHost,
+                    ["QDRANT__SERVICE__HTTP_PORT"] = options.Endpoints.QdrantHttpPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["QDRANT__SERVICE__GRPC_PORT"] = options.Endpoints.QdrantGrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                });
 
-            await manager.WaitForServiceAsync("Ollama", $"{OllamaUrl}/api/tags", cancellationToken);
-            await manager.WaitForServiceAsync("Qdrant", QdrantUrl, cancellationToken);
+            await manager.WaitForServiceAsync("Ollama", options.Endpoints.OllamaHealth.AbsoluteUri, cancellationToken);
+            await manager.WaitForServiceAsync("Qdrant", options.Endpoints.QdrantHealth.AbsoluteUri, cancellationToken);
 
-            await manager.PullModelAsync("qwen3.5:4b", cancellationToken);
-            await manager.PullModelAsync("nomic-embed-text", cancellationToken);
+            foreach (var model in new[] { options.Model.ChatModel, options.Model.EmbeddingModel }.Distinct())
+                await manager.PullModelAsync(model, cancellationToken);
 
             return manager;
         }
@@ -126,7 +135,8 @@ internal sealed class LocalDependencyManager : IAsyncDisposable
     private async Task PullModelAsync(string modelName, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Ensuring Ollama model {ModelName} is available.", modelName);
-        using var process = StartProcess("Ollama model pull", "ollama", $"pull {modelName}", "/app", _logger);
+        using var process = StartProcess("Ollama model pull", "ollama", ["pull", modelName], "/app", _logger,
+            environment: OllamaEnvironment());
         try
         {
             await process.WaitForExitAsync(cancellationToken);
@@ -143,24 +153,32 @@ internal sealed class LocalDependencyManager : IAsyncDisposable
         }
     }
 
+    private Dictionary<string, string> OllamaEnvironment() => new()
+    {
+        ["OLLAMA_HOST"] = _options.Endpoints.Ollama.GetLeftPart(UriPartial.Authority)
+    };
+
     private static Process StartProcess(
         string processName,
         string executable,
-        string arguments,
+        IReadOnlyList<string> arguments,
         string workingDirectory,
         ILogger logger,
-        ConcurrentQueue<string>? capturedOutput = null)
+        ConcurrentQueue<string>? capturedOutput = null,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var startInfo = new ProcessStartInfo
         {
             FileName = executable,
-            Arguments = arguments,
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
+        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        if (environment is not null)
+            foreach (var setting in environment) startInfo.Environment[setting.Key] = setting.Value;
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, eventArgs) =>

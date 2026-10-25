@@ -17,51 +17,34 @@ public class RagPipeline
     private readonly string _keepAlive;
     private readonly SemaphoreSlim _indexGate = new(1, 1);
     private string? _indexedCorpusHash;
-    private const string CollectionName = "documents";
-    private const string LlmModel = "qwen3.5:4b";
-    private const string EmbeddingModel = "nomic-embed-text";
-    private const int GpuLayerCount = 999;
+    private readonly doc_reader.Infrastructure.Configuration.BackendOptions _options;
 
-    // Параметры чанкинга: 500 символов с перекрытием 50 символов
-    private const int ChunkSize = 500;
-    private const int Overlap = 50;
-    private const int EmbeddingBatchSize = 24;
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, new OllamaErrorHandler()) { }
 
-    public RagPipeline(IConfiguration configuration)
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler)
     {
-        _contextLength = Math.Min(configuration.GetValue<int?>("OLLAMA_CONTEXT_LENGTH") ?? 4096, 4096);
-        if (_contextLength <= 0)
+        _options = options;
+        _contextLength = options.Model.ContextLength;
+        _keepAlive = options.Model.KeepAlive;
+        var ollamaHttpClient = new HttpClient(modelHandler)
         {
-            throw new InvalidOperationException("OLLAMA_CONTEXT_LENGTH must be a positive token count.");
-        }
-        // Retain the runner (and its reusable context cache) between requests.
-        // Ollama may still evict it under memory pressure; history remains in PostgreSQL.
-        _keepAlive = configuration["OLLAMA_KEEP_ALIVE"] ?? "-1m";
-        var ollamaUrl = Environment.GetEnvironmentVariable("OLLAMA_URL") ?? "http://localhost:11434";
-        var qdrantHost = Environment.GetEnvironmentVariable("QDRANT_HOST") ?? "localhost";
-        var qdrantPort = int.TryParse(Environment.GetEnvironmentVariable("QDRANT_GRPC_PORT"), out var configuredPort)
-            ? configuredPort
-            : 6334;
-
-        var ollamaHttpClient = new HttpClient(new OllamaErrorHandler())
-        {
-            BaseAddress = new Uri(ollamaUrl),
-            Timeout = System.Threading.Timeout.InfiniteTimeSpan
+            BaseAddress = options.Endpoints.Ollama,
+            Timeout = options.Model.RequestTimeout
         };
         _ollama = new OllamaApiClient(ollamaHttpClient);
-        _qdrant = new QdrantClient(qdrantHost, qdrantPort);
+        _qdrant = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
     }
 
     public async Task RecreateCollectionAsync(CancellationToken cancellationToken = default)
     {
-        if (await _qdrant.CollectionExistsAsync(CollectionName, cancellationToken))
+        if (await _qdrant.CollectionExistsAsync(_options.Vector.Collection, cancellationToken))
         {
-            await _qdrant.DeleteCollectionAsync(CollectionName, cancellationToken: cancellationToken);
+            await _qdrant.DeleteCollectionAsync(_options.Vector.Collection, cancellationToken: cancellationToken);
         }
 
         await _qdrant.CreateCollectionAsync(
-            CollectionName,
-            new VectorParams { Size = 768, Distance = Distance.Cosine },
+            _options.Vector.Collection,
+            new VectorParams { Size = (ulong)_options.Vector.Dimensions, Distance = Distance.Cosine },
             cancellationToken: cancellationToken);
     }
 
@@ -140,15 +123,15 @@ public class RagPipeline
                 .Append($"user: {userQuestion}"));
             var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
             {
-                Model = EmbeddingModel,
+                Model = _options.Model.EmbeddingModel,
                 Input = new List<string> { retrievalQuery },
-                Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+                Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
             }, cancellationToken);
 
             var searchResult = await _qdrant.QueryAsync(
-                CollectionName,
+                _options.Vector.Collection,
                 queryEmbedding.Embeddings[0].ToArray(),
-                limit: 5,
+                limit: (ulong)_options.Rag.SearchLimit,
                 payloadSelector: true,
                 cancellationToken: cancellationToken);
 
@@ -195,7 +178,7 @@ public class RagPipeline
         CancellationToken cancellationToken = default)
     {
         var chunks = documents
-            .SelectMany(document => ChunkText(document.Text, ChunkSize, Overlap)
+            .SelectMany(document => ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
                 .Select(text => new DocumentChunk(document.Source, text)))
             .ToList();
         if (chunks.Count == 0)
@@ -203,7 +186,7 @@ public class RagPipeline
             throw new InvalidOperationException("The documents folder contains no readable text.");
         }
 
-        foreach (var chunkBatch in chunks.Chunk(EmbeddingBatchSize))
+        foreach (var chunkBatch in chunks.Chunk(_options.Rag.EmbeddingBatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
             OllamaSharp.Models.EmbedResponse embeddings;
@@ -211,9 +194,9 @@ public class RagPipeline
             {
                 embeddings = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
                 {
-                    Model = EmbeddingModel,
+                    Model = _options.Model.EmbeddingModel,
                     Input = chunkBatch.Select(chunk => chunk.Text).ToList(),
-                    Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+                    Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
                 }, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -240,7 +223,7 @@ public class RagPipeline
 
             try
             {
-                await _qdrant.UpsertAsync(CollectionName, points, cancellationToken: cancellationToken);
+                await _qdrant.UpsertAsync(_options.Vector.Collection, points, cancellationToken: cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -254,15 +237,15 @@ public class RagPipeline
     {
         var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
-            Model = EmbeddingModel,
+            Model = _options.Model.EmbeddingModel,
             Input = new List<string> { userQuestion },
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount }
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
         }, cancellationToken);
 
         var searchResult = await _qdrant.QueryAsync(
-            CollectionName,
+            _options.Vector.Collection,
             queryEmbedding.Embeddings[0].ToArray(),
-            limit: 5,
+            limit: (ulong)_options.Rag.SearchLimit,
             payloadSelector: true,
             cancellationToken: cancellationToken);
 
@@ -299,11 +282,11 @@ public class RagPipeline
         var responseBuilder = new System.Text.StringBuilder();
         await foreach (var stream in _ollama.GenerateAsync(new OllamaSharp.Models.GenerateRequest
         {
-            Model = LlmModel,
+            Model = _options.Model.ChatModel,
             Prompt = prompt,
             Stream = false,
             KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount, NumCtx = _contextLength }
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = _contextLength }
         }, cancellationToken))
         {
             if (stream?.Response != null)
@@ -336,11 +319,11 @@ public class RagPipeline
         var responseBuilder = new System.Text.StringBuilder();
         await foreach (var stream in _ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
         {
-            Model = LlmModel,
+            Model = _options.Model.ChatModel,
             Messages = messages,
             Stream = false,
             KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = GpuLayerCount, NumCtx = contextTokens ?? _contextLength }
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = contextTokens ?? _contextLength }
         }, cancellationToken))
         {
             if (!string.IsNullOrEmpty(stream?.Message?.Content))
@@ -361,7 +344,7 @@ public class RagPipeline
         int start = 0;
         while (start < text.Length)
         {
-            int end = Math.Min(start + chunkSize, text.Length);
+            int end = (int)Math.Min((long)start + chunkSize, text.Length);
 
             // Пытаемся найти последний пробел в пределах окна, чтобы не разрывать слова
             if (end < text.Length)
