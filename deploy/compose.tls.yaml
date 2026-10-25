@@ -1,4 +1,5 @@
-# Optional backend HTTPS. Supply certificate paths as protected deployment settings.
+# Optional PRIVATE backend HTTPS. User-facing TLS terminates at Nginx.
+# This overlay never publishes a backend port.
 # docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d --force-recreate app
 services:
   app:
@@ -10,8 +11,6 @@ services:
     secrets:
       - tls_certificate
       - tls_password
-    ports:
-      - "127.0.0.1:5443:8443"
 
 secrets:
   tls_certificate:

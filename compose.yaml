@@ -10,12 +10,28 @@ services:
         condition: service_healthy
     environment:
       BACKEND_ADDRESS: ${FRONTEND_BACKEND_ADDRESS:-app:8080}
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      PUBLIC_HTTPS_PORT: ${FRONTEND_HTTPS_PORT:-3443}
+      CHAT_PROXY_READ_TIMEOUT: ${CHAT_PROXY_READ_TIMEOUT:-600s}
+      CHAT_PROXY_SEND_TIMEOUT: ${CHAT_PROXY_SEND_TIMEOUT:-600s}
+      MAX_REQUEST_BODY: ${MAX_REQUEST_BODY:-16m}
+      HSTS_MAX_AGE: ${HSTS_MAX_AGE:-0}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
+      - "127.0.0.1:${FRONTEND_HTTPS_PORT:-3443}:443"
+    volumes:
+      - type: bind
+        source: ${TLS_DIRECTORY:-./.secrets/tls}
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - acme-challenge:/var/www/acme:ro
     networks:
+      - edge
       - frontend
     healthcheck:
-      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
       interval: 10s
       timeout: 5s
       start_period: 5s
@@ -42,17 +58,17 @@ services:
       ConnectionStrings__ChatDatabase_FILE: /run/secrets/chat_database
       INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
       INITIAL_ADMIN_PASSWORD_FILE: /run/secrets/initial_admin_password
-      AUTH_REQUIRE_HTTPS: ${AUTH_REQUIRE_HTTPS:-false}
+      AUTH_REQUIRE_HTTPS: "true"
+      TRUSTED_PROXY_NETWORKS: ${PROXY_SUBNET:-172.29.244.0/24}
       DataProtection__KeyPath: /app/keys
     secrets:
       - chat_database
       - initial_admin_password
     gpus: all
-    ports:
-      - "127.0.0.1:5080:8080"
     networks:
       - frontend
       - database
+      - egress
     volumes:
       - library:/app/documents
       - qdrant-storage:/var/lib/qdrant/storage
@@ -66,6 +82,25 @@ services:
       start_period: 30m
       retries: 3
     restart: unless-stopped
+
+  certbot:
+    image: certbot/certbot@sha256:f70ad0adbb7e117f0fe42a63c553f28ea451edabc0148757b6efcd9735acaa20
+    profiles: [certificates]
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - type: bind
+        source: ${TLS_DIRECTORY:-./.secrets/tls}
+        target: /etc/letsencrypt
+        bind:
+          create_host_path: false
+      - acme-challenge:/var/www/acme
+      - certificate-work:/var/lib/letsencrypt
+      - certificate-logs:/var/log/letsencrypt
+    ports:
+      - "0.0.0.0:80:80"
+    networks:
+      - edge
 
   postgres:
     image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
@@ -95,8 +130,17 @@ secrets:
     file: ${SECRETS_DIR:-./.secrets}/initial_admin_password
 
 networks:
+  edge:
+    driver: bridge
   frontend:
     name: doc-reader_frontend
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PROXY_SUBNET:-172.29.244.0/24}
+  egress:
+    name: doc-reader_egress
     driver: bridge
   database:
     name: doc-reader_database
@@ -104,6 +148,9 @@ networks:
     internal: true
 
 volumes:
+  acme-challenge:
+  certificate-work:
+  certificate-logs:
   library:
     name: doc-reader_library
   ollama-models:

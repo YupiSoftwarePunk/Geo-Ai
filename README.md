@@ -4,6 +4,12 @@ A local document assistant with a React frontend, an ASP.NET Core (.NET 10)
 backend, PostgreSQL for accounts and chat history, Ollama for AI inference,
 and Qdrant for document vectors.
 
+User access now requires HTTPS through Nginx. Before the first launch, provision
+a hostname-matching certificate using [the HTTPS deployment guide](docs/https.md).
+Public hosting uses `./start.ps1 -Public` and a filled `deploy/.env`; the proposed
+domain is `geo-summary.ru`, and remains configurable. The ordinary launcher uses
+loopback-only HTTPS and also requires a locally trusted certificate.
+
 ## Launch from scratch on Windows
 
 ### 1. Install the prerequisites
@@ -67,7 +73,7 @@ scripts, use `start.cmd`.
 
 The launcher performs these steps automatically:
 
-1. Checks the Docker engine and competing containers on backend port 5080.
+1. Checks the Docker engine and required certificate files.
 2. Runs `setup-local.ps1`, which creates root `.env` settings and private secret
    files with random database and initial administrator passwords, generates `doc-reader/.env.container` for
    Visual Studio, starts PostgreSQL, and checks database login.
@@ -85,8 +91,9 @@ reuse database data and downloaded models.
 
 | Component | Default address | Purpose |
 | --- | --- | --- |
-| Frontend | http://localhost:3000 | Open this in your browser |
-| Backend | http://localhost:5080 | API and backend readiness response |
+| Frontend | https://localhost:3443 | Local HTTPS; public mode uses the configured domain on 443 |
+| HTTP redirect | http://localhost:3000 | Redirects to HTTPS; public mode uses port 80 |
+| Backend | Internal `app:8080` | No published host port; operational checks run inside its container |
 | PostgreSQL | Internal Docker network, `postgres:5432` | Database access from the backend; no published host port |
 | Ollama / Qdrant | Internal to the backend container | No host ports published by Compose |
 
@@ -136,10 +143,10 @@ To check container readiness and the frontend-to-backend connection:
 
 ```powershell
 docker compose ps
-Invoke-RestMethod http://localhost:3000/backend/
+docker compose exec app curl --fail http://127.0.0.1:8080/
 ```
 
-The three services should be running and healthy. The second command should
+The three application services should be running and healthy. The second command should
 return a response with `service` set to `doc-reader`. Sign-in and a successful
 chat answer also verify authentication and model inference.
 
@@ -153,15 +160,18 @@ verify startup. Application packages remain locked by the existing NuGet
 version declarations and frontend `package-lock.json`; downloaded Ollama model
 tags and operating-system package repositories are separate from image pins.
 
-Services use two explicit Docker bridge networks:
+Services use explicit Docker bridge networks:
 
 | Network | Attached services | Purpose |
 | --- | --- | --- |
-| `doc-reader_frontend` | Frontend, backend | Browser-facing proxy traffic and backend outbound access for model downloads |
+| `doc-reader_edge` | Frontend, temporary Certbot | Published HTTPS/redirect ingress and certificate validation |
+| `doc-reader_frontend` | Frontend, backend | Internal proxy traffic; `internal: true` |
 | `doc-reader_database` | Backend, PostgreSQL | Internal database traffic; `internal: true` disables external routing |
+| `doc-reader_egress` | Backend | Outbound model downloads |
 
 The frontend cannot reach PostgreSQL directly through these networks. All
-published ports bind to `127.0.0.1`, including backend port 5080; Ollama and
+published ports bind to `127.0.0.1` in local mode; only Nginx 80/443 are published
+in public mode. The backend has no host port in Compose. Ollama and
 Qdrant remain private inside the backend container. PostgreSQL has no published
 host port; use `docker compose exec postgres` for local administration.
 These networks reuse the existing data
@@ -179,9 +189,12 @@ legacy passwords out of `.env` while preserving their values. See
 | `POSTGRES_USER` | `docreader` |
 | `SECRETS_DIR` | `./.secrets`; private host files mounted by Compose |
 | `FRONTEND_PORT` | `3000` |
+| `FRONTEND_HTTPS_PORT` | `3443` locally; public ingress uses 443 |
+| `PUBLIC_HOST` | `localhost` locally; filled real domain for public deployment |
+| `TLS_DIRECTORY` | `./.secrets/tls`; complete protected certificate lineage |
 | `INITIAL_ADMIN_USERNAME` | `admin`, used only to bootstrap the first account |
 | `FRONTEND_BACKEND_ADDRESS` | `app:8080`; the full-stack launcher enforces this value during startup |
-| `AUTH_REQUIRE_HTTPS` | `false`; set to `true` when serving the app over HTTPS |
+| `AUTH_REQUIRE_HTTPS` | Enforced as `true` by Compose |
 | `OLLAMA_CONTEXT_LENGTH` | `4096` tokens for the model's live context window, including prompt, recent history, retrieved text, and output; capped at `4096` |
 | `OLLAMA_KEEP_ALIVE` | `-1m`; disable idle unloading of the model after a reply. Use `30m` for timed unloading or `0` to unload immediately |
 | `OLLAMA_FLASH_ATTENTION` | `1`; enable Flash Attention to reduce context memory use on supported GPUs |
@@ -210,9 +223,9 @@ shows model residency: `100% GPU` means the model is fully on the GPU, and
 `UNTIL` reflects the keep-alive setting. See the
 [Ollama memory and GPU documentation](https://docs.ollama.com/faq).
 
-Edit `FRONTEND_PORT` in `.env` if the default is occupied,
-then rerun the launcher. Backend host port **5080** is set in `compose.yaml`
-and the Visual Studio profile; it is not controlled by these variables.
+Edit `FRONTEND_PORT` or `FRONTEND_HTTPS_PORT` in `.env` if a local default is
+occupied, then rerun the launcher. Backend host port **5080**
+exists only in the loopback-bound Visual Studio debugging profile.
 
 Both `.env` and `doc-reader/.env.container` are ignored by Git and contain paths
 and settings after setup. Keep `.env` and the private secret files with an
@@ -317,10 +330,10 @@ the ASP.NET/web workload, and container development tools.
 4. Wait until the backend responds at http://localhost:5080/.
 
 Setup alone starts only PostgreSQL. The container debugging profile joins the
-`doc-reader_frontend` and `doc-reader_database` networks, reads
+`doc-reader_frontend`, `doc-reader_database` and `doc-reader_egress` networks, reads
 `doc-reader/.env.container`, and starts
 Ollama and Qdrant inside its backend container. Keep the Compose `app` service
-stopped because both backends use port 5080.
+stopped so only one backend operates on the development database.
 
 To refresh the generated environment file without starting PostgreSQL:
 
@@ -343,10 +356,11 @@ npm run dev
 ```
 
 Open the address printed by Vite, usually http://localhost:5173. Vite forwards
-`/backend` requests to `http://localhost:5080`, so it works with either the
-Compose backend or the Visual Studio backend. `VITE_API_BASE_URL` defaults to
-`/backend`; no frontend `.env` is required for this setup. Stop the development
-server with Ctrl+C.
+`/backend` requests to the loopback Visual Studio backend at
+`http://localhost:5080`; the Compose backend no longer publishes that port.
+Use Nginx HTTPS for authenticated browser flows with Secure cookies; the plain
+Vite server is a local development tool and is not a public deployment.
+`VITE_API_BASE_URL` defaults to `/backend`. Stop the development server with Ctrl+C.
 
 ### Option B: frontend container with the Visual Studio backend
 
@@ -361,7 +375,7 @@ try {
 }
 ```
 
-Open http://localhost:3000 (or your configured `FRONTEND_PORT`). `--no-deps`
+Open https://localhost:3443 with a matching locally trusted certificate. `--no-deps`
 avoids starting a second backend. Repeat these commands for frontend rebuilds
 in this mode so the proxy continues to target Visual Studio.
 
@@ -399,7 +413,7 @@ Setup prepares `INITIAL_ADMIN_USERNAME` in `.env` and a randomly generated
 password in `.secrets/initial_admin_password`, preserving existing database
 credentials. On the first backend start with an empty users table, these values
 create the initial administrator. Read them locally to sign in at
-`http://localhost:3000`. Existing anonymous chats are
+`https://localhost:3443` locally, or the configured public HTTPS domain. Existing anonymous chats are
 preserved and assigned to that initial administrator.
 
 After signing in, administrators can open **Аккаунты** to create users or other

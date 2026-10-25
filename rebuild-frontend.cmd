@@ -18,7 +18,7 @@ if errorlevel 1 (
 )
 
 echo Rebuilding and restarting the frontend...
-docker compose up -d --build --no-deps --wait --wait-timeout 120 frontend
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0rebuild-frontend.ps1" %*
 if errorlevel 1 goto rebuild_error
 
 echo.

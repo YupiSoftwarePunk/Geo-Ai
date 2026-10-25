@@ -1,11 +1,12 @@
 [CmdletBinding()]
-param([switch]$SkipDatabaseStart)
+param([switch]$SkipDatabaseStart, [switch]$Public)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = $PSScriptRoot
 $envPath = Join-Path $repoRoot '.env'
 $containerEnvPath = Join-Path $repoRoot 'doc-reader/.env.container'
 . (Join-Path $repoRoot 'scripts/private-files.ps1')
+. (Join-Path $repoRoot 'scripts/deployment-settings.ps1')
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'Docker is required. Install Docker Desktop and start it, then rerun this script.'
@@ -20,7 +21,7 @@ if (-not (Test-Path -LiteralPath $envPath)) {
     Write-PrivateFile $envPath ([System.IO.File]::ReadAllText((Join-Path $repoRoot '.env.example')))
 }
 Protect-PrivatePath $envPath
-$composeArgs = @('compose', '--project-directory', $repoRoot, '--env-file', $envPath, '-p', 'doc-reader')
+$composeArgs = Get-DeploymentComposeArguments -Public:$Public
 
 # Capture privately: Compose handles legacy dotenv quoting and shell overrides.
 # Do not print config --environment: it may contain pre-migration credentials.
@@ -85,7 +86,7 @@ $envContents = [regex]::Replace($envContents, '(?m)^[ \t]*(?:export[ \t]+)?(POST
 Write-PrivateFile $envPath $envContents
 
 $containerContents = "ConnectionStrings__ChatDatabase_FILE=/run/secrets/chat_database`nINITIAL_ADMIN_PASSWORD_FILE=/run/secrets/initial_admin_password`n"
-foreach ($settingName in @('INITIAL_ADMIN_USERNAME', 'AUTH_REQUIRE_HTTPS', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_FLASH_ATTENTION')) {
+foreach ($settingName in @('INITIAL_ADMIN_USERNAME', 'AUTH_REQUIRE_HTTPS', 'TRUSTED_PROXY_NETWORKS', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_FLASH_ATTENTION')) {
     $settingValue = [string]$config.services.app.environment.$settingName
     if ($settingValue -match '[\r\n]') { throw "$settingName cannot contain line breaks." }
     $containerContents += "$settingName=$settingValue`n"
@@ -97,11 +98,27 @@ if ([System.IO.Path]::GetFullPath((Split-Path -Parent $connectionPath)) -ne $def
 Write-Host 'Private secret files are ready. .env and .env.container contain settings and paths only.'
 if ($SkipDatabaseStart) { return }
 
-$frontendNetworks = & docker network ls --filter 'name=^doc-reader_frontend$' --format '{{.Name}}'
-if ($LASTEXITCODE -ne 0) { throw 'Could not check the frontend Docker network.' }
-if (-not $frontendNetworks) {
-    & docker network create --driver bridge --label com.docker.compose.project=doc-reader --label com.docker.compose.network=frontend doc-reader_frontend | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the frontend Docker network.' }
+foreach ($networkName in @('frontend', 'egress')) {
+    $network = $config.networks.$networkName
+    $networkId = & docker network ls --filter "name=^$($network.name)$" --format '{{.ID}}'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check application Docker networks.' }
+    if ($networkId -and $networkName -eq 'frontend') {
+        $existingJson = & docker network inspect $networkId
+        if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the private proxy network.' }
+        $existing = @(($existingJson -join "`n") | ConvertFrom-Json)[0]
+        if (-not $existing.Internal -or $existing.IPAM.Config[0].Subnet -ne $network.ipam.config[0].subnet) {
+            if (@($existing.Containers.PSObject.Properties).Count -gt 0) { throw 'Stop the old stack with docker compose down before upgrading its proxy network. Do not use -v.' }
+            & docker network rm $networkId | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Could not replace the unused legacy proxy network.' }
+            $networkId = $null
+        }
+    }
+    if (-not $networkId) {
+        $networkArgs = @('network', 'create', '--driver', 'bridge', '--label', 'com.docker.compose.project=doc-reader', '--label', "com.docker.compose.network=$networkName")
+        if ($networkName -eq 'frontend') { $networkArgs += @('--internal', '--subnet', [string]$network.ipam.config[0].subnet) }
+        & docker @networkArgs $network.name | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create an application Docker network.' }
+    }
 }
 & docker volume create doc-reader_postgres-data | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare persistent database storage.' }

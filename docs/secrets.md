@@ -86,13 +86,14 @@ the share password. On Windows use a supported Docker Desktop shared local path
 or a host-managed synchronization/mount mechanism. Do not put NAS passwords in
 volume options, command arguments, URLs, or Compose files.
 
-For optional backend TLS, set `TLS_PFX_FILE` and `TLS_PASSWORD_FILE` to private
-host files and include `deploy/compose.tls.yaml`. Kestrel loads the PFX password
-through `Kestrel__Certificates__Default__Password_FILE`. This exposes backend TLS
-on loopback port 5443. Browser HTTPS still needs an HTTPS frontend ingress; with
-secure cookies enabled, access the application through that ingress. Verify
-certificate hostname, chain and expiration from the client network. Certificate
-and key values never enter the frontend image.
+User-facing TLS now terminates at Nginx using the protected certificate directory
+described in [the HTTPS runbook](https.md). The older `deploy/compose.tls.yaml`
+can additionally enable private Kestrel TLS with `TLS_PFX_FILE` and
+`TLS_PASSWORD_FILE`; it publishes no backend ports and is not the browser ingress.
+Kestrel loads its PFX password through
+`Kestrel__Certificates__Default__Password_FILE`. Verify certificate hostname,
+chain and expiration from the client network. Certificate and key values never
+enter the frontend image.
 
 ## Rotation and revocation
 

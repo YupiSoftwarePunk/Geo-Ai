@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [switch]$OpenBrowser
+    [switch]$OpenBrowser,
+    [switch]$Public
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,26 +17,18 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Docker engine is unavailable. Check the Docker error above, start Docker Desktop, and run docker version to confirm a Server section appears.'
 }
 
-# Detect a competing backend before changing running containers. Compose can
-# reuse its own app container, but cannot share the port with Visual Studio.
-$backendContainers = @(& docker ps --filter 'publish=5080' --format '{{.ID}}')
-if ($LASTEXITCODE -ne 0) {
-    throw 'Docker engine is reachable, but listing containers on port 5080 failed. See the Docker error above.'
+. (Join-Path $PSScriptRoot 'scripts/deployment-settings.ps1')
+& (Join-Path $PSScriptRoot 'setup-local.ps1') -SkipDatabaseStart -Public:$Public
+$composeArgs = Get-DeploymentComposeArguments -Public:$Public
+$configuration = Read-DeploymentConfiguration $composeArgs
+$hostname = [string]$configuration.services.frontend.environment.PUBLIC_HOST
+$tlsMount = $configuration.services.frontend.volumes | Where-Object target -eq '/etc/nginx/tls'
+foreach ($name in @('fullchain.pem', 'privkey.pem')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $tlsMount.source "live/$hostname/$name") -PathType Leaf)) {
+        throw 'TLS files are missing. Follow docs/https.md to provision a certificate before starting the stack.'
+    }
 }
-# Avoid quoted Go-template arguments, which Windows PowerShell 5.1 strips
-# when passing arguments to native programs.
-$composeBackends = @(& docker ps --filter 'publish=5080' --filter 'label=com.docker.compose.project=doc-reader' --filter 'label=com.docker.compose.service=app' --format '{{.ID}}')
-if ($LASTEXITCODE -ne 0) {
-    throw 'Docker engine is reachable, but identifying the Compose backend failed. See the Docker error above.'
-}
-if ($backendContainers | Where-Object { $_ -and $_ -notin $composeBackends }) {
-    throw 'Port 5080 is used by a container outside this Compose stack. Stop the Visual Studio container debugging session (or that container), then run ./start.ps1 again.'
-}
-
-& (Join-Path $PSScriptRoot 'setup-local.ps1')
-
-$composeArgs = @('compose', '--project-directory', $PSScriptRoot,
-    '--env-file', (Join-Path $PSScriptRoot '.env'), '-p', 'doc-reader')
+& (Join-Path $PSScriptRoot 'setup-local.ps1') -Public:$Public
 
 # A previous Visual Studio proxy override must not route this stack back to
 # the host. The frontend should reach the backend on the Compose network.
@@ -53,13 +46,10 @@ try {
         throw 'The stack could not become ready. Check docker compose logs. The initial model download may take several minutes.'
     }
     & docker @composeArgs ps
-    Write-Host 'All services are ready. Open the frontend using the port shown above (default http://localhost:3000).'
+    $httpsPort = [string]$configuration.services.frontend.environment.PUBLIC_HTTPS_PORT
+    Write-Host "All services are ready. Open https://${hostname}:$httpsPort/"
     if ($OpenBrowser) {
-        $frontendAddress = & docker @composeArgs port frontend 80 | Select-Object -First 1
-        if ($LASTEXITCODE -ne 0 -or $frontendAddress -notmatch ':(\d+)$') {
-            throw 'Containers started, but the frontend port could not be detected. Open the port shown by docker compose ps.'
-        }
-        Start-Process -FilePath "http://localhost:$($Matches[1])"
+        Start-Process -FilePath "https://${hostname}:$httpsPort/"
     }
 } finally {
     $env:FRONTEND_BACKEND_ADDRESS = $previousBackendAddress
