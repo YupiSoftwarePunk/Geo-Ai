@@ -274,7 +274,7 @@ internal static class DocumentLoader
                 case '_':
                     output.Append(' ');
                     break;
-                // Other RTF control symbols affect formatting only and are ignored.
+                    // Other RTF control symbols affect formatting only and are ignored.
             }
         }
 
