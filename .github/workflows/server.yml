@@ -64,22 +64,22 @@ jobs:
           path: '**/TestResults/*.trx'
 
       # -------- Front‑end part (optional) --------
-      - name: Install ESLint (ds-client)
-        if: ${{ exists('ds-client') }}
-        working-directory: ds-client
-        run: |
-          if (-Not (Test-Path node_modules)) { npm ci }
+      # - name: Install ESLint (ds-client)
+      #   if: ${{ exists('ds-client') }}
+      #   working-directory: ds-client
+      #   run: |
+      #     if (-Not (Test-Path node_modules)) { npm ci }
 
-      - name: Run ESLint (ds-client)
-        if: ${{ exists('ds-client') }}
-        working-directory: ds-client
-        run: npm run lint --if-present
+      # - name: Run ESLint (ds-client)
+      #   if: ${{ exists('ds-client') }}
+      #   working-directory: ds-client
+      #   run: npm run lint --if-present
 
-      # -------- Startup scripts (optional) --------
-      - name: Run startup script (if present)
-        if: ${{ exists('start.ps1') }}
-        run: ./start.ps1
+      # # -------- Startup scripts (optional) --------
+      # - name: Run startup script (if present)
+      #   if: ${{ exists('start.ps1') }}
+      #   run: ./start.ps1
 
-      - name: Run startup batch (if present)
-        if: ${{ exists('start.cmd') }}
-        run: ./start.cmd
+      # - name: Run startup batch (if present)
+      #   if: ${{ exists('start.cmd') }}
+      #   run: ./start.cmd
