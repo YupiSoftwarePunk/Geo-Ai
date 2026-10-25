@@ -206,7 +206,7 @@ public sealed class ApplicationServicesTests
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
         new ChatHistoryOptions(12), NullLogger<ChatService>.Instance, state, new FakeDocuments());
 
-    private sealed class FakeDocuments : IDocumentLibrary
+    internal sealed class FakeDocuments : IDocumentLibrary
     {
         public IReadOnlyList<SourceDocument> Documents { get; init; } = [];
         public int Loads { get; private set; }
@@ -214,7 +214,7 @@ public sealed class ApplicationServicesTests
         public Task<IReadOnlyList<SourceDocument>> LoadAsync(CancellationToken cancellationToken) { Loads++; return Task.FromResult(Documents); }
     }
 
-    private sealed class FakeGenerator : IAnswerGenerator
+    internal sealed class FakeGenerator : IAnswerGenerator
     {
         public int Calls { get; private set; }
         public Exception? Error { get; init; }
@@ -236,7 +236,7 @@ public sealed class ApplicationServicesTests
     }
 
     // A deterministic store for use-case tests; SQL semantics are exercised by the PostgreSQL smoke test.
-    private sealed class State : IAccountStore, IChatStore, ICurrentUser, IStoreTransaction
+    internal sealed class State : IAccountStore, IChatStore, ICurrentUser, IStoreTransaction
     {
         public Guid UserId { get; } = Guid.NewGuid();
         public Guid SessionId { get; set; }

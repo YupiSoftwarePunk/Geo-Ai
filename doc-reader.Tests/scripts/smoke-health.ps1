@@ -147,7 +147,20 @@ try {
     $userChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'User chat' } $regularSession).Content | ConvertFrom-Json
     $userChats = (Invoke-CheckedApi '/api/chats' 200 GET $null $regularSession).Content | ConvertFrom-Json
     if (@($userChats).Count -ne 1 -or $userChats[0].id -ne $userChat.id) { throw 'Chat ownership filter failed.' }
-    # Seed message rows independently of the separate SendChatMessageRequest DTO defect.
+    # Exercise MVC DTO validation against the real backend and database.
+    Invoke-CheckedApi "/api/chats/$($adminChat.id)/messages" 404 POST @{ prompt = 'hello'; useDocuments = $false; contextTokens = 1024 } $regularSession | Out-Null
+    $dtoChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'DTO validation' } $regularSession).Content | ConvertFrom-Json
+    Invoke-CheckedApi "/api/chats/$($dtoChat.id)/messages" 400 POST @{ prompt = 'hello'; useDocuments = $false; contextTokens = 4097 } $regularSession | Out-Null
+    $dtoMessages = (Invoke-CheckedApi "/api/chats/$($dtoChat.id)/messages" 200 GET $null $regularSession).Content | ConvertFrom-Json
+    if (@($dtoMessages).Count -ne 0) { throw 'Invalid DTO wrote messages.' }
+    # An unavailable model must produce a controlled 503, not a DTO metadata 500.
+    Invoke-CheckedApi "/api/chats/$($dtoChat.id)/messages" 503 POST @{ prompt = 'hello'; useDocuments = $false; contextTokens = 1024 } $regularSession | Out-Null
+    $dtoMessages = (Invoke-CheckedApi "/api/chats/$($dtoChat.id)/messages" 200 GET $null $regularSession).Content | ConvertFrom-Json
+    if (@($dtoMessages).Count -ne 2 -or $dtoMessages[0].status -ne 'completed' -or $dtoMessages[1].status -ne 'failed') {
+        throw 'Valid DTO did not reach generation and persist its failure.'
+    }
+    Invoke-CheckedApi "/api/chats/$($dtoChat.id)" 204 DELETE $null $regularSession | Out-Null
+    # Seed deterministic message content for SQL cursor/order assertions.
     $seed = @"
 INSERT INTO chat_messages ("ChatId", "Role", "Content", "CreatedAtUtc", "UsedDocuments", "DocumentsSearched", "Sources", "Status")
 VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'Completed'),
@@ -190,7 +203,7 @@ VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'C
     if (($readyAfterFailure.Content | ConvertFrom-Json).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
     if ($readyAfterFailure.Content.Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
     $passed = $true
-    Write-Output 'PASS: account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
+    Write-Output 'PASS: message DTO validation and generation failure, account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
 }
 finally {
     if ($null -ne $backend) {
