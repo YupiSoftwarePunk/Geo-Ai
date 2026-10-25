@@ -10,11 +10,12 @@ using Microsoft.AspNetCore.Identity;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+doc_reader.SecretConfiguration.AddSecretFiles(builder.Configuration);
 
 var connectionString = builder.Configuration.GetConnectionString("ChatDatabase")
     ?? throw new InvalidOperationException(
         "ConnectionStrings:ChatDatabase is required. Configure PostgreSQL using the environment variable " +
-        "ConnectionStrings__ChatDatabase.");
+        "ConnectionStrings__ChatDatabase or ConnectionStrings__ChatDatabase_FILE.");
 
 builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddSingleton<RagPipeline>();

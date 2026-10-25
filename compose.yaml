@@ -39,11 +39,14 @@ services:
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-4096}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:--1m}
       OLLAMA_FLASH_ATTENTION: ${OLLAMA_FLASH_ATTENTION:-1}
-      ConnectionStrings__ChatDatabase: Host=postgres;Port=5432;Database=${POSTGRES_DB:-docreader};Username=${POSTGRES_USER:-docreader};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ConnectionStrings__ChatDatabase_FILE: /run/secrets/chat_database
       INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
-      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+      INITIAL_ADMIN_PASSWORD_FILE: /run/secrets/initial_admin_password
       AUTH_REQUIRE_HTTPS: ${AUTH_REQUIRE_HTTPS:-false}
       DataProtection__KeyPath: /app/keys
+    secrets:
+      - chat_database
+      - initial_admin_password
     gpus: all
     ports:
       - "127.0.0.1:5080:8080"
@@ -69,17 +72,27 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-docreader}
       POSTGRES_USER: ${POSTGRES_USER:-docreader}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
     networks:
       - database
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "PGCONNECT_TIMEOUT=3 PGPASSWORD=\"$${POSTGRES_PASSWORD}\" psql -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" --no-password -v ON_ERROR_STOP=1 -c 'SELECT 1' > /dev/null"]
+      test: ["CMD-SHELL", "PGCONNECT_TIMEOUT=3 PGPASSWORD=\"$$(cat /run/secrets/postgres_password)\" psql -h postgres -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" --no-password -v ON_ERROR_STOP=1 -c 'SELECT 1' > /dev/null"]
       interval: 5s
       timeout: 5s
       retries: 12
     restart: unless-stopped
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:-./.secrets}/postgres_password
+  chat_database:
+    file: ${SECRETS_DIR:-./.secrets}/chat_database
+  initial_admin_password:
+    file: ${SECRETS_DIR:-./.secrets}/initial_admin_password
 
 networks:
   frontend:

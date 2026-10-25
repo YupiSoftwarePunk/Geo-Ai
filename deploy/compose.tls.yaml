@@ -1,0 +1,20 @@
+# Optional backend HTTPS. Supply certificate paths as protected deployment settings.
+# docker compose -f compose.yaml -f deploy/compose.tls.yaml up -d --force-recreate app
+services:
+  app:
+    environment:
+      ASPNETCORE_URLS: http://+:8080;https://+:8443
+      Kestrel__Certificates__Default__Path: /run/secrets/tls_certificate
+      Kestrel__Certificates__Default__Password_FILE: /run/secrets/tls_password
+      AUTH_REQUIRE_HTTPS: "true"
+    secrets:
+      - tls_certificate
+      - tls_password
+    ports:
+      - "127.0.0.1:5443:8443"
+
+secrets:
+  tls_certificate:
+    file: ${TLS_PFX_FILE:?Set TLS_PFX_FILE to the private PFX path}
+  tls_password:
+    file: ${TLS_PASSWORD_FILE:?Set TLS_PASSWORD_FILE to the private password file path}
