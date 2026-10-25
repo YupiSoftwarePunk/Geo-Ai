@@ -8,13 +8,29 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
+doc_reader.SecretConfiguration.AddSecretFiles(builder.Configuration);
+var trustedProxyNetworks = builder.Configuration["TRUSTED_PROXY_NETWORKS"];
+if (!string.IsNullOrWhiteSpace(trustedProxyNetworks))
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.RequireHeaderSymmetry = true;
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        foreach (var network in trustedProxyNetworks.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    });
+}
 
 var connectionString = builder.Configuration.GetConnectionString("ChatDatabase")
     ?? throw new InvalidOperationException(
         "ConnectionStrings:ChatDatabase is required. Configure PostgreSQL using the environment variable " +
-        "ConnectionStrings__ChatDatabase.");
+        "ConnectionStrings__ChatDatabase or ConnectionStrings__ChatDatabase_FILE.");
 
 builder.Services.AddDbContext<ChatDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddSingleton<RagPipeline>();
@@ -57,6 +73,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+if (!string.IsNullOrWhiteSpace(trustedProxyNetworks)) app.UseForwardedHeaders();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {

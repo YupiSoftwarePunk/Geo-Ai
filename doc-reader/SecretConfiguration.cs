@@ -1,0 +1,38 @@
+using Microsoft.Extensions.Configuration;
+
+namespace doc_reader;
+
+/// <summary>Loads deployment secrets at startup without putting values in the process environment.</summary>
+public static class SecretConfiguration
+{
+    public static void AddSecretFiles(ConfigurationManager configuration)
+    {
+        foreach (var key in new[]
+        {
+            "ConnectionStrings:ChatDatabase",
+            "INITIAL_ADMIN_PASSWORD",
+            "Kestrel:Certificates:Default:Password"
+        })
+        {
+            // Environment variables use __ for configuration section separators.
+            var path = configuration[key + "_FILE"];
+            if (path is null) continue;
+
+            string value;
+            try
+            {
+                value = File.ReadAllText(path).TrimEnd('\r', '\n');
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // File errors can include paths supplied by operators; never log their contents or inner exception.
+                throw new InvalidOperationException($"The secret file for {key} could not be read.");
+            }
+
+            if (string.IsNullOrWhiteSpace(value))
+                throw new InvalidOperationException($"The secret file for {key} is empty.");
+
+            configuration.AddInMemoryCollection(new Dictionary<string, string?> { [key] = value });
+        }
+    }
+}

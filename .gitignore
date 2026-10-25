@@ -11,6 +11,11 @@
 *.sln.docstates
 .env
 .env.container
+.env.*
+.secrets/
+*.key
+*.pem
+*.p12
 .keys/
 .tools/
 !.env.example

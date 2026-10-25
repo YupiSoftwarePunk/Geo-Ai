@@ -5,8 +5,13 @@ namespace doc_reader.Data;
 
 public sealed class ChatDbContextFactory : IDesignTimeDbContextFactory<ChatDbContext>
 {
-    public ChatDbContext CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<ChatDbContext>()
-        .UseNpgsql(Environment.GetEnvironmentVariable("ConnectionStrings__ChatDatabase")
-            ?? "Host=localhost;Database=docreader")
-        .Options);
+    public ChatDbContext CreateDbContext(string[] args)
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddEnvironmentVariables();
+        SecretConfiguration.AddSecretFiles(configuration);
+        return new ChatDbContext(new DbContextOptionsBuilder<ChatDbContext>()
+            .UseNpgsql(configuration.GetConnectionString("ChatDatabase") ?? "Host=localhost;Database=docreader")
+            .Options);
+    }
 }

@@ -1,0 +1,10 @@
+# Public ingress: no backend, database or inference host ports.
+services:
+  frontend:
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set the real domain in the public environment file}
+      PUBLIC_HTTPS_PORT: "443"
+      HSTS_MAX_AGE: "31536000"
+    ports: !override
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"

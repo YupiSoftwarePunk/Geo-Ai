@@ -1,126 +1,129 @@
 [CmdletBinding()]
-param(
-    # Recreate environment files without starting or changing containers.
-    [switch]$SkipDatabaseStart
-)
+param([switch]$SkipDatabaseStart, [switch]$Public)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = $PSScriptRoot
 $envPath = Join-Path $repoRoot '.env'
 $containerEnvPath = Join-Path $repoRoot 'doc-reader/.env.container'
-$utf8 = [System.Text.UTF8Encoding]::new($false)
+. (Join-Path $repoRoot 'scripts/private-files.ps1')
+. (Join-Path $repoRoot 'scripts/deployment-settings.ps1')
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     throw 'Docker is required. Install Docker Desktop and start it, then rerun this script.'
 }
 
 if (-not (Test-Path -LiteralPath $envPath)) {
-    # A missing file must not silently replace credentials for an existing database.
     $existingVolume = & docker volume ls --filter 'name=^doc-reader_postgres-data$' --format '{{.Name}}'
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Could not check Docker volumes. Start Docker Desktop and rerun this script.'
-    }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check Docker volumes. Start Docker Desktop and retry.' }
     if ($existingVolume) {
-        throw 'The database volume already exists but .env is missing. Restore its original .env credentials before continuing. No files or database data were changed.'
+        throw 'The database volume exists but .env is missing. Restore the original settings and secret files; no database data was changed.'
     }
+    Write-PrivateFile $envPath ([System.IO.File]::ReadAllText((Join-Path $repoRoot '.env.example')))
+}
+Protect-PrivatePath $envPath
+$composeArgs = Get-DeploymentComposeArguments -Public:$Public
 
-    $randomBytes = New-Object byte[] 24
-    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $generator.GetBytes($randomBytes) } finally { $generator.Dispose() }
-    $password = [System.BitConverter]::ToString($randomBytes).Replace('-', '').ToLowerInvariant()
-    $envContents = "POSTGRES_DB=docreader`nPOSTGRES_USER=docreader`nPOSTGRES_PASSWORD=$password`n"
-    # CreateNew also protects against overwriting a file created by another launch.
-    $stream = [System.IO.File]::Open($envPath, [System.IO.FileMode]::CreateNew)
-    try {
-        $bytes = $utf8.GetBytes($envContents)
-        $stream.Write($bytes, 0, $bytes.Length)
-    } finally { $stream.Dispose() }
-    Write-Host 'Created .env with a random local database password.'
-} else {
-    Write-Host 'Keeping existing .env credentials.'
+# Capture privately: Compose handles legacy dotenv quoting and shell overrides.
+# Do not print config --environment: it may contain pre-migration credentials.
+$resolvedEnvironment = & docker @composeArgs config --environment 2>$null
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve local configuration. Check .env syntax.' }
+$settings = @{}
+foreach ($line in $resolvedEnvironment) {
+    if ($line -match '^([^=]+)=(.*)$') { $settings[$Matches[1]] = $Matches[2] }
 }
-
-# Let Compose interpret dotenv quoting, defaults and environment overrides, so
-# the Visual Studio container receives exactly the same database credentials.
-$existingSettings = [System.IO.File]::ReadAllText($envPath)
-$adminSettings = ""
-if ($existingSettings -notmatch '(?m)^INITIAL_ADMIN_USERNAME=[^\r\n]+\r?$') {
-    $adminSettings += "`nINITIAL_ADMIN_USERNAME=admin`n"
-}
-if ($existingSettings -notmatch '(?m)^INITIAL_ADMIN_PASSWORD=[^\r\n]+\r?$') {
-    $adminBytes = New-Object byte[] 24
-    $adminGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $adminGenerator.GetBytes($adminBytes) } finally { $adminGenerator.Dispose() }
-    $adminPassword = [System.BitConverter]::ToString($adminBytes).Replace('-', '').ToLowerInvariant()
-    $adminSettings += "`nINITIAL_ADMIN_PASSWORD=$adminPassword`n"
-}
-if ($adminSettings) {
-    [System.IO.File]::AppendAllText($envPath, $adminSettings, $utf8)
-    Write-Host 'Initial admin credentials saved in .env. They are used only when no accounts exist.'
-}
-
-$composeArgs = @('compose', '--project-directory', $repoRoot, '--env-file', $envPath, '-p', 'doc-reader')
-$configJson = & docker @composeArgs config --format json
-if ($LASTEXITCODE -ne 0) { throw 'Could not read the Compose configuration. Check .env and Docker Compose.' }
+$configJson = & docker @composeArgs config --format json 2>$null
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the Compose configuration.' }
 $config = ($configJson -join "`n") | ConvertFrom-Json
 $database = $config.services.postgres.environment
-if ([string]::IsNullOrWhiteSpace($database.POSTGRES_PASSWORD) -or
-    $database.POSTGRES_PASSWORD -eq 'replace-with-a-strong-local-password') {
-    throw 'Set POSTGRES_PASSWORD in the existing .env to the database password. Existing credentials were not changed.'
+$databasePasswordPath = [string]$config.secrets.postgres_password.file
+$connectionPath = [string]$config.secrets.chat_database.file
+$adminPath = [string]$config.secrets.initial_admin_password.file
+$defaultSecretDirectory = [System.IO.Path]::GetFullPath((Join-Path $repoRoot '.secrets'))
+foreach ($path in @($databasePasswordPath, $connectionPath, $adminPath)) {
+    $directory = Split-Path -Parent $path
+    $resolvedDirectory = [System.IO.Path]::GetFullPath($directory)
+    if (($resolvedDirectory -eq $repoRoot -or $resolvedDirectory.StartsWith($repoRoot + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) -and
+        $resolvedDirectory -ne $defaultSecretDirectory) {
+        throw 'SECRETS_DIR must be .secrets or outside the repository so credentials cannot enter a build context.'
+    }
+    [System.IO.Directory]::CreateDirectory($directory) | Out-Null
+    Protect-PrivatePath $directory
 }
+
+if (-not (Test-Path -LiteralPath $databasePasswordPath)) {
+    $legacyPassword = [string]$settings['POSTGRES_PASSWORD']
+    if ($legacyPassword -eq 'replace-with-a-strong-local-password') { throw 'Replace the example database password locally before continuing.' }
+    if ([string]::IsNullOrWhiteSpace($legacyPassword)) {
+        $existingVolume = & docker volume ls --filter 'name=^doc-reader_postgres-data$' --format '{{.Name}}'
+        if ($LASTEXITCODE -ne 0) { throw 'Could not check existing database storage.' }
+        if ($existingVolume) { throw 'Database storage exists but its password file is missing. Restore the credential; setup will not invent a replacement.' }
+        $legacyPassword = New-LocalPassword
+    }
+    Write-PrivateFile $databasePasswordPath $legacyPassword
+}
+$databasePassword = Read-PrivateValue $databasePasswordPath
+if ($databasePassword -eq 'replace-with-a-strong-local-password') { throw 'Replace the example database password locally before continuing.' }
 
 $connection = [System.Data.Common.DbConnectionStringBuilder]::new()
 $connection.Add('Host', 'postgres')
 $connection.Add('Port', 5432)
 $connection.Add('Database', [string]$database.POSTGRES_DB)
 $connection.Add('Username', [string]$database.POSTGRES_USER)
-$connection.Add('Password', [string]$database.POSTGRES_PASSWORD)
-$containerContents = "ConnectionStrings__ChatDatabase=$($connection.ConnectionString)`n"
-if ($containerContents.Contains("`r") -or $containerContents.TrimEnd("`n").Contains("`n") -or
-    $config.services.app.environment.INITIAL_ADMIN_USERNAME -match '[\r\n]' -or
-    $config.services.app.environment.INITIAL_ADMIN_PASSWORD -match '[\r\n]') {
-    throw 'Database credentials cannot contain line breaks in a Docker environment file.'
+$connection.Add('Password', $databasePassword)
+Write-PrivateFile $connectionPath $connection.ConnectionString
+
+if (-not (Test-Path -LiteralPath $adminPath)) {
+    $adminPassword = [string]$settings['INITIAL_ADMIN_PASSWORD']
+    if ([string]::IsNullOrWhiteSpace($adminPassword)) { $adminPassword = New-LocalPassword }
+    Write-PrivateFile $adminPath $adminPassword
 }
-$containerContents += "INITIAL_ADMIN_USERNAME=$($config.services.app.environment.INITIAL_ADMIN_USERNAME)`nINITIAL_ADMIN_PASSWORD=$($config.services.app.environment.INITIAL_ADMIN_PASSWORD)`n"
-foreach ($settingName in @('OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_FLASH_ATTENTION')) {
+$adminPassword = Read-PrivateValue $adminPath
+if ($adminPassword.Length -lt 12 -or $adminPassword.Length -gt 128) { throw 'Initial admin password must have 12-128 characters.' }
+
+# Remove migrated values only after all private files have been written successfully.
+$envContents = [System.IO.File]::ReadAllText($envPath)
+$envContents = [regex]::Replace($envContents, '(?m)^[ \t]*(?:export[ \t]+)?(POSTGRES_PASSWORD|INITIAL_ADMIN_PASSWORD)[ \t]*=[^\r\n]*(\r?\n|$)', '')
+Write-PrivateFile $envPath $envContents
+
+$containerContents = "ConnectionStrings__ChatDatabase_FILE=/run/secrets/chat_database`nINITIAL_ADMIN_PASSWORD_FILE=/run/secrets/initial_admin_password`n"
+foreach ($settingName in @('INITIAL_ADMIN_USERNAME', 'AUTH_REQUIRE_HTTPS', 'TRUSTED_PROXY_NETWORKS', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_FLASH_ATTENTION')) {
     $settingValue = [string]$config.services.app.environment.$settingName
-    if ($settingValue -match '[\r\n]') {
-        throw "$settingName cannot contain line breaks in a Docker environment file."
-    }
+    if ($settingValue -match '[\r\n]') { throw "$settingName cannot contain line breaks." }
     $containerContents += "$settingName=$settingValue`n"
 }
-if (-not (Test-Path -LiteralPath $containerEnvPath) -or
-    [System.IO.File]::ReadAllText($containerEnvPath) -cne $containerContents) {
-    [System.IO.File]::WriteAllText($containerEnvPath, $containerContents, $utf8)
+Write-PrivateFile $containerEnvPath $containerContents
+if ([System.IO.Path]::GetFullPath((Split-Path -Parent $connectionPath)) -ne $defaultSecretDirectory) {
+    Write-Host 'Custom SECRETS_DIR configured. Use Compose; the Visual Studio profile mounts the default .secrets directory.'
 }
-Write-Host 'Container environment file is ready. Both environment files are ignored by Git.'
-
+Write-Host 'Private secret files are ready. .env and .env.container contain settings and paths only.'
 if ($SkipDatabaseStart) { return }
 
-# Visual Studio joins both networks even when setup starts only PostgreSQL.
-$frontendNetworks = & docker network ls --filter 'name=^doc-reader_frontend$' --format '{{.Name}}'
-if ($LASTEXITCODE -ne 0) { throw 'Could not check the frontend Docker network.' }
-if (-not $frontendNetworks) {
-    & docker network create --driver bridge --label com.docker.compose.project=doc-reader --label com.docker.compose.network=frontend doc-reader_frontend | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the frontend Docker network.' }
+foreach ($networkName in @('frontend', 'egress')) {
+    $network = $config.networks.$networkName
+    $networkId = & docker network ls --filter "name=^$($network.name)$" --format '{{.ID}}'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check application Docker networks.' }
+    if ($networkId -and $networkName -eq 'frontend') {
+        $existingJson = & docker network inspect $networkId
+        if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the private proxy network.' }
+        $existing = @(($existingJson -join "`n") | ConvertFrom-Json)[0]
+        if (-not $existing.Internal -or $existing.IPAM.Config[0].Subnet -ne $network.ipam.config[0].subnet) {
+            if (@($existing.Containers.PSObject.Properties).Count -gt 0) { throw 'Stop the old stack with docker compose down before upgrading its proxy network. Do not use -v.' }
+            & docker network rm $networkId | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Could not replace the unused legacy proxy network.' }
+            $networkId = $null
+        }
+    }
+    if (-not $networkId) {
+        $networkArgs = @('network', 'create', '--driver', 'bridge', '--label', 'com.docker.compose.project=doc-reader', '--label', "com.docker.compose.network=$networkName")
+        if ($networkName -eq 'frontend') { $networkArgs += @('--internal', '--subnet', [string]$network.ipam.config[0].subnet) }
+        & docker @networkArgs $network.name | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create an application Docker network.' }
+    }
 }
-
-# This volume is external to Compose so removing/recreating the stack cannot
-# delete the database. Creation is idempotent and reuses all existing data.
 & docker volume create doc-reader_postgres-data | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    throw 'Could not prepare the persistent database volume. Existing database data was not removed.'
-}
-
+if ($LASTEXITCODE -ne 0) { throw 'Could not prepare persistent database storage.' }
 & docker @composeArgs up -d --wait --wait-timeout 120 postgres
-if ($LASTEXITCODE -ne 0) {
-    throw 'PostgreSQL could not start. Check Docker Desktop and docker compose logs postgres. Database data was not removed.'
-}
-
-# Read the password inside the container, without printing it or putting it in
-# command-line arguments. A health check alone does not verify authentication.
-& docker @composeArgs exec -T postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-password -c "SELECT 1;"' > $null
-if ($LASTEXITCODE -ne 0) {
-    throw 'Database login failed. Restore the .env credentials used to initialize the existing database volume; this script does not reset passwords or delete data.'
-}
+if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL could not start. Check its service status. Database data was not removed.' }
+& docker @composeArgs exec -T postgres sh -c 'PGPASSWORD="$(cat /run/secrets/postgres_password)" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-password -v ON_ERROR_STOP=1 -c "SELECT 1;"' > $null
+if ($LASTEXITCODE -ne 0) { throw 'Database login failed. Restore the original password file or follow docs/secrets.md to rotate it; changing a file does not reset PostgreSQL.' }
 Write-Host 'PostgreSQL is ready. Launch Container (Dockerfile) in Visual Studio.'

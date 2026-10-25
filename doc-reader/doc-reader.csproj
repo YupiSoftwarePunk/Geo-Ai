@@ -11,6 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Remove=".env*;.secrets/**;**/*.pfx;**/*.p12;**/*.key;**/*.pem" />
+    <None Remove=".env*;.secrets/**;**/*.pfx;**/*.p12;**/*.key;**/*.pem" />
     <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
       <PrivateAssets>all</PrivateAssets>
