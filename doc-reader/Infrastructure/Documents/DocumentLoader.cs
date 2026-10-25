@@ -8,7 +8,9 @@ using PresentationText = DocumentFormat.OpenXml.Drawing.Text;
 using SpreadsheetCellValues = DocumentFormat.OpenXml.Spreadsheet.CellValues;
 using WordText = DocumentFormat.OpenXml.Wordprocessing.Text;
 
-internal sealed record SourceDocument(string Source, string Text);
+using doc_reader.Models;
+
+namespace doc_reader.Infrastructure.Documents;
 
 internal static class DocumentLoader
 {

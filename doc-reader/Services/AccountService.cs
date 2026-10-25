@@ -1,60 +1,98 @@
-using System.Security.Claims;
 using System.Text.RegularExpressions;
 using doc_reader.Contracts;
-using doc_reader.Data;
 using doc_reader.Data.Entities;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
+using doc_reader.Services.Abstractions;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using doc_reader.Infrastructure.Configuration;
 
 namespace doc_reader.Services;
 
-public sealed class AccountService(ChatDbContext database, IPasswordHasher<AppUser> passwords)
+public sealed record AccountLogin(UserResponse User, Guid SessionId, DateTime ExpiresAtUtc);
+public enum DeleteAccountResult { Deleted, NotFound, OwnAccount, LastAdministrator }
+
+public sealed class AccountService(IAccountStore store, IChatStore chats, IPasswordHasher<AppUser> passwords, ICurrentUser currentUser)
 {
     public static UserResponse ToResponse(AppUser user) => new(user.Id, user.Username, user.Role, user.CreatedAtUtc);
 
-    public AppUser CreateUser(string username, string password, string role)
+    private AppUser CreateUser(string username, string password, string role)
     {
         var user = new AppUser { Username = username, NormalizedUsername = username.ToUpperInvariant(), Role = role };
         user.PasswordHash = passwords.HashPassword(user, password);
-        database.Users.Add(user);
         return user;
     }
 
-    public async Task BootstrapAsync(IConfiguration configuration)
+    public async Task<UserResponse?> CreateAsync(string username, string password, string role, CancellationToken token)
     {
-        if (await database.Users.AnyAsync()) return;
-        await using var transaction = await database.Database.BeginTransactionAsync();
-        var username = configuration["INITIAL_ADMIN_USERNAME"] ?? "admin";
-        var password = configuration["INITIAL_ADMIN_PASSWORD"];
-        if (!Regex.IsMatch(username, @"\A[a-zA-Z0-9_.-]{3,100}\z") || password is null || password.Length is < 12 or > 128)
-            throw new ApplicationConfigurationException("For the first launch, configure INITIAL_ADMIN_USERNAME (3–100 ASCII letters, digits, dots, underscores or hyphens) and INITIAL_ADMIN_PASSWORD (12–128 characters). No default password is provided.");
-        var admin = CreateUser(username, password, "admin");
-        // Existing anonymous chats are preserved and assigned to the initial admin.
-        await database.SaveChangesAsync();
-        await database.Chats.Where(chat => chat.UserId == null)
-            .ExecuteUpdateAsync(updates => updates.SetProperty(chat => chat.UserId, admin.Id));
-        await transaction.CommitAsync();
+        var user = CreateUser(username, password, role);
+        return await store.TryCreateAsync(user, token) ? ToResponse(user) : null;
     }
 
-    public async Task ValidateSessionAsync(CookieValidatePrincipalContext context)
+    public async Task BootstrapAsync(string? username, string? password, CancellationToken token = default)
     {
-        if (!Guid.TryParse(context.Principal?.FindFirstValue("session_id"), out var sessionId) ||
-            !Guid.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        if (await store.AnyUsersAsync(token)) return;
+        username ??= "admin";
+        if (!Regex.IsMatch(username, @"\A[a-zA-Z0-9_.-]{3,100}\z") || password is null || password.Length is < 12 or > 128)
+            throw new InvalidInitialAdministratorException();
+        await store.CreateInitialAdminAsync(CreateUser(username, password, "admin"), token);
+    }
+
+    public async Task<AccountLogin?> LoginAsync(string username, string password, CancellationToken token)
+    {
+        var user = await store.FindByNameAsync(username.Trim().ToUpperInvariant(), token);
+        if (user is null || user.LockoutEndUtc > DateTime.UtcNow) return null;
+        var verification = passwords.VerifyHashedPassword(user, user.PasswordHash, password);
+        if (verification == PasswordVerificationResult.Failed)
         {
-            context.RejectPrincipal();
-            return;
+            user.FailedLoginAttempts++;
+            if (user.FailedLoginAttempts >= 5)
+            {
+                user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(5);
+                user.FailedLoginAttempts = 0;
+            }
+            await store.SaveAsync(token);
+            return null;
         }
-        var valid = await database.AuthSessions.AsNoTracking().AnyAsync(session =>
-            session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > DateTime.UtcNow,
-            context.HttpContext.RequestAborted);
-        var user = valid ? await database.Users.FindAsync([userId], context.HttpContext.RequestAborted) : null;
-        if (user is null || user.Role != context.Principal!.FindFirstValue(ClaimTypes.Role))
-        {
-            context.RejectPrincipal();
-            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        }
+        user.FailedLoginAttempts = 0;
+        user.LockoutEndUtc = null;
+        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            user.PasswordHash = passwords.HashPassword(user, password);
+        var expiry = DateTime.UtcNow.AddHours(8);
+        var session = new AuthSession { UserId = user.Id, ExpiresAtUtc = expiry };
+        store.AddSession(session);
+        await store.SaveAsync(token);
+        return new AccountLogin(ToResponse(user), session.Id, expiry);
+    }
+
+    public async Task<bool> ValidateSessionAsync(Guid userId, Guid sessionId, string? role, CancellationToken token)
+    {
+        if (!await store.IsSessionValidAsync(userId, sessionId, DateTime.UtcNow, token)) return false;
+        var user = await store.FindByIdAsync(userId, token);
+        return user is not null && user.Role == role;
+    }
+
+    public async Task<UserResponse?> MeAsync(CancellationToken token)
+    {
+        var user = await store.FindByIdAsync(currentUser.UserId, token);
+        return user is null ? null : ToResponse(user);
+    }
+    public Task LogoutAsync(CancellationToken token) => store.RevokeSessionAsync(currentUser.SessionId, token);
+    public async Task<IReadOnlyList<UserResponse>> ListAsync(CancellationToken token) =>
+        (await store.ListAsync(token)).Select(ToResponse).ToArray();
+
+    public async Task<IReadOnlyList<ChatSummaryResponse>?> GetChatsAsync(Guid userId, CancellationToken token) =>
+        await store.FindByIdAsync(userId, token) is null ? null : await chats.ListAsync(userId, token);
+
+    public async Task<IReadOnlyList<ChatMessageResponse>?> GetMessagesAsync(Guid userId, Guid chatId, long? beforeId, int limit, CancellationToken token) =>
+        (await chats.GetMessagesAsync(userId, chatId, beforeId, Math.Clamp(limit, 1, 100), token))?.Select(ChatService.ToResponse).ToArray();
+
+    public async Task<DeleteAccountResult> DeleteAsync(Guid userId, CancellationToken token)
+    {
+        if (userId == currentUser.UserId) return DeleteAccountResult.OwnAccount;
+        await using var transaction = await store.BeginDeletionAsync(token);
+        var user = await store.FindForDeletionAsync(userId, token);
+        if (user is null) return DeleteAccountResult.NotFound;
+        if (user.Role == "admin" && !await store.OtherAdminExistsAsync(userId, token)) return DeleteAccountResult.LastAdministrator;
+        await store.DeleteAsync(user, token);
+        await transaction.CommitAsync(token);
+        return DeleteAccountResult.Deleted;
     }
 }

@@ -9,7 +9,9 @@ using OllamaSharp;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 
-public class RagPipeline
+namespace doc_reader.Infrastructure.AI;
+
+public class RagPipeline : doc_reader.Services.Abstractions.IAnswerGenerator
 {
     private readonly OllamaApiClient _ollama;
     private readonly QdrantClient _qdrant;
@@ -48,7 +50,7 @@ public class RagPipeline
             cancellationToken: cancellationToken);
     }
 
-    internal async Task<string> QueryDocumentsAsync(
+    public async Task<string> QueryDocumentsAsync(
         string userQuestion,
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default)
@@ -72,7 +74,7 @@ public class RagPipeline
         }
     }
 
-    internal Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default)
+    public Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default)
     {
         var prompt = $"""
             Answer the user's request directly using your general knowledge. Do not use or refer to the documents folder.
@@ -83,7 +85,7 @@ public class RagPipeline
         return GenerateAnswerAsync(prompt, cancellationToken);
     }
 
-    internal async Task<ChatAnswer> AnswerInConversationAsync(
+    public async Task<ChatAnswer> AnswerInConversationAsync(
         string userQuestion,
         IReadOnlyList<ConversationTurn> history,
         bool useDocuments,

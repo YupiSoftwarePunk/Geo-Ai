@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using doc_reader.Infrastructure.Configuration;
 
+namespace doc_reader.Infrastructure.Hosting;
+
 internal sealed class LocalDependencyManager : IAsyncDisposable
 {
     private const int StartupTimeoutSeconds = 120;

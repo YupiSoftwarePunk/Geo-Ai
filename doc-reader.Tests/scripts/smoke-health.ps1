@@ -116,6 +116,70 @@ try {
     Invoke-WebRequest "$baseUrl/api/auth/login" -Method Post -WebSession $session `
         -Headers @{ 'X-CSRF-TOKEN' = $csrf.token } -ContentType 'application/json' `
         -Body '{"username":"audit","password":"audit-only-password"}' | Out-Null
+    # Exercise the HTTP -> application -> EF adapters against this isolated database.
+    function Invoke-CheckedApi([string]$Path, [int]$Expected = 200, [string]$Method = 'GET', $Body = $null, $WebSession = $session) {
+        $requestHeaders = @{ 'X-Request-ID' = 'smoke-health' }
+        if ($Method -ne 'GET') {
+            $requestCsrf = Invoke-RestMethod "$baseUrl/api/auth/csrf" -WebSession $WebSession
+            $requestHeaders['X-CSRF-TOKEN'] = $requestCsrf.token
+        }
+        $arguments = @{
+            Uri = "$baseUrl$Path"; Method = $Method; Headers = $requestHeaders
+            WebSession = $WebSession; SkipHttpErrorCheck = $true; TimeoutSec = 30
+        }
+        if ($null -ne $Body) { $arguments.ContentType = 'application/json'; $arguments.Body = ($Body | ConvertTo-Json -Compress) }
+        $response = Invoke-WebRequest @arguments
+        Assert-Response $response $Expected
+        return $response
+    }
+    Invoke-CheckedApi '/' | Out-Null
+    $admin = (Invoke-CheckedApi '/api/auth/me').Content | ConvertFrom-Json
+    Invoke-CheckedApi "/api/users/$($admin.id)" 403 DELETE | Out-Null
+    $user = (Invoke-CheckedApi '/api/users' 201 POST @{ username = 'regular'; password = 'synthetic-user-password'; role = 'user' }).Content | ConvertFrom-Json
+    Invoke-CheckedApi '/api/users' 409 POST @{ username = 'REGULAR'; password = 'synthetic-user-password'; role = 'user' } | Out-Null
+    $adminChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'Admin chat' }).Content | ConvertFrom-Json
+    $regularSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+    Invoke-CheckedApi '/api/auth/login' 200 POST @{ username = 'regular'; password = 'synthetic-user-password' } $regularSession | Out-Null
+    Invoke-CheckedApi '/api/users' 403 GET $null $regularSession | Out-Null
+    Invoke-CheckedApi "/api/chats/$($adminChat.id)" 404 GET $null $regularSession | Out-Null
+    Invoke-CheckedApi "/api/chats/$($adminChat.id)/messages" 404 GET $null $regularSession | Out-Null
+    Invoke-CheckedApi "/api/chats/$($adminChat.id)" 404 DELETE $null $regularSession | Out-Null
+    $userChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'User chat' } $regularSession).Content | ConvertFrom-Json
+    $userChats = (Invoke-CheckedApi '/api/chats' 200 GET $null $regularSession).Content | ConvertFrom-Json
+    if (@($userChats).Count -ne 1 -or $userChats[0].id -ne $userChat.id) { throw 'Chat ownership filter failed.' }
+    # Seed message rows independently of the separate SendChatMessageRequest DTO defect.
+    $seed = @"
+INSERT INTO chat_messages ("ChatId", "Role", "Content", "CreatedAtUtc", "UsedDocuments", "DocumentsSearched", "Sources", "Status")
+VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'Completed'),
+       ('$($userChat.id)', 'Assistant', 'answer', now(), false, 0, ARRAY[]::text[], 'Completed'),
+       ('$($userChat.id)', 'User', 'next', now(), false, 0, ARRAY[]::text[], 'Completed');
+"@
+    $seed | & docker exec -i $containerName psql -U audit -d audit -v ON_ERROR_STOP=1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not seed test messages.' }
+    $page = (Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=2" 200 GET $null $regularSession).Content | ConvertFrom-Json
+    if (@($page).Count -ne 2 -or $page[0].content -ne 'answer' -or $page[1].content -ne 'next') { throw 'Message pagination/order changed.' }
+    $older = (Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?beforeMessageId=$($page[0].id)&limit=2" 200 GET $null $regularSession).Content | ConvertFrom-Json
+    if (@($older).Count -ne 1 -or $older[0].content -ne 'first') { throw 'Message cursor changed.' }
+    Invoke-CheckedApi "/api/users/$($user.id)/chats" | Out-Null
+    Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages" | Out-Null
+    Invoke-CheckedApi '/query' 400 POST @{ prompt = ' '; useDocuments = $false } | Out-Null
+    $noDocuments = Invoke-CheckedApi '/query' 400 POST @{ prompt = 'hello'; useDocuments = $true }
+    if (($noDocuments.Content | ConvertFrom-Json).supportedExtensions -notcontains '.txt') { throw 'Document query contract changed.' }
+    $modelFailure = Invoke-CheckedApi '/query' 503 POST @{ prompt = 'hello'; useDocuments = $false }
+    # PowerShell can treat application/problem+json as binary content.
+    $problemText = if ($modelFailure.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($modelFailure.Content) } else { $modelFailure.Content }
+    $problem = $problemText | ConvertFrom-Json
+    if ($problem.title -ne 'The document query could not be completed.' -or $problem.requestId -ne 'smoke-health' -or $problem.detail) {
+        throw 'Unexpected query ProblemDetails contract.'
+    }
+    Invoke-CheckedApi '/api/auth/logout' 204 POST $null $regularSession | Out-Null
+    Invoke-CheckedApi '/api/auth/me' 401 GET $null $regularSession | Out-Null
+    Invoke-CheckedApi '/api/auth/login' 200 POST @{ username = 'regular'; password = 'synthetic-user-password' } $regularSession | Out-Null
+    Invoke-CheckedApi "/api/users/$($user.id)" 204 DELETE | Out-Null
+    Invoke-CheckedApi '/api/auth/me' 401 GET $null $regularSession | Out-Null
+    Invoke-CheckedApi "/api/users/$($user.id)/chats" 404 | Out-Null
+    Invoke-CheckedApi "/api/chats/$($adminChat.id)" 204 DELETE | Out-Null
+    Invoke-CheckedApi "/api/chats/$($adminChat.id)" 404 | Out-Null
     & docker stop $containerName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not stop test PostgreSQL.' }
     $databaseRunning = $false
@@ -126,7 +190,7 @@ try {
     if (($readyAfterFailure.Content | ConvertFrom-Json).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
     if ($readyAfterFailure.Content.Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
     $passed = $true
-    Write-Output 'PASS: safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
+    Write-Output 'PASS: account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
 }
 finally {
     if ($null -ne $backend) {

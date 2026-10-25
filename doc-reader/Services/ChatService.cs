@@ -1,27 +1,23 @@
 using System.Collections.Concurrent;
 using doc_reader.Contracts;
-using doc_reader.Data;
+using doc_reader.Services.Abstractions;
 using doc_reader.Data.Entities;
 using doc_reader.Models;
-using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
-using doc_reader.Infrastructure.Configuration;
 
 namespace doc_reader.Services;
 
 public sealed class ChatService(
-    ChatDbContext database,
-    RagPipeline rag,
-    BackendOptions configuration,
+    IChatStore store,
+    IAnswerGenerator rag,
+    ChatHistoryOptions historyOptions,
     ILogger<ChatService> logger,
-    IHttpContextAccessor httpContext)
+    ICurrentUser currentUser,
+    IDocumentLibrary documentLibrary)
 {
-    private Guid CurrentUserId => Guid.Parse(httpContext.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier)
-        ?? throw new UnauthorizedAccessException("A signed-in account is required."));
-    private IQueryable<Chat> OwnedChats => database.Chats.Where(chat => chat.UserId == CurrentUserId);
+    private Guid CurrentUserId => currentUser.UserId;
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ChatLocks = new();
 
-    private readonly string _documentRoot = configuration.Storage.DocumentRoot;
+    public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
 
     public async Task<ChatSummaryResponse> CreateAsync(string? title, CancellationToken cancellationToken)
     {
@@ -34,58 +30,25 @@ public sealed class ChatService(
             UpdatedAtUtc = now
         };
 
-        database.Chats.Add(chat);
-        await database.SaveChangesAsync(cancellationToken);
+        store.Add(chat);
+        await store.SaveAsync(cancellationToken);
         return ToSummary(chat, 0);
     }
 
-    public async Task<IReadOnlyList<ChatSummaryResponse>> GetChatsAsync(CancellationToken cancellationToken)
-    {
-        return await OwnedChats
-            .AsNoTracking()
-            .OrderByDescending(chat => chat.UpdatedAtUtc)
-            .Select(chat => new ChatSummaryResponse(
-                chat.Id,
-                chat.Title,
-                chat.CreatedAtUtc,
-                chat.UpdatedAtUtc,
-                chat.Messages.Count))
-            .ToListAsync(cancellationToken);
-    }
+    public Task<IReadOnlyList<ChatSummaryResponse>> GetChatsAsync(CancellationToken cancellationToken) =>
+        store.ListAsync(CurrentUserId, cancellationToken);
 
     public async Task<ChatDetailResponse?> GetChatAsync(Guid chatId, CancellationToken cancellationToken)
     {
-        return await OwnedChats
-            .AsNoTracking()
-            .Where(chat => chat.Id == chatId)
-            .Select(chat => new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc))
-            .SingleOrDefaultAsync(cancellationToken);
+        var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
+        return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
     }
 
     public async Task<IReadOnlyList<ChatMessageResponse>?> GetMessagesAsync(
-        Guid chatId,
-        long? beforeMessageId,
-        int limit,
-        CancellationToken cancellationToken)
+        Guid chatId, long? beforeMessageId, int limit, CancellationToken cancellationToken)
     {
-        if (!await OwnedChats.AnyAsync(chat => chat.Id == chatId, cancellationToken))
-        {
-            return null;
-        }
-
-        var query = database.ChatMessages.AsNoTracking().Where(message => message.ChatId == chatId);
-        if (beforeMessageId.HasValue)
-        {
-            query = query.Where(message => message.Id < beforeMessageId.Value);
-        }
-
-        var messages = await query
-            .OrderByDescending(message => message.Id)
-            .Take(Math.Clamp(limit, 1, 100))
-            .ToListAsync(cancellationToken);
-
-        messages.Reverse();
-        return messages.Select(ToResponse).ToArray();
+        var messages = await store.GetMessagesAsync(CurrentUserId, chatId, beforeMessageId, Math.Clamp(limit, 1, 100), cancellationToken);
+        return messages?.Select(ToResponse).ToArray();
     }
 
     public async Task<ChatMessageResponse?> SendMessageAsync(
@@ -99,17 +62,13 @@ public sealed class ChatService(
         await chatLock.WaitAsync(cancellationToken);
         try
         {
-            var chat = await OwnedChats.SingleOrDefaultAsync(
-                item => item.Id == chatId,
-                cancellationToken);
+            var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
             if (chat is null)
             {
                 return null;
             }
 
-            var hadUserMessages = await database.ChatMessages.AnyAsync(
-                message => message.ChatId == chatId && message.Role == ChatMessageRole.User,
-                cancellationToken);
+            var hadUserMessages = await store.HasUserMessagesAsync(chatId, cancellationToken);
 
             var userMessage = new ChatMessage
             {
@@ -130,26 +89,18 @@ public sealed class ChatService(
                 Status = ChatMessageStatus.Pending
             };
 
-            database.ChatMessages.AddRange(userMessage, assistantMessage);
+            store.AddMessages(userMessage, assistantMessage);
             if (!hadUserMessages && chat.Title == "New chat")
             {
                 chat.Title = NormalizeTitle(prompt) ?? chat.Title;
             }
 
             chat.UpdatedAtUtc = DateTime.UtcNow;
-            await database.SaveChangesAsync(cancellationToken);
+            await store.SaveAsync(cancellationToken);
 
             try
             {
-                var historyEntities = await database.ChatMessages
-                    .AsNoTracking()
-                    .Where(message => message.ChatId == chatId &&
-                                      message.Id != userMessage.Id &&
-                                      message.Status == ChatMessageStatus.Completed)
-                    .OrderByDescending(message => message.Id)
-                    .Take(configuration.Rag.HistoryMessages)
-                    .ToListAsync(cancellationToken);
-                historyEntities.Reverse();
+                var historyEntities = await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken);
                 var history = historyEntities
                     .Select(message => new ConversationTurn(
                         message.Role == ChatMessageRole.Assistant ? "assistant" : "user",
@@ -159,7 +110,7 @@ public sealed class ChatService(
                 IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
                 if (useDocuments)
                 {
-                    documents = await DocumentLoader.LoadAllAsync(_documentRoot, cancellationToken);
+                    documents = await documentLibrary.LoadAsync(cancellationToken);
                     if (documents.Count == 0)
                     {
                         throw new NoReadableDocumentsException(
@@ -182,7 +133,7 @@ public sealed class ChatService(
                 assistantMessage.Status = ChatMessageStatus.Completed;
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
-                await database.SaveChangesAsync(cancellationToken);
+                await store.SaveAsync(cancellationToken);
 
                 return ToResponse(assistantMessage);
             }
@@ -194,7 +145,7 @@ public sealed class ChatService(
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
                 try
                 {
-                    await database.SaveChangesAsync(CancellationToken.None);
+                    await store.SaveAsync(CancellationToken.None);
                 }
                 catch (Exception saveException)
                 {
@@ -212,14 +163,14 @@ public sealed class ChatService(
 
     public async Task<bool> DeleteAsync(Guid chatId, CancellationToken cancellationToken)
     {
-        var chat = await OwnedChats.SingleOrDefaultAsync(item => item.Id == chatId, cancellationToken);
+        var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
         if (chat is null)
         {
             return false;
         }
 
-        database.Chats.Remove(chat);
-        await database.SaveChangesAsync(cancellationToken);
+        store.Remove(chat);
+        await store.SaveAsync(cancellationToken);
         return true;
     }
 

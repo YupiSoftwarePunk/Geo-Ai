@@ -74,7 +74,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
             return BadRequest(new
             {
                 error = exception.Message,
-                supportedExtensions = DocumentLoader.GetSupportedExtensions()
+                supportedExtensions = chats.SupportedExtensions
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
