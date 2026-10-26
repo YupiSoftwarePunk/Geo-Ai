@@ -1,4 +1,4 @@
-using doc_reader.Data;
+using doc_reader.Infrastructure.Persistence;
 using doc_reader.Infrastructure.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;

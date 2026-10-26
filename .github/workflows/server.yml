@@ -13,73 +13,30 @@ jobs:
       run:
         shell: pwsh
     steps:
-      # 1️⃣ Checkout source code
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2️⃣ .NET SDK (project uses .NET 8)
       - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v3
+        uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
-      # 3️⃣ Node (for the ds-client front‑end, if present)
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20.x'
+      - name: Restore backend solution
+        run: dotnet restore doc-reader.slnx
 
-      # 4️⃣ Restore NuGet packages for the backend projects
-      - name: Restore .NET dependencies
-        run: |
-          dotnet restore "doc-reader/doc-reader.csproj"
-          dotnet restore "doc-reader.Tests/doc-reader.Tests.csproj"
+      - name: Check backend code format and analyzers
+        run: dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn
 
-      # 5️⃣ Lint backend code
-      - name: Check .NET code format
-        run: |
-          dotnet format "doc-reader/doc-reader.csproj" --verify-no-changes
-          dotnet format "doc-reader.Tests/doc-reader.Tests.csproj" --verify-no-changes
+      - name: Build all backend layers
+        run: dotnet build doc-reader.slnx --configuration Release --no-restore
 
-      # 6️⃣ Build backend
-      - name: Build backend
-        run: |
-          dotnet build "doc-reader/doc-reader.csproj" --configuration Release --no-restore
-          dotnet build "doc-reader.Tests/doc-reader.Tests.csproj" --configuration Release --no-restore
-
-      # 7️⃣ Run backend unit tests
       - name: Test backend
-        run: |
-          dotnet test "doc-reader.Tests/doc-reader.Tests.csproj" `
-            --configuration Release `
-            --no-build `
-            --logger "trx;LogFileName=test_results.trx"
-        continue-on-error: false
+        run: dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-build --no-restore --logger "trx;LogFileName=test_results.trx"
 
-      # 8️⃣ Upload test results
       - name: Upload test results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dotnet-test-results
           path: '**/TestResults/*.trx'
-
-      # -------- Front‑end part (optional) --------
-      # - name: Install ESLint (ds-client)
-      #   if: ${{ exists('ds-client') }}
-      #   working-directory: ds-client
-      #   run: |
-      #     if (-Not (Test-Path node_modules)) { npm ci }
-
-      # - name: Run ESLint (ds-client)
-      #   if: ${{ exists('ds-client') }}
-      #   working-directory: ds-client
-      #   run: npm run lint --if-present
-
-      # # -------- Startup scripts (optional) --------
-      # - name: Run startup script (if present)
-      #   if: ${{ exists('start.ps1') }}
-      #   run: ./start.ps1
-
-      # - name: Run startup batch (if present)
-      #   if: ${{ exists('start.cmd') }}
-      #   run: ./start.cmd
+          if-no-files-found: warn

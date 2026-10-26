@@ -1,9 +1,10 @@
-using doc_reader.Contracts;
-using doc_reader.Data.Entities;
-using doc_reader.Models;
-using doc_reader.Services;
-using doc_reader.Services.Abstractions;
-using Microsoft.AspNetCore.Identity;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Options;
+using doc_reader.Domain.Entities;
+using doc_reader.Application.Models;
+using doc_reader.Application.Services;
+using doc_reader.Application.Contracts;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -202,7 +203,7 @@ public sealed class ApplicationServicesTests
         Assert.Equal("admin", state.Users.Single().Role);
     }
 
-    private static AccountService Accounts(State state) => new(state, state, new PasswordHasher<AppUser>(), state);
+    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state);
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
         new ChatHistoryOptions(12), NullLogger<ChatService>.Instance, state, new FakeDocuments());
 

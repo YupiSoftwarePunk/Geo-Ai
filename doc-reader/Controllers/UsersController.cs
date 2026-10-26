@@ -1,9 +1,11 @@
-using doc_reader.Contracts;
-using doc_reader.Services;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.DTO.Accounts;
+using doc_reader.Application.Models;
+using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace doc_reader.Controllers;
+namespace doc_reader.Api.Controllers;
 
 [ApiController, Authorize(Roles = "admin"), Route("api/users")]
 public sealed class UsersController(AccountService accounts) : ControllerBase

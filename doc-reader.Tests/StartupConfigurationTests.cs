@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using doc_reader.Data;
+using doc_reader.Infrastructure.Persistence;
 using doc_reader.Infrastructure.Configuration;
 using Xunit;
 
@@ -64,7 +64,7 @@ public sealed class StartupConfigurationTests
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
-            start.ArgumentList.Add(typeof(ChatDbContext).Assembly.Location);
+            start.ArgumentList.Add(typeof(doc_reader.Api.Controllers.HealthController).Assembly.Location);
             start.Environment.Remove(DatabaseConfiguration.EnvironmentKey);
             start.Environment.Remove("ConnectionStrings:ChatDatabase");
             start.Environment.Remove("DATABASE_CONNECTION_STRING");

@@ -1,56 +1,106 @@
-# Слои backend
+# Onion-архитектура backend
 
-Backend остаётся одним .NET-проектом; frontend для сборки и работы API не требуется.
-
-| Область | Ответственность |
-|---|---|
-| `Program.cs` | Точка сборки приложения: чтение и проверка настроек, регистрация зависимостей, миграции/bootstrap, запуск |
-| `Controllers/`, `Endpoints/` | HTTP-маршруты, входные DTO, авторизация маршрутов, cookies/CSRF, коды и тела ответов |
-| `Services/` | Сценарии входа, аккаунтов, чатов и запросов; правила блокировки, удаления, истории и состояния ответа |
-| `Services/Abstractions/` | Интерфейсы хранения, документов, генерации и текущего пользователя |
-| `Infrastructure/Persistence/` | EF/Npgsql-запросы, транзакции, блокировки и обработка конфликта уникальности |
-| `Infrastructure/Authentication/` | Чтение claims, проверка cookie через сервис аккаунтов |
-| `Infrastructure/Documents/` | Чтение и извлечение текста из файлов |
-| `Infrastructure/AI/` | Адаптер генерации и RAG на Ollama/Qdrant |
-| `Infrastructure/Hosting/` | Регистрация реализаций, HTTP middleware, управление встроенными процессами |
-| `Infrastructure/Configuration/`, `Health/`, `Diagnostics/` | Разбор конфигурации, диагностика зависимостей и запросов |
-| `Data/` | EF DbContext, фабрика и существующая инфраструктура данных |
-| `Data/Entities/`, `Models/` | Общие модели данных; сущности — обычные классы без зависимостей от EF/HTTP |
-| `Contracts/` | Запросы и ответы API |
-
-`Data/Entities` сохраняет прежние имена типов и namespace: схема БД и EF-миграции не изменены. Это общие модели, а не доступ сервисов к DbContext.
-
-## Направление вызовов
+Backend состоит из четырёх проектов. `doc-reader` — исполняемый API-проект; его путь и имя сохранены для Docker, Visual Studio и локальных команд. Остальные проекты — библиотеки слоёв.
 
 ```text
-HTTP controller / endpoint
-          ↓
-AccountService / ChatService / QueryService
-          ↓
-IAccountStore / IChatStore / ICurrentUser / IDocumentLibrary / IAnswerGenerator
-          ↑ реализуют
-EF stores / HttpCurrentUser / FileDocumentLibrary / RagPipeline
+doc-reader.Domain/
+  Entities/               Пользователи, сессии, чаты, сообщения
+
+doc-reader.Application/
+  DTO/                    Данные запросов и ответов
+    Accounts/             Вход, CSRF, пользователи
+    Chats/                Диалоги, сообщения, query
+    Agents/               Данные и настройки агентов
+    Documents/            Документы и цитаты
+    Jobs/                 Задания обработки
+    Administration/       Роли и аудит
+    Processing/           Статусы и ошибки обработки
+    Serialization/        Преобразование enum в JSON
+  Contracts/              Интерфейсы хранилищ, генератора, документов, пользователя и хэширования
+  Services/               AccountService, ChatService, QueryService
+  Models/                 Внутренние данные сценариев: история, результат генерации, результат входа
+  Options/                Настройки, нужные сервисам приложения
+  Exceptions/             Исключения сценариев приложения
+
+doc-reader.Infrastructure/
+  Persistence/            DbContext, EF factory, SQL-хранилища, инициализация БД
+    Migrations/           История EF-миграций и snapshot
+  AI/                     Ollama/Qdrant, RAG
+  Documents/              Чтение файлов и извлечение текста
+  Authentication/         Реализация хэширования паролей
+  Configuration/          Разбор настроек БД, моделей и хранилищ
+  Health/                 Проверки PostgreSQL/Ollama/Qdrant
+  Hosting/                Управление локальными процессами Ollama/Qdrant
+  DependencyInjection.cs  Регистрация реализаций инфраструктуры
+
+doc-reader/               API
+  Controllers/            Все HTTP-маршруты, включая query, health и корневой маршрут
+  Authentication/         Чтение claims и проверка cookie
+  Middleware/             Request ID и обработка необработанных исключений
+  Health/                 Формирование HTTP-ответа диагностики
+  Configuration/          Сборка зависимостей и порядок HTTP middleware
+  Program.cs              Чтение конфигурации, инициализация и запуск
+
+doc-reader.Tests/
+  Fixtures/DTO/            JSON-данные тестов
+  scripts/                Smoke-проверки
+  ArchitectureTests.cs    Проверки границ слоёв и модели БД
 ```
 
-Контроллеры аккаунтов и чатов не выполняют SQL и не обращаются к клиентам моделей. Сервисы не знают о `HttpContext`, cookies, EF, файловой системе или конкретной реализации генератора. Тип `ChatHistoryOptions` передаёт сервису только нужный ему лимит истории; хост получает его из проверенной конфигурации.
+## Зависимости
 
-Health остаётся технической диагностикой через ASP.NET Health Checks: контроллер не вызывает бизнес-сервисы. Проверка cookie специально пропускает health, чтобы запрос с cookie не делал liveness зависимым от PostgreSQL.
+```mermaid
+flowchart LR
+  API[API: doc-reader] --> Application
+  API --> Infrastructure
+  Infrastructure --> Application
+  Infrastructure --> Domain
+  Application --> Domain
+```
 
-## Важные условия хранения
+`Domain` не ссылается на другие проекты и не знает о HTTP, EF или JSON. `Application` ссылается только на Domain; из пакетов использует абстракцию логирования. `Infrastructure` реализует интерфейсы Application и знает о EF, Ollama, Qdrant, файлах и технической конфигурации. Только API знает о маршрутах, cookies, CSRF и HTTP-кодах. API выбирает и соединяет реализации в composition root.
 
-- EF-адаптеры и сервисы зарегистрированы как scoped и используют один DbContext на запрос. Возвращаемые для изменения сущности отслеживаются до `SaveAsync`.
-- Удаление аккаунта начинается с транзакции и блокировки таблицы `users`; затем блокируется строка пользователя. Проверка последнего администратора и удаление выполняются под этой блокировкой, commit делает сервис. Выход без commit откатывает транзакцию.
-- Конфликт уникального логина преобразуется в результат создания, который HTTP-слой отображает в 409.
-- Фильтры владельца чата и курсорная пагинация выполняются в БД. Ограничение размера страницы задаёт сервис.
-- `ChatService` сохраняет пару user/completed + assistant/pending до генерации, затем completed либо failed. Запись отказа использует отдельный от отменённого запроса токен.
-- Генератор и файловая библиотека зарегистрированы как singleton. Существующая сериализация индексации Qdrant и генерации в одном чате сохранена.
+Ссылка API на Infrastructure нужна для подключения реализаций при запуске, а не для вызова БД из контроллеров. API-контроллеры вызывают сервисы Application. Сервисы обращаются к интерфейсам из Application/Contracts. Реализации находятся в Infrastructure. `ICurrentUser` реализуется в API, поскольку именно HTTP-слой читает claims.
 
-## Проверки и границы
+`IUserPasswordHasher` также принадлежит Application/Contracts. Его реализация в Infrastructure использует прежний ASP.NET Identity PasswordHasher: бизнес-логика входа не зависит от ASP.NET, формат сохранённых хэшей сохранён. FrameworkReference на ASP.NET остаётся только у внешних слоёв Infrastructure/API; внутренние слои его не используют.
 
-Команды и фактические результаты — в [протоколе тестов](../doc-reader.Tests/README.md). Use-case тесты используют интерфейсы без БД и HTTP; smoke-тест проверяет реальные HTTP, EF и временную PostgreSQL.
+## Что означает каждая категория
 
-Маршруты, DTO, правила авторизации и формат ответов сохранены. `/query` остаётся Minimal API, его HTTP-обработчик находится в `Endpoints/QueryEndpoints.cs`. `Program.cs` содержит только сборку и запуск приложения.
+- **Entity** — сущность предметной области, например пользователь или чат. Лежит в Domain/Entities.
+- **DTO** — данные, которые принимает/возвращает API, например SendChatMessageRequest или UserResponse. Лежат в Application/DTO с namespace по папке.
+- **Contract** — C#-интерфейс зависимости, например IChatStore или IAnswerGenerator. Лежит в Application/Contracts.
+- **Model** — внутренний результат или вход сценария, например ChatAnswer и ConversationTurn. Не становится HTTP-контрактом автоматически.
+- **Fixture** — синтетические данные для теста. JSON-файлы находятся только в тестовом проекте, не в production-слое DTO.
 
-Дефект валидации positional record `SendChatMessageRequest` исправлен отдельной подзадачей: `Range` относится к параметру конструктора, как требует MVC. HTTP-регрессии проверяют успешную отправку, значения по умолчанию и отказ неверному контексту без записи истории. Диапазон явного `ContextTokens` сохранён: 1024–4096; отсутствие значения использует настроенный контекст модели. Обычный smoke-тест проверяет также отправку сообщения при недоступной модели. Для настоящей генерации и RAG предусмотрен отдельный opt-in `smoke-models.ps1`.
+Термин «HTTP-контракт» в документации обозначает всю договорённость API (маршруты, DTO, статусы). Папка `Contracts` в C# содержит только интерфейсы, а не DTO.
 
-Настоящие модели, GPU и индекс Qdrant этим этапом не проверяются. Алгоритм RAG, размеры лимитов, таблицы и миграции в этой подзадаче не меняются.
+Папки `Draft`, `Examples`, `Services/Abstractions`, `Data/Entities`, `Endpoints` и прежняя вложенная Infrastructure в API удалены. API агентов, документов и заданий ещё не реализованы: их DTO лежат в обычных предметных папках, а статус операций описан в [каталоге DTO](../doc-reader.Application/DTO/README.md). Наличие DTO не объявляет endpoint работающим.
+
+## Миграции и запуск
+
+DbContext, factory, миграции и snapshot находятся в одной сборке Infrastructure. Пространства имён сущностей и snapshot обновлены вместе. Идентификаторы миграций, SQL-операции, таблицы, колонки, индексы и связи не менялись; новая миграция для переноса кода не создаётся. `ArchitectureTests` проверяет `HasPendingModelChanges() == false` и наличие прежних двух миграций без подключения к БД.
+
+При использовании EF tools целевой проект миграций — `doc-reader.Infrastructure`, startup project — `doc-reader`. Factory, как и раньше, читает `.env` только из текущего рабочего каталога. Для локальной конфигурации API запускайте EF из каталога `doc-reader` с `--project ../doc-reader.Infrastructure --startup-project .`. Версия dotnet-ef должна соответствовать EF Core 10.
+
+Команды из корня:
+
+```powershell
+dotnet restore doc-reader.slnx
+dotnet build doc-reader.slnx --no-restore
+dotnet test doc-reader.slnx --no-build --no-restore
+dotnet run --project doc-reader --no-launch-profile
+```
+
+Для последней команды обязательные настройки должны быть переданы окружением; `.env` по-прежнему читается из рабочего каталога. Для чтения `doc-reader/.env` используйте запуск из каталога API согласно [инструкции](README.md).
+
+Dockerfile копирует csproj всех слоёв перед restore. CI собирает/проверяет решение целиком с .NET 10. Маршруты и успешные JSON-ответы сохранены; `/query` обслуживает QueryController, `/` — ServiceController. Обработка запроса чата и RAG не менялись. Технический health остаётся независимым от проверки сессии.
+
+## Проверки
+
+- Все прежние unit/HTTP-тесты.
+- Новые проверки направления зависимостей сборок и отсутствия зависимости Domain/Application от EF и ASP.NET.
+- Проверка snapshot и идентификаторов миграций.
+- Smoke на временной PostgreSQL: миграции, bootstrap, вход, права, сообщения, query и health.
+- Сборка Docker-образа для Linux; рабочие контейнеры при проверке не заменяются.
+
+Фактические команды и результаты записаны в [протоколе](../doc-reader.Tests/README.md). Это архитектурный рефакторинг: единые HTTP-ошибки и публикация OpenAPI остаются следующими подзадачами BE-02.

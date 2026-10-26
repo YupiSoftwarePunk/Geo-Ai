@@ -1,9 +1,10 @@
-using doc_reader.Contracts;
-using doc_reader.Services;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 
-namespace doc_reader.Controllers;
+namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Authorize]

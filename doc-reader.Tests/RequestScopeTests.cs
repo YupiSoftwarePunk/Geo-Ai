@@ -1,4 +1,4 @@
-using doc_reader.Infrastructure.Diagnostics;
+using doc_reader.Api.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Xunit;

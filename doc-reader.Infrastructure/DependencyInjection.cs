@@ -1,0 +1,26 @@
+using doc_reader.Application.Contracts;
+using doc_reader.Infrastructure.AI;
+using doc_reader.Infrastructure.Authentication;
+using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Documents;
+using doc_reader.Infrastructure.Health;
+using doc_reader.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace doc_reader.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString, BackendOptions options, HealthProbeOptions probes)
+    {
+        services.AddDbContext<ChatDbContext>(database => database.UseNpgsql(connectionString));
+        services.AddSingleton(options);
+        services.AddSingleton<IAnswerGenerator, RagPipeline>();
+        services.AddSingleton<IDocumentLibrary, FileDocumentLibrary>();
+        services.AddScoped<IChatStore, EfChatStore>();
+        services.AddScoped<IAccountStore, EfAccountStore>();
+        services.AddScoped<IUserPasswordHasher, UserPasswordHasher>();
+        services.AddServiceHealth(probes);
+        return services;
+    }
+}

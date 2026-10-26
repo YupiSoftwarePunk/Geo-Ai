@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Authorization;
-using doc_reader.Infrastructure.Health;
+using doc_reader.Api.Health;
 
-namespace doc_reader.Controllers;
+namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Route("health")]

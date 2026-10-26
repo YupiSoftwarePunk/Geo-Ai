@@ -471,7 +471,7 @@ const reply = await chatsApi.sendMessage(chat.id, {
 });
 ```
 
-The message history sent to Ollama is limited by `CHAT_HISTORY_MESSAGES` (default 12). Message records include whether documents were used, source filenames, processing status, and a safe error message when generation fails. Model and storage settings are documented in [the configuration contract](doc-reader/Infrastructure/Configuration/ModelAndStorage.md).
+The message history sent to Ollama is limited by `CHAT_HISTORY_MESSAGES` (default 12). Message records include whether documents were used, source filenames, processing status, and a safe error message when generation fails. Model and storage settings are documented in [the configuration contract](doc-reader.Infrastructure/Configuration/ModelAndStorage.md).
 
 ## GPU acceleration
 

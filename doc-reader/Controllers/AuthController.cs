@@ -1,6 +1,6 @@
+using doc_reader.Application.DTO.Accounts;
 using System.Security.Claims;
-using doc_reader.Contracts;
-using doc_reader.Services;
+using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
-namespace doc_reader.Controllers;
+namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]

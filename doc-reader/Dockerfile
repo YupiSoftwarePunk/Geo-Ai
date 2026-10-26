@@ -41,6 +41,9 @@ USER $APP_UID
 FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
+COPY ["doc-reader.Domain/doc-reader.Domain.csproj", "doc-reader.Domain/"]
+COPY ["doc-reader.Application/doc-reader.Application.csproj", "doc-reader.Application/"]
+COPY ["doc-reader.Infrastructure/doc-reader.Infrastructure.csproj", "doc-reader.Infrastructure/"]
 COPY ["doc-reader/doc-reader.csproj", "doc-reader/"]
 RUN dotnet restore "./doc-reader/doc-reader.csproj"
 COPY . .

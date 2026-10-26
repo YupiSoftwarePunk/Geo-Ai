@@ -1,10 +1,9 @@
-using doc_reader.Data;
-using doc_reader.Endpoints;
+using doc_reader.Application.Exceptions;
+using doc_reader.Infrastructure.Persistence;
 using doc_reader.Infrastructure.Configuration;
 using doc_reader.Infrastructure.Health;
 using doc_reader.Infrastructure.Hosting;
-using doc_reader.Services;
-using Microsoft.EntityFrameworkCore;
+using doc_reader.Api.Configuration;
 
 try
 {
@@ -41,10 +40,7 @@ var app = builder.Build();
 
 try
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var database = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
-    await database.Database.MigrateAsync();
-    await scope.ServiceProvider.GetRequiredService<AccountService>().BootstrapAsync(app.Configuration["INITIAL_ADMIN_USERNAME"], app.Configuration["INITIAL_ADMIN_PASSWORD"]);
+    await app.Services.InitializeDatabaseAsync(app.Configuration["INITIAL_ADMIN_USERNAME"], app.Configuration["INITIAL_ADMIN_PASSWORD"]);
 }
 catch (Exception exception) when (exception is ApplicationConfigurationException or InvalidInitialAdministratorException)
 {
@@ -59,6 +55,5 @@ await using var localServices = await LocalDependencyManager.StartIfEnabledAsync
     backendOptions, app.Logger,
     app.Lifetime.ApplicationStopping);
 
-app.MapQueryEndpoints();
 app.MapControllers();
 app.Run();

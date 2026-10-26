@@ -1,12 +1,12 @@
 # Локальный запуск backend Geo-AI
 
-DTO и статус операций BE-02 описаны в [каталоге контрактов](Contracts/README.md).
+DTO и статус операций BE-02 описаны в [каталоге контрактов](../doc-reader.Application/DTO/README.md).
 
 Разделение HTTP, бизнес-логики и инфраструктуры описано в [схеме слоёв](Architecture.md).
 
 Backend — ASP.NET Core **.NET 10**. Frontend для сборки, запуска и проверки API не требуется.
 
-Параметры модели, Qdrant, RAG и директорий: [контракт конфигурации](Infrastructure/Configuration/ModelAndStorage.md).
+Параметры модели, Qdrant, RAG и директорий: [контракт конфигурации](../doc-reader.Infrastructure/Configuration/ModelAndStorage.md).
 
 ## Сборка и серверные тесты
 
@@ -69,7 +69,7 @@ dotnet run --project doc-reader/doc-reader.csproj --no-launch-profile --urls htt
 
 `--no-launch-profile --urls ...` задаёт адрес явно. Если запускать с профилем из launchSettings.json, его адрес также 5080; порт 8080 относится к контейнеру.
 
-Для подключения к БД используется только `ConnectionStrings__ChatDatabase`. `POSTGRES_PASSWORD` сам по себе нужен Compose, но не заменяет connection string при прямом запуске. `.env` читается из рабочего каталога до создания конфигурации, переменные процесса имеют приоритет. [Полный контракт конфигурации БД](Infrastructure/Configuration/README.md).
+Для подключения к БД используется только `ConnectionStrings__ChatDatabase`. `POSTGRES_PASSWORD` сам по себе нужен Compose, но не заменяет connection string при прямом запуске. `.env` читается из рабочего каталога до создания конфигурации, переменные процесса имеют приоритет. [Полный контракт конфигурации БД](../doc-reader.Infrastructure/Configuration/README.md).
 
 ## Health endpoints
 

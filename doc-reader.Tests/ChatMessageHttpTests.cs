@@ -1,14 +1,15 @@
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Options;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using doc_reader.Contracts;
-using doc_reader.Controllers;
-using doc_reader.Infrastructure.Diagnostics;
-using doc_reader.Services;
-using doc_reader.Services.Abstractions;
+using doc_reader.Api.Controllers;
+using doc_reader.Api.Middleware;
+using doc_reader.Application.Services;
+using doc_reader.Application.Contracts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -107,7 +108,7 @@ public sealed class ChatMessageHttpTests
         return (await response.Content.ReadFromJsonAsync<ChatSummaryResponse>())!;
     }
 
-    private static async Task<WebApplication> StartAsync()
+    internal static async Task<WebApplication> StartAsync()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
@@ -123,6 +124,7 @@ public sealed class ChatMessageHttpTests
         builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments { Documents = [new("test.txt", "test document")] });
         builder.Services.AddSingleton(new ChatHistoryOptions(12));
         builder.Services.AddScoped<ChatService>();
+        builder.Services.AddScoped<QueryService>();
         var app = builder.Build();
         app.UseMiddleware<RequestDiagnosticsMiddleware>();
         app.UseRouting();

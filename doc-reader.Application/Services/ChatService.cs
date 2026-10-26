@@ -1,0 +1,208 @@
+using doc_reader.Application.DTO.Chats;
+using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
+using doc_reader.Application.Contracts;
+using doc_reader.Domain.Entities;
+using doc_reader.Application.Models;
+using doc_reader.Application.Options;
+using doc_reader.Application.Exceptions;
+
+namespace doc_reader.Application.Services;
+
+public sealed class ChatService(
+    IChatStore store,
+    IAnswerGenerator rag,
+    ChatHistoryOptions historyOptions,
+    ILogger<ChatService> logger,
+    ICurrentUser currentUser,
+    IDocumentLibrary documentLibrary)
+{
+    private Guid CurrentUserId => currentUser.UserId;
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ChatLocks = new();
+
+    public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
+
+    public async Task<ChatSummaryResponse> CreateAsync(string? title, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var chat = new Chat
+        {
+            UserId = CurrentUserId,
+            Title = NormalizeTitle(title) ?? "New chat",
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+
+        store.Add(chat);
+        await store.SaveAsync(cancellationToken);
+        return ToSummary(chat, 0);
+    }
+
+    public Task<IReadOnlyList<ChatSummaryResponse>> GetChatsAsync(CancellationToken cancellationToken) =>
+        store.ListAsync(CurrentUserId, cancellationToken);
+
+    public async Task<ChatDetailResponse?> GetChatAsync(Guid chatId, CancellationToken cancellationToken)
+    {
+        var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
+        return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
+    }
+
+    public async Task<IReadOnlyList<ChatMessageResponse>?> GetMessagesAsync(
+        Guid chatId, long? beforeMessageId, int limit, CancellationToken cancellationToken)
+    {
+        var messages = await store.GetMessagesAsync(CurrentUserId, chatId, beforeMessageId, Math.Clamp(limit, 1, 100), cancellationToken);
+        return messages?.Select(ToResponse).ToArray();
+    }
+
+    public async Task<ChatMessageResponse?> SendMessageAsync(
+        Guid chatId,
+        string prompt,
+        bool useDocuments,
+        int? contextTokens,
+        CancellationToken cancellationToken)
+    {
+        var chatLock = ChatLocks.GetOrAdd(chatId, static _ => new SemaphoreSlim(1, 1));
+        await chatLock.WaitAsync(cancellationToken);
+        try
+        {
+            var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
+            if (chat is null)
+            {
+                return null;
+            }
+
+            var hadUserMessages = await store.HasUserMessagesAsync(chatId, cancellationToken);
+
+            var userMessage = new ChatMessage
+            {
+                ChatId = chatId,
+                Role = ChatMessageRole.User,
+                Content = prompt,
+                CreatedAtUtc = DateTime.UtcNow,
+                UsedDocuments = useDocuments,
+                Status = ChatMessageStatus.Completed
+            };
+            var assistantMessage = new ChatMessage
+            {
+                ChatId = chatId,
+                Role = ChatMessageRole.Assistant,
+                Content = string.Empty,
+                CreatedAtUtc = DateTime.UtcNow,
+                UsedDocuments = useDocuments,
+                Status = ChatMessageStatus.Pending
+            };
+
+            store.AddMessages(userMessage, assistantMessage);
+            if (!hadUserMessages && chat.Title == "New chat")
+            {
+                chat.Title = NormalizeTitle(prompt) ?? chat.Title;
+            }
+
+            chat.UpdatedAtUtc = DateTime.UtcNow;
+            await store.SaveAsync(cancellationToken);
+
+            try
+            {
+                var historyEntities = await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken);
+                var history = historyEntities
+                    .Select(message => new ConversationTurn(
+                        message.Role == ChatMessageRole.Assistant ? "assistant" : "user",
+                        message.Content))
+                    .ToArray();
+
+                IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
+                if (useDocuments)
+                {
+                    documents = await documentLibrary.LoadAsync(cancellationToken);
+                    if (documents.Count == 0)
+                    {
+                        throw new NoReadableDocumentsException(
+                            "No readable documents were found in the documents directory.");
+                    }
+                }
+
+                var result = await rag.AnswerInConversationAsync(
+                    prompt,
+                    history,
+                    useDocuments,
+                    documents,
+                    contextTokens,
+                    cancellationToken);
+
+                assistantMessage.Content = result.Answer;
+                assistantMessage.UsedDocuments = result.UsedDocuments;
+                assistantMessage.DocumentsSearched = result.DocumentsSearched;
+                assistantMessage.Sources = result.Sources.ToArray();
+                assistantMessage.Status = ChatMessageStatus.Completed;
+                assistantMessage.CreatedAtUtc = DateTime.UtcNow;
+                chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
+                await store.SaveAsync(cancellationToken);
+
+                return ToResponse(assistantMessage);
+            }
+            catch (Exception)
+            {
+                assistantMessage.Status = ChatMessageStatus.Failed;
+                assistantMessage.Error = "Не удалось получить ответ. Повторите запрос позже.";
+                assistantMessage.CreatedAtUtc = DateTime.UtcNow;
+                chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
+                try
+                {
+                    await store.SaveAsync(CancellationToken.None);
+                }
+                catch (Exception saveException)
+                {
+                    logger.LogError(saveException, "Failed to record the failed response for chat {ChatId}.", chatId);
+                }
+
+                throw;
+            }
+        }
+        finally
+        {
+            chatLock.Release();
+        }
+    }
+
+    public async Task<bool> DeleteAsync(Guid chatId, CancellationToken cancellationToken)
+    {
+        var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
+        if (chat is null)
+        {
+            return false;
+        }
+
+        store.Remove(chat);
+        await store.SaveAsync(cancellationToken);
+        return true;
+    }
+
+    private static ChatSummaryResponse ToSummary(Chat chat, int messageCount) =>
+        new(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, messageCount);
+
+    internal static ChatMessageResponse ToResponse(ChatMessage message) =>
+        new(
+            message.Id,
+            message.Role.ToString().ToLowerInvariant(),
+            message.Content,
+            message.CreatedAtUtc,
+            message.UsedDocuments,
+            message.DocumentsSearched,
+            message.Sources,
+            message.Status.ToString().ToLowerInvariant(),
+            message.Error);
+
+    private static string? NormalizeTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        var normalized = string.Join(' ', title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return Truncate(normalized, 200);
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
+}

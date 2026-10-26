@@ -17,7 +17,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <ProjectReference Include="../doc-reader.Domain/doc-reader.Domain.csproj" />
+    <ProjectReference Include="../doc-reader.Application/doc-reader.Application.csproj" />
+    <ProjectReference Include="../doc-reader.Infrastructure/doc-reader.Infrastructure.csproj" />
     <ProjectReference Include="../doc-reader/doc-reader.csproj" />
-    <None Update="Fixtures/Contracts/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/DTO/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
