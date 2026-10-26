@@ -5,6 +5,7 @@ using doc_reader.Infrastructure.Health;
 using doc_reader.Infrastructure.Hosting;
 using doc_reader.Api.Configuration;
 using doc_reader.Api.OpenApi;
+using Microsoft.AspNetCore.HttpOverrides;
 
 try
 {
