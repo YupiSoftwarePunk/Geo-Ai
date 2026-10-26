@@ -201,7 +201,7 @@ public sealed class ApiErrorHttpTests
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
 
-        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null)
+        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
@@ -221,6 +221,7 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IAnswerGenerator>(generator);
             builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments());
             if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
+            configureServices?.Invoke(builder.Services);
             builder.Logging.ClearProviders();
             var app = builder.Build();
             app.UseBackend();

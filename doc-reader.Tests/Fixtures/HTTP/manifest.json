@@ -1,9 +1,12 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "apiVersion": "v1",
   "files": {
     "openapi.v1.json": { "availability": "implemented", "purpose": "HTTP schemas for implemented endpoints" },
     "http-fixtures.json": { "availability": "implemented", "purpose": "Named HTTP request/response scenarios, including errors and pagination" },
-    "planned-dto.json": { "availability": "dto-only", "httpRoutesDefined": false, "purpose": "Synthetic payloads for agents, documents, jobs and citations; no implemented HTTP routes" }
+    "planned-openapi.v1.json": { "availability": "planned", "implementationStatus": "not-implemented", "httpRoutesDefined": true, "purpose": "Typed future HTTP operations; never part of the live OpenAPI document" },
+    "planned-http-fixtures.json": { "availability": "planned", "implementationStatus": "not-implemented", "purpose": "Synthetic request/response scenarios validated against planned-openapi.v1.json" },
+    "planned-dto.json": { "availability": "payload-examples", "httpContract": "planned-openapi.v1.json", "purpose": "Standalone DTO examples; planned HTTP schemas and fixtures are normative for transport" },
+    "PlannedApi.md": { "availability": "documentation", "purpose": "Self-contained operation table and decisions for the planned contract" }
   }
 }

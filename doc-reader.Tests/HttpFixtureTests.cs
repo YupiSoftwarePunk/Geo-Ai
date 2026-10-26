@@ -296,11 +296,18 @@ public sealed class HttpFixtureTests
         File.WriteAllText(Path.Combine(destination, "openapi.v1.json"), document.ToJsonString(Json));
         File.WriteAllText(Path.Combine(destination, "http-fixtures.json"), fixtures.ToJsonString(Json));
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "DTO", "planned-api.json"), Path.Combine(destination, "planned-dto.json"), overwrite: true);
-        foreach (var name in new[] { "README.md", "manifest.json" }) File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", name), Path.Combine(destination, name), overwrite: true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "manifest.json"), Path.Combine(destination, "manifest.json"), overwrite: true);
+        File.WriteAllText(Path.Combine(destination, "README.md"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "README.md"))
+            .Replace("../../../doc-reader/OpenApi/PlannedApi.md", "PlannedApi.md", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(destination, "PlannedApi.md"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "PlannedApi.md"))
+            .Replace("../../doc-reader.Tests/Fixtures/HTTP/README.md", "README.md", StringComparison.Ordinal));
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "planned-openapi.v1.json"), Path.Combine(destination, "planned-openapi.v1.json"), overwrite: true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "planned-api.json"), Path.Combine(destination, "planned-http-fixtures.json"), overwrite: true);
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(destination, "manifest.json")))!;
         Assert.Equal(fixtures["apiVersion"]!.GetValue<string>(), manifest["apiVersion"]!.GetValue<string>());
-        Assert.Equal("dto-only", manifest["files"]!["planned-dto.json"]!["availability"]!.GetValue<string>());
-        Assert.False(manifest["files"]!["planned-dto.json"]!["httpRoutesDefined"]!.GetValue<bool>());
+        Assert.Equal("planned", manifest["files"]!["planned-openapi.v1.json"]!["availability"]!.GetValue<string>());
+        Assert.Equal("not-implemented", manifest["files"]!["planned-openapi.v1.json"]!["implementationStatus"]!.GetValue<string>());
+        Assert.True(manifest["files"]!["planned-openapi.v1.json"]!["httpRoutesDefined"]!.GetValue<bool>());
         foreach (var file in manifest["files"]!.AsObject()) Assert.True(File.Exists(Path.Combine(destination, file.Key)), file.Key);
     }
 

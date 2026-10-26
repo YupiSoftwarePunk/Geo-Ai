@@ -50,6 +50,8 @@ doc-reader.Tests/
   Fixtures/HTTP/           Запросы/ответы действующего API, manifest и инструкция передачи
   HttpFixtureTests.cs      Проверка фикстур через HTTP-конвейер и экспорт комплекта
   HttpContractSchema.cs    Общий серверный тестовый валидатор схем OpenAPI
+  PlannedHttpContractTests.cs Проверки будущего контракта и mock-потребления по HTTP
+  PlannedHttpFixtures.cs   Синтетические HTTP-примеры будущих операций
   scripts/                Smoke-проверки
   ArchitectureTests.cs    Проверки границ слоёв и модели БД
 ```
