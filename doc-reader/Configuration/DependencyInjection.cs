@@ -1,4 +1,5 @@
 using doc_reader.Api.Pagination;
+using doc_reader.Api.OpenApi;
 using doc_reader.Api.Errors;
 using doc_reader.Application.Options;
 using doc_reader.Infrastructure;
@@ -26,6 +27,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<ChatService>();
         builder.Services.AddSingleton(backendOptions.Pagination);
         builder.Services.AddControllers(options => options.Filters.Add<PaginationValidationFilter>()).AddApiErrors();
+        builder.Services.AddBackendOpenApi();
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();

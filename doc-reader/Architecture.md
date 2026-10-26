@@ -9,6 +9,7 @@ doc-reader.Domain/
 doc-reader.Application/
   DTO/                    Данные запросов и ответов
     Accounts/             Вход, CSRF, пользователи
+    Diagnostics/          Именованные ответы health и корневого маршрута
     Chats/                Диалоги, сообщения, query
     Agents/               Данные и настройки агентов
     Documents/            Документы и цитаты
@@ -34,11 +35,12 @@ doc-reader.Infrastructure/
   DependencyInjection.cs  Регистрация реализаций инфраструктуры
 
 doc-reader/               API
-  Controllers/            Все HTTP-маршруты, включая query, health и корневой маршрут
+  Controllers/            Прикладные маршруты, query, health и корневой маршрут
   Authentication/         Чтение claims и проверка cookie
   Middleware/             Request ID и отдельная граница необработанных исключений
   Errors/                 Каталог кодов, единый HTTP-ответ, настройка MVC-валидации
   Pagination/             Проверка query-параметров и HTTP-заголовки страниц
+  OpenApi/                Публикация служебного документа и описание действующего HTTP API
   Health/                 Формирование HTTP-ответа диагностики
   Configuration/          Сборка зависимостей и порядок HTTP middleware
   Program.cs              Чтение конфигурации, инициализация и запуск

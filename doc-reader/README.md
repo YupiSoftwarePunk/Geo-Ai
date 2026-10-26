@@ -4,6 +4,8 @@
 
 DTO и статус операций BE-02 описаны в [каталоге контрактов](../doc-reader.Application/DTO/README.md).
 
+OpenAPI: `GET /openapi/v1.json`; [получение схемы, экспорт без БД и описание выдачи ответа чата](OpenApi/README.md).
+
 Разделение HTTP, бизнес-логики и инфраструктуры описано в [схеме слоёв](Architecture.md).
 
 Backend — ASP.NET Core **.NET 10**. Frontend для сборки, запуска и проверки API не требуется.

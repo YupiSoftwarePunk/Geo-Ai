@@ -40,3 +40,10 @@ jobs:
           name: dotnet-test-results
           path: '**/TestResults/*.trx'
           if-no-files-found: warn
+
+      - name: Upload tested OpenAPI contract
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-openapi-v1
+          path: doc-reader.Tests/bin/Release/net10.0/OpenApi/v1.json
+          if-no-files-found: error

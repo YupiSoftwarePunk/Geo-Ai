@@ -1,5 +1,6 @@
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.DTO.Diagnostics;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -20,16 +21,11 @@ internal static class HealthCheckResponseWriter
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.StatusCode = report.Status == HealthStatus.Healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.CacheControl = "no-store";
-        var options = new JsonSerializerOptions { WriteIndented = true };
-        var json = JsonSerializer.Serialize(new
-        {
-            status = report.Status.ToString(),
-            requestId = context.TraceIdentifier,
-            results = report.Entries.ToDictionary(e => e.Key, e => new
-            {
-                status = e.Value.Status.ToString()
-            })
-        }, options);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
+        var json = JsonSerializer.Serialize(new HealthResponse(
+            report.Status.ToString(), context.TraceIdentifier,
+            report.Entries.ToDictionary(entry => entry.Key,
+                entry => new DependencyHealthResponse(entry.Value.Status.ToString()))), options);
         await context.Response.WriteAsync(json, context.RequestAborted);
     }
 }

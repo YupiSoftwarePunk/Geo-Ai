@@ -112,6 +112,14 @@ try {
     }
     if ($null -eq $live) { throw 'Backend did not open HTTP.' }
     Assert-Response $live 200
+    $openApiResponse = Invoke-WebRequest "$baseUrl/openapi/v1.json" -Headers $headers -SkipHttpErrorCheck
+    Assert-Response $openApiResponse 200
+    $openApi = Get-ResponseJson $openApiResponse
+    if ($openApi.openapi -ne '3.1.1' -or -not $openApi.paths.'/api/chats/{chatId}/messages'.post -or
+        $openApi.components.schemas.ChatMessageResponse.properties.id.type -ne 'string' -or
+        $openApi.components.schemas.ApiErrorResponse.properties.status.type -ne 'integer') {
+        throw 'Published OpenAPI does not describe the actual message/error contract.'
+    }
     $readyResponse = Invoke-WebRequest "$baseUrl/health/ready" -Headers $headers -SkipHttpErrorCheck
     Assert-Response $readyResponse 503
     $report = Get-ResponseJson $readyResponse
@@ -249,7 +257,7 @@ VALUES (9007199254740993, '$($userChat.id)', 'User', 'large-id', now(), false, 0
     if ((Get-ResponseJson $readyAfterFailure).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
     if ((Get-ResponseJson $readyAfterFailure | ConvertTo-Json -Depth 8).Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
     $passed = $true
-    Write-Output 'PASS: SQL pagination/cursor headers and lossless Int64 message IDs, message DTO validation and generation failure, account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
+    Write-Output 'PASS: published OpenAPI 3.1, SQL pagination/cursor headers and lossless Int64 message IDs, message DTO validation and generation failure, account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
 }
 finally {
     if ($null -ne $backend) {

@@ -1,5 +1,6 @@
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -11,6 +12,9 @@ namespace doc_reader.Api.Controllers;
 public sealed class QueryController(QueryService queries, ILogger<QueryController> logger) : ControllerBase
 {
     [HttpPost]
+    [EndpointSummary("Получить полный ответ модели без сохранения диалога")]
+    [ProducesResponseType<QueryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<QueryResponse>> Query(QueryRequest request, CancellationToken cancellationToken)
     {
         try

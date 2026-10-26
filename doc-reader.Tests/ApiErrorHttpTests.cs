@@ -194,12 +194,13 @@ public sealed class ApiErrorHttpTests
     internal sealed class TestHost(WebApplication app, HttpClient client, string directory, State state, FakeGenerator generator) : IAsyncDisposable
     {
         public HttpClient Client => client;
+        public IServiceProvider Services => app.Services;
         public State State => state;
         public FakeGenerator Generator => generator;
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
 
-        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null)
+        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
@@ -213,7 +214,7 @@ public sealed class ApiErrorHttpTests
             builder.AddBackend("Host=127.0.0.1;Database=unused;Username=test", options, HealthProbeOptions.FromConfiguration(new ConfigurationBuilder().Build(), options.Endpoints));
             builder.Services.AddControllers().AddApplicationPart(typeof(doc_reader.Api.Controllers.AuthController).Assembly);
             var state = new State();
-            var generator = new FakeGenerator { Error = new InvalidOperationException("SYNTHETIC_SECRET") };
+            var generator = new FakeGenerator { Error = failGeneration ? new InvalidOperationException("SYNTHETIC_SECRET") : null };
             builder.Services.AddSingleton<IAccountStore>(state);
             builder.Services.AddSingleton<IChatStore>(state);
             builder.Services.AddSingleton<IAnswerGenerator>(generator);
@@ -222,8 +223,9 @@ public sealed class ApiErrorHttpTests
             var app = builder.Build();
             app.UseBackend();
             app.MapControllers();
-            app.MapGet("/tests/throw", (Func<IResult>)(() => throw new InvalidOperationException("SYNTHETIC_SECRET")));
-            app.MapGet("/tests/large", (Func<IResult>)(() => throw new BadHttpRequestException("SYNTHETIC_SECRET", 413)));
+            doc_reader.Api.OpenApi.OpenApiConfiguration.MapBackendOpenApi(app);
+            app.MapGet("/tests/throw", (Func<IResult>)(() => throw new InvalidOperationException("SYNTHETIC_SECRET"))).ExcludeFromDescription();
+            app.MapGet("/tests/large", (Func<IResult>)(() => throw new BadHttpRequestException("SYNTHETIC_SECRET", 413))).ExcludeFromDescription();
             await app.StartAsync();
             return new TestHost(app, app.GetTestClient(), directory, state, generator);
         }

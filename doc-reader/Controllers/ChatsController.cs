@@ -3,6 +3,7 @@ using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -16,6 +17,7 @@ namespace doc_reader.Api.Controllers;
 public sealed class ChatsController(ChatService chats, ILogger<ChatsController> logger) : ControllerBase
 {
     [HttpPost]
+    [EndpointSummary("Создать диалог текущего пользователя")]
     [ProducesResponseType<ChatSummaryResponse>(StatusCodes.Status201Created)]
     public async Task<ActionResult<ChatSummaryResponse>> CreateChat(
         CreateChatRequest? request,
@@ -26,6 +28,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     }
 
     [HttpGet]
+    [EndpointSummary("Получить страницу диалогов текущего пользователя")]
     [ProducesResponseType<IReadOnlyList<ChatSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
@@ -35,6 +38,8 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     }
 
     [HttpGet("{chatId}")]
+    [EndpointSummary("Получить свой диалог")]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ChatDetailResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ChatDetailResponse>> GetChat([NotEmptyGuid] Guid chatId, CancellationToken cancellationToken)
     {
@@ -43,6 +48,8 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     }
 
     [HttpGet("{chatId}/messages")]
+    [EndpointSummary("Получить страницу истории своего диалога")]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<IReadOnlyList<ChatMessageResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
         [NotEmptyGuid] Guid chatId, [FromQuery(Name = "")] MessagePageRequest page, CancellationToken cancellationToken)
@@ -53,6 +60,9 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         return Ok(result.Items);
     }
     [HttpPost("{chatId}/messages")]
+    [EndpointSummary("Отправить сообщение и дождаться полного ответа")]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ChatMessageResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ChatMessageResponse>> SendMessage(
         [NotEmptyGuid] Guid chatId,
@@ -85,7 +95,9 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     }
 
     [HttpDelete("{chatId}")]
+    [EndpointSummary("Удалить свой диалог")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteChat([NotEmptyGuid] Guid chatId, CancellationToken cancellationToken)
     {
         return await chats.DeleteAsync(chatId, cancellationToken) ? NoContent() : ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);

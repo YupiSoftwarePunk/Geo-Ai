@@ -4,6 +4,7 @@ using doc_reader.Infrastructure.Configuration;
 using doc_reader.Infrastructure.Health;
 using doc_reader.Infrastructure.Hosting;
 using doc_reader.Api.Configuration;
+using doc_reader.Api.OpenApi;
 
 try
 {
@@ -56,4 +57,5 @@ await using var localServices = await LocalDependencyManager.StartIfEnabledAsync
     app.Lifetime.ApplicationStopping);
 
 app.MapControllers();
+app.MapBackendOpenApi();
 app.Run();

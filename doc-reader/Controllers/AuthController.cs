@@ -1,5 +1,6 @@
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Accounts;
+using doc_reader.Application.DTO.Errors;
 using System.Security.Claims;
 using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Antiforgery;
@@ -16,6 +17,7 @@ namespace doc_reader.Api.Controllers;
 public sealed class AuthController(AccountService accounts) : ControllerBase
 {
     [AllowAnonymous, HttpGet("csrf")]
+    [EndpointSummary("Получить CSRF-токен и соответствующую cookie")]
     public ActionResult<CsrfTokenResponse> Csrf([FromServices] IAntiforgery antiforgery)
     {
         Response.Headers.CacheControl = "no-store";
@@ -23,6 +25,10 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     }
 
     [AllowAnonymous, HttpPost("login"), EnableRateLimiting("login")]
+    [EndpointSummary("Войти и установить сессионную cookie")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<UserResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
         var login = await accounts.LoginAsync(request.Username, request.Password, cancellationToken);
@@ -41,6 +47,7 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     }
 
     [Authorize, HttpGet("me")]
+    [EndpointSummary("Получить текущего пользователя")]
     public async Task<ActionResult<UserResponse>> Me(CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
@@ -49,6 +56,8 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     }
 
     [Authorize, HttpPost("logout")]
+    [EndpointSummary("Завершить текущую сессию")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         await accounts.LogoutAsync(cancellationToken);

@@ -4,6 +4,7 @@ using doc_reader.Application.DTO.Validation;
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Accounts;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Models;
 using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,6 +16,7 @@ namespace doc_reader.Api.Controllers;
 public sealed class UsersController(AccountService accounts) : ControllerBase
 {
     [HttpGet]
+    [EndpointSummary("Получить страницу пользователей")]
     public async Task<ActionResult<IReadOnlyList<UserResponse>>> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
         var result = await accounts.ListAsync(page, cancellationToken);
@@ -23,6 +25,9 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     }
 
     [HttpPost]
+    [EndpointSummary("Создать пользователя")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
     {
         var user = await accounts.CreateAsync(request.Username, request.Password, request.Role, cancellationToken);
@@ -30,6 +35,9 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     }
 
     [HttpGet("{userId}/chats")]
+    [EndpointSummary("Получить страницу диалогов пользователя")]
+    [ProducesResponseType<IReadOnlyList<ChatSummaryResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats([NotEmptyGuid] Guid userId, [FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
         var chats = await accounts.GetChatsAsync(userId, page, cancellationToken);
@@ -39,6 +47,9 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     }
 
     [HttpGet("{userId}/chats/{chatId}/messages")]
+    [EndpointSummary("Получить страницу истории диалога пользователя")]
+    [ProducesResponseType<IReadOnlyList<ChatMessageResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
         [NotEmptyGuid] Guid userId, [NotEmptyGuid] Guid chatId, [FromQuery(Name = "")] MessagePageRequest page, CancellationToken cancellationToken)
     {
@@ -49,6 +60,10 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     }
 
     [HttpDelete("{userId}")]
+    [EndpointSummary("Удалить пользователя")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete([NotEmptyGuid] Guid userId, CancellationToken cancellationToken) =>
         await accounts.DeleteAsync(userId, cancellationToken) switch
         {

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using doc_reader.Application.DTO.Diagnostics;
 
 namespace doc_reader.Api.Controllers;
 
@@ -7,9 +8,7 @@ namespace doc_reader.Api.Controllers;
 public sealed class ServiceController : ControllerBase
 {
     [HttpGet("/")]
-    public IActionResult Get() => Ok(new
-    {
-        service = "doc-reader",
-        endpoints = new[] { "POST /query", "GET /api/chats", "POST /api/chats" }
-    });
+    [EndpointSummary("Информация о сервере")]
+    public ActionResult<ServiceInfoResponse> Get() => Ok(new ServiceInfoResponse(
+        "doc-reader", ["POST /query", "GET /api/chats", "POST /api/chats"]));
 }
