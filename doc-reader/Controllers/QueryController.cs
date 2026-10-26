@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
@@ -13,21 +14,21 @@ public sealed class QueryController(QueryService queries, ILogger<QueryControlle
     public async Task<ActionResult<QueryResponse>> Query(QueryRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Prompt))
-            return BadRequest(new { error = "The prompt field is required." });
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed, new Dictionary<string, string[]> { ["prompt"] = ["Укажите текст запроса."] });
         try
         {
             return Ok(await queries.QueryAsync(request.Prompt, request.UseDocuments, cancellationToken));
         }
-        catch (NoReadableDocumentsException exception)
+        catch (NoReadableDocumentsException)
         {
-            return BadRequest(new { error = exception.Message, supportedExtensions = queries.SupportedExtensions });
+            return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments, supportedExtensions: queries.SupportedExtensions);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Document query failed while {FailedStep}.", request.UseDocuments
+            logger.LogError("Document query failed with {ExceptionType} while {FailedStep}.", exception.GetType().Name, request.UseDocuments
                 ? "indexing the documents folder and generating an answer" : "generating an answer with the model");
-            return Problem(title: "The document query could not be completed.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            return ApiErrors.ToResult(HttpContext, ApiErrors.QueryFailed);
         }
     }
 }

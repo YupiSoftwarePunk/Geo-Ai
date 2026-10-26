@@ -14,9 +14,21 @@ $stdout = $null
 $stderr = $null
 $passed = $false
 
+function Get-ResponseJson($Response) {
+    $json = if ($Response.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($Response.Content) } else { $Response.Content }
+    return $json | ConvertFrom-Json
+}
 function Assert-Response($Response, [int]$Status) {
     if ([int]$Response.StatusCode -ne $Status) { throw "Expected HTTP $Status, received $($Response.StatusCode)." }
     if ($Response.Headers['X-Request-ID'][0] -ne 'smoke-health') { throw 'Request ID was not preserved.' }
+    if ($Status -ge 400) {
+        $errorBody = Get-ResponseJson $Response
+        if ($errorBody.status -ne $Status -or $errorBody.requestId -ne 'smoke-health' -or
+            [string]::IsNullOrWhiteSpace($errorBody.code) -or $errorBody.type -ne "urn:doc-reader:error:$($errorBody.code)" -or
+            $errorBody.detail -or $errorBody.stackTrace -or $errorBody.exception) {
+            throw 'Error response does not match the unified contract.'
+        }
+    }
 }
 
 try {
@@ -100,7 +112,7 @@ try {
     Assert-Response $live 200
     $readyResponse = Invoke-WebRequest "$baseUrl/health/ready" -Headers $headers -SkipHttpErrorCheck
     Assert-Response $readyResponse 503
-    $report = $readyResponse.Content | ConvertFrom-Json
+    $report = Get-ResponseJson $readyResponse
     if ($report.results.postgres.status -ne 'Healthy' -or $report.results.ollama.status -ne 'Unhealthy' -or $report.results.qdrant.status -ne 'Unhealthy') {
         throw 'Unexpected readiness dependency results.'
     }
@@ -177,7 +189,7 @@ VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'C
     Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages" | Out-Null
     Invoke-CheckedApi '/query' 400 POST @{ prompt = ' '; useDocuments = $false } | Out-Null
     $noDocuments = Invoke-CheckedApi '/query' 400 POST @{ prompt = 'hello'; useDocuments = $true }
-    if (($noDocuments.Content | ConvertFrom-Json).supportedExtensions -notcontains '.txt') { throw 'Document query contract changed.' }
+    if ((Get-ResponseJson $noDocuments).supportedExtensions -notcontains '.txt') { throw 'Document query contract changed.' }
     $modelFailure = Invoke-CheckedApi '/query' 503 POST @{ prompt = 'hello'; useDocuments = $false }
     # PowerShell can treat application/problem+json as binary content.
     $problemText = if ($modelFailure.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($modelFailure.Content) } else { $modelFailure.Content }
@@ -200,8 +212,8 @@ VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'C
     Assert-Response $liveAfterFailure 200
     $readyAfterFailure = Invoke-WebRequest "$baseUrl/health/ready" -Headers $headers -WebSession $session -SkipHttpErrorCheck
     Assert-Response $readyAfterFailure 503
-    if (($readyAfterFailure.Content | ConvertFrom-Json).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
-    if ($readyAfterFailure.Content.Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
+    if ((Get-ResponseJson $readyAfterFailure).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
+    if ((Get-ResponseJson $readyAfterFailure | ConvertTo-Json -Depth 8).Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
     $passed = $true
     Write-Output 'PASS: message DTO validation and generation failure, account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
 }

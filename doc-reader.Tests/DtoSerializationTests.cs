@@ -1,3 +1,4 @@
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.DTO.Processing;
 using doc_reader.Application.DTO.Jobs;
 using doc_reader.Application.DTO.Documents;
@@ -62,6 +63,13 @@ public sealed class DtoSerializationTests
         Assert.Equal(new[] { "id", "name", "description", "status" }, agentJson.RootElement.EnumerateObject().Select(property => property.Name));
     }
 
+    [Fact]
+    public void ErrorFixturesUseTheCommonDtoAndOmitAbsentExtensions()
+    {
+        using var examples = Read("errors.json");
+        foreach (var example in examples.RootElement.EnumerateObject())
+            RoundTrip<ApiErrorResponse>(examples, example.Name);
+    }
     private static JsonDocument Read(string name) => JsonDocument.Parse(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "DTO", name)));
 

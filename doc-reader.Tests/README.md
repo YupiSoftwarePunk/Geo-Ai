@@ -186,3 +186,34 @@ pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-models.ps1
 Названия исполняемого проекта `doc-reader` и выходного файла `doc-reader.dll` сохранены для прежних команд запуска, Docker и Visual Studio. Новые csproj подключены к solution и тестам явно. Схема БД, ID миграций, успешные JSON-ответы и маршруты сохранены. Разбор некорректного тела `/query` теперь выполняет стандартный MVC pipeline, как и у остальных контроллеров; это HTTP 400, окончательный единый формат ошибок определяется следующей подзадачей BE-02.
 
 Исходный контейнер приложения не заменялся; проверочные smoke-контейнеры остановлены/удалены скриптом. Пользовательские БД, файлы окружения, документы и модели не изменялись. Проверочный Docker-образ оставлен с отдельным тегом. GitHub Actions ещё не запускался на удалённом runner: workflow подготовлен для следующего push. Рефакторинг подготовлен к ревью, коммит не создавался.
+
+## BE-02: единый HTTP-контракт ошибок
+
+Проверено 26 октября 2026, SDK 10.0.114. Поля, коды и изменения совместимости: [DTO/Errors/README.md](../doc-reader.Application/DTO/Errors/README.md).
+
+| Проверка | Фактический результат |
+|---|---|
+| `dotnet test doc-reader.slnx --no-restore --nologo` | 154 пройдено, 0 ошибок, 0 пропущено; 24 новых проверки относительно предыдущей подзадачи |
+| Production HTTP pipeline в TestServer | Реальные cookie challenge/forbid, CSRF и rate limiter используют общий DTO; хранилища и модель заменены тестовыми реализациями |
+| Валидация DTO, ошибочный JSON, query string и регистр JSON-поля | 400 validation_failed; канонические camelCase поля; синтетический секрет не возвращается; неверное сообщение не сохраняется |
+| Неавторизованный запрос / неудачный вход / чужая роль | 401 authentication_required / 401 invalid_credentials / 403 access_denied; redirect отсутствует |
+| CSRF | 400 invalid_csrf_token, общий конверт |
+| Нет маршрута/чата/пользователя | 404 с соответствующим стабильным кодом; недоступный чат не отличим от отсутствующего |
+| Неподдерживаемые метод и Content-Type | 405 method_not_allowed с сохранением Allow; 415 unsupported_media_type |
+| Конфликт логина и удаление себя | 409 username_already_exists; 403 own_account_deletion_forbidden |
+| Ошибка генерации/query и отсутствие документов | 503 chat_generation_failed/query_failed; 400 no_readable_documents с supportedExtensions; сообщения провайдера скрыты |
+| 21-я попытка входа в production rate limiter | 429 rate_limit_exceeded в общем формате |
+| Необработанное исключение / доступный pipeline отказ размера | 500 internal_error / 413 request_too_large; exception text и stack trace не раскрыты |
+| Readiness Degraded/Unhealthy | 503 dependencies_unavailable; HTTP-status численный, состояние в healthStatus, результаты проверок безопасны |
+| Request ID и формат | В теле ID совпадает с X-Request-ID; неверный ID заменён; Cache-Control no-store; ошибки отдаются JSON даже при Accept text/html |
+| Отмена запроса клиентом | Не преобразуется в 500 |
+| `Fixtures/DTO/errors.json` | Примеры валидации, входа, конфликта, генерации и readiness соответствуют ApiErrorResponse; неиспользуемые extensions отсутствуют |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn --verbosity minimal` | Exit 0 после нормализации whitespace |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-health.ps1` | PASS; каждая наблюдаемая ошибка настоящего backend проверяется на status/code/type/requestId без detail/stack trace; временная PostgreSQL и тестовый backend удалены |
+| PowerShell Parser и `git diff --check` | Ошибок нет |
+
+При разработке тестового хоста сначала были выявлены отсутствие ApplicationPart с контроллерами и fake генератора, который не имитировал сбой /query; обе настройки тестов исправлены, итоговый прогон успешен. Внешние зависимости TestServer не запускает. Порядок onion-слоёв сохранён: DTO в Application, весь HTTP mapping в API; Domain/Infrastructure и бизнес-логика ошибок не менялись.
+
+Успешные ответы не изменены. Изменение ошибочных тел намеренное: старые `{ error }`, пустые ошибки и MVC ValidationProblemDetails заменены единым DTO. В readiness 503 прежнее строковое status перенесено в healthStatus, status теперь численный HTTP-код. Frontend не редактировался; потребителям следует использовать code/requestId/title по документации. Startup-ошибки, сетевые отказы до API pipeline и отмена соединения не обещаются как HTTP JSON.
+
+По BE-02 описание DTO готово к закрытию после ревью. Реализован общий контракт ошибок и соответствующий критерий приёмки. Пункт про пагинацию/идентификаторы/валидацию/ошибки целиком не закрывается только этим этапом: окончательная политика пагинации и идентификаторов остаётся отдельной подзадачей. OpenAPI и полный набор HTTP-фикстур endpoint ещё не опубликованы. Коммит и развёртывание не выполнялись.

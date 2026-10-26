@@ -16,22 +16,7 @@ public sealed class RequestDiagnosticsMiddleware(RequestDelegate next, ILogger<R
             return Task.CompletedTask;
         });
         using var scope = logger.BeginScope(new Dictionary<string, object> { ["RequestId"] = requestId });
-        try
-        {
-            await next(context);
-        }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
-        {
-            // A disconnected client is not an internal server error.
-            throw;
-        }
-        catch (Exception exception) when (!context.Response.HasStarted)
-        {
-            logger.LogError("Request failed with {ExceptionType}.", exception.GetType().Name);
-            context.Response.Clear();
-            await Results.Problem(statusCode: 500, title: "Не удалось выполнить запрос.",
-                extensions: new Dictionary<string, object?> { ["requestId"] = requestId }).ExecuteAsync(context);
-        }
+        await next(context);
     }
 
     private static bool IsValid(string? value) => value is { Length: > 0 and <= 64 } &&

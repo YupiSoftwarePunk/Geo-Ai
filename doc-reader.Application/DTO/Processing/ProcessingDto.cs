@@ -13,6 +13,6 @@ public enum ProcessingStatus
     [JsonStringEnumMemberName("failed")] Failed
 }
 
-// A processing result, not the HTTP error envelope (defined in the next BE-02 subtask).
+// A background processing result; HTTP failures use DTO/Errors/ApiErrorResponse.
 public sealed record ProcessingIssue(string Code, string Message);
 

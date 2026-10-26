@@ -36,7 +36,8 @@ doc-reader.Infrastructure/
 doc-reader/               API
   Controllers/            Все HTTP-маршруты, включая query, health и корневой маршрут
   Authentication/         Чтение claims и проверка cookie
-  Middleware/             Request ID и обработка необработанных исключений
+  Middleware/             Request ID и отдельная граница необработанных исключений
+  Errors/                 Каталог кодов, единый HTTP-ответ, настройка MVC-валидации
   Health/                 Формирование HTTP-ответа диагностики
   Configuration/          Сборка зависимостей и порядок HTTP middleware
   Program.cs              Чтение конфигурации, инициализация и запуск
@@ -103,4 +104,4 @@ Dockerfile копирует csproj всех слоёв перед restore. CI с
 - Smoke на временной PostgreSQL: миграции, bootstrap, вход, права, сообщения, query и health.
 - Сборка Docker-образа для Linux; рабочие контейнеры при проверке не заменяются.
 
-Фактические команды и результаты записаны в [протоколе](../doc-reader.Tests/README.md). Это архитектурный рефакторинг: единые HTTP-ошибки и публикация OpenAPI остаются следующими подзадачами BE-02.
+Фактические команды и результаты записаны в [протоколе](../doc-reader.Tests/README.md). Это архитектурный рефакторинг: единые HTTP-ошибки описаны в [контракте ошибок](../doc-reader.Application/DTO/Errors/README.md); публикация OpenAPI остаётся следующей подзадачей BE-02.

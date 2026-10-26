@@ -224,7 +224,7 @@ public sealed class ApplicationServicesTests
         public IReadOnlyList<ConversationTurn> History { get; private set; } = [];
         public int? ContextTokens { get; private set; }
         public CancellationToken Token { get; private set; }
-        public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default) { Calls++; return Task.FromResult("answer"); }
+        public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default) { Calls++; return Error is null ? Task.FromResult("answer") : Task.FromException<string>(Error); }
         public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default)
         { Documents = documents; return QueryModelAsync(prompt, cancellationToken); }
         public Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default)
@@ -253,7 +253,7 @@ public sealed class ApplicationServicesTests
         public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.NormalizedUsername == name));
         public Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.Id == id));
         public Task<IReadOnlyList<AppUser>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<AppUser>>(Users);
-        public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { Users.Add(user); return Task.FromResult(true); }
+        public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
         public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
         public void AddSession(AuthSession session) => Sessions.Add(session);
         public Task SaveAsync(CancellationToken token) { LastSaveToken = token; return Task.CompletedTask; }

@@ -1,5 +1,7 @@
 # Локальный запуск backend Geo-AI
 
+Единый формат HTTP-ошибок: [поля, коды и совместимость](../doc-reader.Application/DTO/Errors/README.md).
+
 DTO и статус операций BE-02 описаны в [каталоге контрактов](../doc-reader.Application/DTO/README.md).
 
 Разделение HTTP, бизнес-логики и инфраструктуры описано в [схеме слоёв](Architecture.md).

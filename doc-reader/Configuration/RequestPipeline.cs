@@ -1,4 +1,5 @@
 using doc_reader.Api.Middleware;
+using doc_reader.Api.Errors;
 using Microsoft.AspNetCore.Antiforgery;
 
 namespace doc_reader.Api.Configuration;
@@ -9,6 +10,8 @@ public static class RequestPipeline
     {
         // Correlation must cover routing, authentication and all early rejections.
         app.UseMiddleware<RequestDiagnosticsMiddleware>();
+        app.UseMiddleware<ApiExceptionMiddleware>();
+        app.UseStatusCodePages(context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.ForStatus(context.HttpContext.Response.StatusCode)));
         app.UseRouting();
 
         // Authenticate before authorization and endpoint rate limits.
@@ -26,8 +29,7 @@ public static class RequestPipeline
                 try { await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context); }
                 catch (AntiforgeryValidationException)
                 {
-                    context.Response.StatusCode = 400;
-                    await context.Response.WriteAsJsonAsync(new { error = "Недействительный токен защиты запроса. Обновите страницу.", requestId = context.TraceIdentifier });
+                    await ApiErrors.WriteAsync(context, ApiErrors.InvalidCsrfToken);
                     return;
                 }
             }

@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
@@ -33,7 +34,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     public async Task<ActionResult<ChatDetailResponse>> GetChat(Guid chatId, CancellationToken cancellationToken)
     {
         var chat = await chats.GetChatAsync(chatId, cancellationToken);
-        return chat is null ? NotFound() : Ok(chat);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(chat);
     }
 
     [HttpGet("{chatId:guid}/messages")]
@@ -45,7 +46,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         CancellationToken cancellationToken = default)
     {
         var messages = await chats.GetMessagesAsync(chatId, beforeMessageId, limit, cancellationToken);
-        return messages is null ? NotFound() : Ok(messages);
+        return messages is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(messages);
     }
 
     [HttpPost("{chatId:guid}/messages")]
@@ -57,7 +58,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     {
         if (string.IsNullOrWhiteSpace(request.Prompt))
         {
-            return BadRequest(new { error = "The prompt field is required." });
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed, new Dictionary<string, string[]> { ["prompt"] = ["Укажите текст сообщения."] });
         }
 
         try
@@ -68,15 +69,11 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
                 request.UseDocuments,
                 request.ContextTokens,
                 cancellationToken);
-            return response is null ? NotFound() : Ok(response);
+            return response is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(response);
         }
-        catch (NoReadableDocumentsException exception)
+        catch (NoReadableDocumentsException)
         {
-            return BadRequest(new
-            {
-                error = exception.Message,
-                supportedExtensions = chats.SupportedExtensions
-            });
+            return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments, supportedExtensions: chats.SupportedExtensions);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -84,10 +81,8 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Chat message generation failed for chat {ChatId}.", chatId);
-            return Problem(
-                title: "The chat message could not be completed.",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
+            logger.LogError("Chat message generation failed with {ExceptionType} for chat {ChatId}.", exception.GetType().Name, chatId);
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
         }
     }
 
@@ -95,6 +90,6 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DeleteChat(Guid chatId, CancellationToken cancellationToken)
     {
-        return await chats.DeleteAsync(chatId, cancellationToken) ? NoContent() : NotFound();
+        return await chats.DeleteAsync(chatId, cancellationToken) ? NoContent() : ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
     }
 }

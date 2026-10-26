@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Options;
 using System.Net;
@@ -78,7 +79,7 @@ public sealed class ChatMessageHttpTests
         using var response = await client.PostAsJsonAsync($"/api/chats/{chat.Id}/messages", new { prompt = "hello", useDocuments = false, contextTokens });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Contains(body.RootElement.GetProperty("errors").EnumerateObject(), property => property.Name == "ContextTokens");
+        Assert.Contains(body.RootElement.GetProperty("errors").EnumerateObject(), property => property.Name == "contextTokens");
         Assert.Equal(0, app.Services.GetRequiredService<FakeGenerator>().Calls);
         Assert.Empty(app.Services.GetRequiredService<State>().Messages);
     }
@@ -113,7 +114,7 @@ public sealed class ChatMessageHttpTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
-        builder.Services.AddControllers().AddApplicationPart(typeof(ChatsController).Assembly);
+        builder.Services.AddControllers().AddApplicationPart(typeof(ChatsController).Assembly).AddApiErrors();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<State>();
@@ -127,6 +128,8 @@ public sealed class ChatMessageHttpTests
         builder.Services.AddScoped<QueryService>();
         var app = builder.Build();
         app.UseMiddleware<RequestDiagnosticsMiddleware>();
+        app.UseMiddleware<ApiExceptionMiddleware>();
+        app.UseStatusCodePages(context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.ForStatus(context.HttpContext.Response.StatusCode)));
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();

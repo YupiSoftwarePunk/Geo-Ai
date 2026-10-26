@@ -1,0 +1,40 @@
+{
+  "validation": {
+    "type": "urn:doc-reader:error:validation_failed",
+    "title": "Проверьте поля запроса.",
+    "status": 400,
+    "code": "validation_failed",
+    "requestId": "fixture-request-001",
+    "errors": { "contextTokens": ["Недопустимое значение поля."] }
+  },
+  "authentication": {
+    "type": "urn:doc-reader:error:authentication_required",
+    "title": "Требуется вход в систему.",
+    "status": 401,
+    "code": "authentication_required",
+    "requestId": "fixture-request-002"
+  },
+  "conflict": {
+    "type": "urn:doc-reader:error:username_already_exists",
+    "title": "Такой логин уже существует.",
+    "status": 409,
+    "code": "username_already_exists",
+    "requestId": "fixture-request-003"
+  },
+  "generation": {
+    "type": "urn:doc-reader:error:chat_generation_failed",
+    "title": "The chat message could not be completed.",
+    "status": 503,
+    "code": "chat_generation_failed",
+    "requestId": "fixture-request-004"
+  },
+  "readiness": {
+    "type": "urn:doc-reader:error:dependencies_unavailable",
+    "title": "Зависимости сервиса не готовы.",
+    "status": 503,
+    "code": "dependencies_unavailable",
+    "requestId": "fixture-request-005",
+    "healthStatus": "Unhealthy",
+    "results": { "postgres": { "status": "Unhealthy" }, "ollama": { "status": "Healthy" } }
+  }
+}

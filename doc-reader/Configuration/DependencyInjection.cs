@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using doc_reader.Application.Options;
 using doc_reader.Infrastructure;
 using doc_reader.Application.Services;
@@ -22,9 +23,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
         builder.Services.AddScoped<QueryService>();
         builder.Services.AddScoped<ChatService>();
-        builder.Services.AddControllers();
-        builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
-            context.ProblemDetails.Extensions["requestId"] = context.HttpContext.TraceIdentifier);
+        builder.Services.AddControllers().AddApiErrors();
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
@@ -45,8 +44,8 @@ public static class DependencyInjection
                 ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
             options.SlidingExpiration = false;
             options.ExpireTimeSpan = TimeSpan.FromHours(8);
-            options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
-            options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
+            options.Events.OnRedirectToLogin = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AuthenticationRequired);
+            options.Events.OnRedirectToAccessDenied = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AccessDenied);
             options.Events.OnValidatePrincipal = CookieSessionValidation.ValidateAsync;
         });
         builder.Services.AddAuthorization(options => options.FallbackPolicy =
@@ -54,6 +53,7 @@ public static class DependencyInjection
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
+            options.OnRejected = async (context, _) => await ApiErrors.WriteAsync(context.HttpContext, ApiErrors.RateLimitExceeded);
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));

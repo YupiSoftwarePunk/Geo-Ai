@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
@@ -34,7 +35,13 @@ public sealed class HealthAndRequestDiagnosticsTests
         Assert.Equal(code, (int)response.StatusCode);
         Assert.DoesNotContain("SYNTHETIC_SECRET", body);
         using var json = JsonDocument.Parse(body);
-        Assert.Equal(status.ToString(), json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(status.ToString(), json.RootElement.GetProperty(code == 200 ? "status" : "healthStatus").GetString());
+        if (code == 503)
+        {
+            Assert.Equal("dependencies_unavailable", json.RootElement.GetProperty("code").GetString());
+            Assert.Equal(503, json.RootElement.GetProperty("status").GetInt32());
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
+        }
         Assert.Equal(response.Headers.GetValues("X-Request-ID").Single(), json.RootElement.GetProperty("requestId").GetString());
         Assert.True(response.Headers.CacheControl!.NoStore);
     }
@@ -110,7 +117,7 @@ public sealed class HealthAndRequestDiagnosticsTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
-        builder.Services.AddControllers().AddApplicationPart(typeof(HealthController).Assembly);
+        builder.Services.AddControllers().AddApplicationPart(typeof(HealthController).Assembly).AddApiErrors();
         builder.Services.AddSingleton<ProbeCounter>();
         builder.Services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
@@ -125,6 +132,8 @@ public sealed class HealthAndRequestDiagnosticsTests
         });
         var app = builder.Build();
         app.UseMiddleware<RequestDiagnosticsMiddleware>();
+        app.UseMiddleware<ApiExceptionMiddleware>();
+        app.UseStatusCodePages(context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.ForStatus(context.HttpContext.Response.StatusCode)));
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();

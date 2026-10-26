@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.Models;
@@ -18,14 +19,14 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
     {
         var user = await accounts.CreateAsync(request.Username, request.Password, request.Role, cancellationToken);
-        return user is null ? Conflict(new { error = "Такой логин уже существует." }) : StatusCode(StatusCodes.Status201Created, user);
+        return user is null ? ApiErrors.ToResult(HttpContext, ApiErrors.UsernameAlreadyExists) : StatusCode(StatusCodes.Status201Created, user);
     }
 
     [HttpGet("{userId:guid}/chats")]
     public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats(Guid userId, CancellationToken cancellationToken)
     {
         var chats = await accounts.GetChatsAsync(userId, cancellationToken);
-        return chats is null ? NotFound() : Ok(chats);
+        return chats is null ? ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound) : Ok(chats);
     }
 
     [HttpGet("{userId:guid}/chats/{chatId:guid}/messages")]
@@ -33,7 +34,7 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
         Guid userId, Guid chatId, [FromQuery] long? beforeMessageId, [FromQuery] int limit = 50, CancellationToken cancellationToken = default)
     {
         var messages = await accounts.GetMessagesAsync(userId, chatId, beforeMessageId, limit, cancellationToken);
-        return messages is null ? NotFound() : Ok(messages);
+        return messages is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(messages);
     }
 
     [HttpDelete("{userId:guid}")]
@@ -41,9 +42,9 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
         await accounts.DeleteAsync(userId, cancellationToken) switch
         {
             DeleteAccountResult.Deleted => NoContent(),
-            DeleteAccountResult.NotFound => NotFound(),
-            DeleteAccountResult.OwnAccount => StatusCode(StatusCodes.Status403Forbidden, new { error = "Нельзя удалить собственный аккаунт." }),
-            DeleteAccountResult.LastAdministrator => Conflict(new { error = "Нельзя удалить последнего администратора. Сначала создайте другого администратора." }),
+            DeleteAccountResult.NotFound => ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound),
+            DeleteAccountResult.OwnAccount => ApiErrors.ToResult(HttpContext, ApiErrors.OwnAccountDeletion),
+            DeleteAccountResult.LastAdministrator => ApiErrors.ToResult(HttpContext, ApiErrors.LastAdministrator),
             _ => throw new InvalidOperationException("Unknown account deletion result.")
         };
 }

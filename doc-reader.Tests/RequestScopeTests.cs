@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using doc_reader.Api.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -37,6 +38,17 @@ public sealed class RequestScopeTests
         Assert.Null(logger.ActiveScope);
     }
 
+    [Fact]
+    public async Task ExceptionBoundaryDoesNotTurnClientCancellationInto500()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var context = new DefaultHttpContext { RequestAborted = cancellation.Token };
+        var middleware = new ApiExceptionMiddleware(_ => throw new OperationCanceledException(cancellation.Token),
+            NullLogger<ApiExceptionMiddleware>.Instance);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => middleware.InvokeAsync(context));
+        Assert.Equal(200, context.Response.StatusCode);
+    }
     private sealed class ScopeLogger : ILogger<RequestDiagnosticsMiddleware>
     {
         public Dictionary<string, object>? ActiveScope;

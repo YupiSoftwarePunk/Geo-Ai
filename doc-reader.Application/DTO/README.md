@@ -1,6 +1,6 @@
 # BE-02: DTO и каталог HTTP-контракта
 
-Статус этой подзадачи: модели и примеры для ревью. OpenAPI и единый HTTP-конверт ошибок ещё не реализованы.
+Каталог DTO действующего и планируемого API. Общий HTTP-конверт ошибок реализован и описан в [Errors/README.md](Errors/README.md). OpenAPI ещё не опубликован.
 Основание: «ТЗ ИИ11.docx», версия 1.0, разделы 2, 7, 16; описание агентов и документов уточняется разделами 4–6 и 9 того же ТЗ. Документ использован как источник требований, а объём изменения задан карточкой BE-02.
 
 ## Порядок BE-02
@@ -50,7 +50,8 @@
 | `SendChatMessageRequest` | prompt; useDocuments по умолчанию true; contextTokens необязателен и допускает null |
 | `ChatMessageResponse` | id, role, content, createdAtUtc, usedDocuments, documentsSearched, sources, status, error |
 | `QueryRequest` | prompt и useDocuments по умолчанию true; запрос не создаёт диалог |
-| `QueryResponse` | answer, usedDocuments, documentsSearched, sources |
+| QueryResponse | answer, usedDocuments, documentsSearched, sources |
+| ApiErrorResponse | type, title, status, code, requestId и опциональные errors/supportedExtensions/healthStatus/results; [каталог кодов](Errors/README.md) |
 
 Роли сообщений: `user`, `assistant`; статусы: `pending`, `completed`, `failed`. `error` — текущая nullable строка ошибки сохранённого сообщения, а не общий HTTP-конверт ошибок. `sources` сейчас массив имён файлов; это не URI и не структурированные цитаты. `documentsSearched` сейчас означает число прочитанных документов корпуса, а не число найденных фрагментов.
 

@@ -1,3 +1,4 @@
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Accounts;
 using System.Security.Claims;
 using doc_reader.Application.Services;
@@ -26,7 +27,7 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     {
         var login = await accounts.LoginAsync(request.Username, request.Password, cancellationToken);
         if (login is null)
-            return Unauthorized(new { error = "Неверный логин или пароль, либо вход временно заблокирован." });
+            return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidCredentials);
         var user = login.User;
         var identity = new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -44,7 +45,7 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     {
         Response.Headers.CacheControl = "no-store";
         var user = await accounts.MeAsync(cancellationToken);
-        return user is null ? Unauthorized() : Ok(user);
+        return user is null ? ApiErrors.ToResult(HttpContext, ApiErrors.AuthenticationRequired) : Ok(user);
     }
 
     [Authorize, HttpPost("logout")]
