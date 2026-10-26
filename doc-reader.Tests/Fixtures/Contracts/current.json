@@ -1,0 +1,33 @@
+{
+  "chat": {
+    "id": "10000000-0000-0000-0000-000000000001",
+    "title": "Тестовый диалог",
+    "createdAtUtc": "2026-10-26T08:00:00Z",
+    "updatedAtUtc": "2026-10-26T08:00:00Z",
+    "messageCount": 2
+  },
+  "message": {
+    "id": 2,
+    "role": "assistant",
+    "content": "Ответ по документу.",
+    "createdAtUtc": "2026-10-26T08:00:00Z",
+    "usedDocuments": true,
+    "documentsSearched": 1,
+    "sources": ["test.txt"],
+    "status": "completed",
+    "error": null
+  },
+  "user": {
+    "id": "20000000-0000-0000-0000-000000000001",
+    "username": "fixture-user",
+    "role": "user",
+    "createdAtUtc": "2026-10-26T08:00:00Z"
+  },
+  "query": {
+    "answer": "Ответ по документу.",
+    "usedDocuments": true,
+    "documentsSearched": 1,
+    "sources": ["test.txt"]
+  },
+  "csrf": { "token": "synthetic-csrf-token" }
+}

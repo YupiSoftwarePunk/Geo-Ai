@@ -18,5 +18,6 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <ProjectReference Include="../doc-reader/doc-reader.csproj" />
+    <None Update="Fixtures/Contracts/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -15,10 +15,10 @@ namespace doc_reader.Controllers;
 public sealed class AuthController(AccountService accounts) : ControllerBase
 {
     [AllowAnonymous, HttpGet("csrf")]
-    public IActionResult Csrf([FromServices] IAntiforgery antiforgery)
+    public ActionResult<CsrfTokenResponse> Csrf([FromServices] IAntiforgery antiforgery)
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
+        return Ok(new CsrfTokenResponse(antiforgery.GetAndStoreTokens(HttpContext).RequestToken));
     }
 
     [AllowAnonymous, HttpPost("login"), EnableRateLimiting("login")]
