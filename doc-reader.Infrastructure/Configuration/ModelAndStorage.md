@@ -61,3 +61,5 @@ INITIAL_ADMIN_USERNAME/PASSWORD читаются через IConfiguration то�
 - Model/embedding names и индексные параметры не содержат секретов. Connection string и bootstrap password не выводятся в диагностику конфигурации.
 
 Ни серверная схема БД, ни внешний API, ни UI в этой подзадаче не менялись. Полное разделение HTTP, application services и инфраструктурных адаптеров остаётся следующим шагом.
+
+Пагинация HTTP настраивается API_DEFAULT_PAGE_SIZE/API_MAX_PAGE_SIZE (исходно 50/100). Это отдельные параметры от лимита истории модели CHAT_HISTORY_MESSAGES; правила описаны в [контракте страниц](../../doc-reader.Application/DTO/Pagination/README.md).

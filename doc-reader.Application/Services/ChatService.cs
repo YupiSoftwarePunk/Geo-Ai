@@ -1,3 +1,4 @@
+using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Chats;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -13,6 +14,7 @@ public sealed class ChatService(
     IChatStore store,
     IAnswerGenerator rag,
     ChatHistoryOptions historyOptions,
+    PaginationOptions pagination,
     ILogger<ChatService> logger,
     ICurrentUser currentUser,
     IDocumentLibrary documentLibrary)
@@ -38,8 +40,11 @@ public sealed class ChatService(
         return ToSummary(chat, 0);
     }
 
-    public Task<IReadOnlyList<ChatSummaryResponse>> GetChatsAsync(CancellationToken cancellationToken) =>
-        store.ListAsync(CurrentUserId, cancellationToken);
+    public async Task<PageResult<ChatSummaryResponse>> GetChatsAsync(ListPageRequest page, CancellationToken cancellationToken)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        return PageResult.FromOffset(await store.ListAsync(CurrentUserId, page.Offset, limit + 1, cancellationToken), limit, page.Offset);
+    }
 
     public async Task<ChatDetailResponse?> GetChatAsync(Guid chatId, CancellationToken cancellationToken)
     {
@@ -47,13 +52,13 @@ public sealed class ChatService(
         return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
     }
 
-    public async Task<IReadOnlyList<ChatMessageResponse>?> GetMessagesAsync(
-        Guid chatId, long? beforeMessageId, int limit, CancellationToken cancellationToken)
+    public async Task<PageResult<ChatMessageResponse>?> GetMessagesAsync(
+        Guid chatId, MessagePageRequest page, CancellationToken cancellationToken)
     {
-        var messages = await store.GetMessagesAsync(CurrentUserId, chatId, beforeMessageId, Math.Clamp(limit, 1, 100), cancellationToken);
-        return messages?.Select(ToResponse).ToArray();
+        var limit = pagination.GetLimit(page.Limit);
+        var messages = await store.GetMessagesAsync(CurrentUserId, chatId, page.GetBeforeId(), limit + 1, cancellationToken);
+        return messages is null ? null : PageResult.FromMessages(messages, limit, ToResponse);
     }
-
     public async Task<ChatMessageResponse?> SendMessageAsync(
         Guid chatId,
         string prompt,

@@ -1,3 +1,4 @@
+using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Options;
@@ -54,7 +55,7 @@ public sealed class ApplicationServicesTests
         var generator = new FakeGenerator();
         var service = ChatService(state, generator);
         Assert.Null(await service.GetChatAsync(chat.Id, default));
-        Assert.Null(await service.GetMessagesAsync(chat.Id, null, 50, default));
+        Assert.Null(await service.GetMessagesAsync(chat.Id, new MessagePageRequest { Limit = 50 }, default));
         Assert.Null(await service.SendMessageAsync(chat.Id, "hello", false, null, default));
         Assert.False(await service.DeleteAsync(chat.Id, default));
         Assert.Empty(state.Messages);
@@ -203,9 +204,9 @@ public sealed class ApplicationServicesTests
         Assert.Equal("admin", state.Users.Single().Role);
     }
 
-    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state);
+    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default);
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
-        new ChatHistoryOptions(12), NullLogger<ChatService>.Instance, state, new FakeDocuments());
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
 
     internal sealed class FakeDocuments : IDocumentLibrary
     {
@@ -252,7 +253,7 @@ public sealed class ApplicationServicesTests
         public Task<bool> AnyUsersAsync(CancellationToken token) => Task.FromResult(Users.Count != 0);
         public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.NormalizedUsername == name));
         public Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.Id == id));
-        public Task<IReadOnlyList<AppUser>> ListAsync(CancellationToken token) => Task.FromResult<IReadOnlyList<AppUser>>(Users);
+        public Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AppUser>>(Users.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
         public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
         public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
         public void AddSession(AuthSession session) => Sessions.Add(session);
@@ -265,7 +266,7 @@ public sealed class ApplicationServicesTests
         public Task DeleteAsync(AppUser user, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
         public Task CommitAsync(CancellationToken token) { TransactionCommitted = true; return Task.CompletedTask; }
         public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }
-        public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());
+        public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());
         public Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult(Chats.SingleOrDefault(chat => chat.Id == chatId && chat.UserId == ownerId));
         public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token) =>
             await FindOwnedAsync(ownerId, chatId, token) is null ? null : Messages.Where(message => message.ChatId == chatId && (!beforeId.HasValue || message.Id < beforeId)).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray();

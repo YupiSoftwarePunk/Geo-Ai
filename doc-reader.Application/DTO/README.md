@@ -5,7 +5,7 @@
 
 ## Порядок BE-02
 
-1. DTO и каталог действующих/будущих операций — текущая подзадача.
+1. DTO и каталог действующих/будущих операций — реализованы.
 2. Идентификаторы, пагинация, валидация и общий HTTP-контракт ошибок 400/401/403/404/409/503; охват также существующих 429/500.
 3. Публикация OpenAPI, HTTP-фикстуры успехов/отказов, решение о выдаче ответа чата и проверка соответствия схем реальным маршрутам.
 
@@ -21,15 +21,15 @@
 | POST `/api/auth/login` | `LoginRequest` | 200 `UserResponse` + session cookie |
 | GET `/api/auth/me` | — | 200 `UserResponse` |
 | POST `/api/auth/logout` | — | 204, без тела |
-| GET `/api/users` | — | 200 массив `UserResponse` |
+| GET `/api/users` | `ListPageRequest`: offset, limit | 200 массив `UserResponse` |
 | POST `/api/users` | `CreateUserRequest` | 201 `UserResponse` |
 | DELETE `/api/users/{userId}` | — | 204, без тела |
-| GET `/api/users/{userId}/chats` | — | 200 массив `ChatSummaryResponse` |
-| GET `/api/users/{userId}/chats/{chatId}/messages` | текущие `beforeMessageId`, `limit` | 200 массив `ChatMessageResponse` |
+| GET `/api/users/{userId}/chats` | `ListPageRequest`: offset, limit | 200 массив `ChatSummaryResponse` |
+| GET `/api/users/{userId}/chats/{chatId}/messages` | `MessagePageRequest`: beforeMessageId, limit | 200 массив `ChatMessageResponse` |
 | POST `/api/chats` | `CreateChatRequest` | 201 `ChatSummaryResponse` |
-| GET `/api/chats` | — | 200 массив `ChatSummaryResponse` |
+| GET `/api/chats` | `ListPageRequest`: offset, limit | 200 массив `ChatSummaryResponse` |
 | GET `/api/chats/{chatId}` | — | 200 `ChatDetailResponse` |
-| GET `/api/chats/{chatId}/messages` | текущие `beforeMessageId`, `limit` | 200 массив `ChatMessageResponse` |
+| GET `/api/chats/{chatId}/messages` | `MessagePageRequest`: beforeMessageId, limit | 200 массив `ChatMessageResponse` |
 | POST `/api/chats/{chatId}/messages` | `SendChatMessageRequest` | 200 `ChatMessageResponse` ассистента |
 | DELETE `/api/chats/{chatId}` | — | 204, без тела |
 | POST `/query` | `QueryRequest` | 200 `QueryResponse` |
@@ -55,7 +55,7 @@
 
 Роли сообщений: `user`, `assistant`; статусы: `pending`, `completed`, `failed`. `error` — текущая nullable строка ошибки сохранённого сообщения, а не общий HTTP-конверт ошибок. `sources` сейчас массив имён файлов; это не URI и не структурированные цитаты. `documentsSearched` сейчас означает число прочитанных документов корпуса, а не число найденных фрагментов.
 
-Пользователи и чаты имеют UUID (`Guid`), сообщения — `Int64` как JSON number. Даты формируются сервером в UTC. Совместимость Int64 с потребителями JavaScript и окончательные правила идентификаторов входят в следующий шаг. Текущие сообщения передаются одним HTTP-ответом после генерации; streaming/SSE в этой подзадаче не добавляется.
+Пользователи и чаты имеют UUID (`Guid`), сообщения — `Int64` в БД и десятичная строка в JSON. Даты формируются сервером в UTC. ID сообщения выдаётся десятичной строкой для точности JavaScript. Правила ID и страниц — в [Pagination/README.md](Pagination/README.md). Текущие сообщения передаются одним HTTP-ответом после генерации; streaming/SSE в этой подзадаче не добавляется.
 
 `contextTokens`, если задан, сейчас ограничен 1024–4096. Отсутствие/null использует настройку `OLLAMA_CONTEXT_LENGTH`. Размер контекста, размер HTTP-страницы и размер текстового фрагмента — разные параметры. Новые значения лимитов в этом шаге не назначаются.
 
@@ -76,7 +76,7 @@ DTO агентов, документов, заданий и новых адми�
 
 Статусы агента: `draft`, `active`, `disabled`. Обычный пользователь должен получать только разрешённых активных агентов. Системные инструкции и административные настройки доступны отдельной административной модели.
 
-Настройки включают системные инструкции и их версию, модель и nullable параметры, ID источников знаний, разрешённые инструменты, доступ пользователей/групп, формат ответа, автора и время изменения. Автор, версия инструкций, ID и даты назначаются сервером и отсутствуют в `SaveAgentRequest`. `AgentModelSettings` не задаёт численных defaults или порогов: выбор допустимых параметров и их ограничений требует следующего шага и контракта inference-сервера.
+Настройки включают системные инструкции и их версию, модель и nullable параметры, ID источников знаний, разрешённые инструменты, доступ пользователей/групп, формат ответа, автора и время изменения. Автор, версия инструкций, ID и даты назначаются сервером и отсутствуют в `SaveAgentRequest`. `AgentModelSettings` не задаёт численных defaults или порогов: его прикладная валидация утверждается при реализации настройки агентов и контракта inference-сервера.
 
 `AccessPolicy.UserIds` и `GroupIds` — ссылки на внутренние сущности платформы. Они не являются AD SID и не означают реализацию AD. `KnowledgeSourceIds` — ссылки на будущие зарегистрированные источники знаний, а не имена коллекций Qdrant. Реализация этих справочников относится к следующим карточкам.
 

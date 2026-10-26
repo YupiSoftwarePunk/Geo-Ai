@@ -1,3 +1,6 @@
+using doc_reader.Api.Pagination;
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.DTO.Validation;
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Exceptions;
@@ -24,48 +27,43 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
 
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<ChatSummaryResponse>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
-        return Ok(await chats.GetChatsAsync(cancellationToken));
+        var result = await chats.GetChatsAsync(page, cancellationToken);
+        Response.SetPage(result);
+        return Ok(result.Items);
     }
 
-    [HttpGet("{chatId:guid}")]
+    [HttpGet("{chatId}")]
     [ProducesResponseType<ChatDetailResponse>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ChatDetailResponse>> GetChat(Guid chatId, CancellationToken cancellationToken)
+    public async Task<ActionResult<ChatDetailResponse>> GetChat([NotEmptyGuid] Guid chatId, CancellationToken cancellationToken)
     {
         var chat = await chats.GetChatAsync(chatId, cancellationToken);
         return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(chat);
     }
 
-    [HttpGet("{chatId:guid}/messages")]
+    [HttpGet("{chatId}/messages")]
     [ProducesResponseType<IReadOnlyList<ChatMessageResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
-        Guid chatId,
-        [FromQuery] long? beforeMessageId,
-        [FromQuery] int limit = 50,
-        CancellationToken cancellationToken = default)
+        [NotEmptyGuid] Guid chatId, [FromQuery(Name = "")] MessagePageRequest page, CancellationToken cancellationToken)
     {
-        var messages = await chats.GetMessagesAsync(chatId, beforeMessageId, limit, cancellationToken);
-        return messages is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(messages);
+        var result = await chats.GetMessagesAsync(chatId, page, cancellationToken);
+        if (result is null) return ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
+        Response.SetPage(result);
+        return Ok(result.Items);
     }
-
-    [HttpPost("{chatId:guid}/messages")]
+    [HttpPost("{chatId}/messages")]
     [ProducesResponseType<ChatMessageResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ChatMessageResponse>> SendMessage(
-        Guid chatId,
+        [NotEmptyGuid] Guid chatId,
         SendChatMessageRequest request,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Prompt))
-        {
-            return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed, new Dictionary<string, string[]> { ["prompt"] = ["Укажите текст сообщения."] });
-        }
-
         try
         {
             var response = await chats.SendMessageAsync(
                 chatId,
-                request.Prompt,
+                request.Prompt!,
                 request.UseDocuments,
                 request.ContextTokens,
                 cancellationToken);
@@ -86,9 +84,9 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         }
     }
 
-    [HttpDelete("{chatId:guid}")]
+    [HttpDelete("{chatId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> DeleteChat(Guid chatId, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteChat([NotEmptyGuid] Guid chatId, CancellationToken cancellationToken)
     {
         return await chats.DeleteAsync(chatId, cancellationToken) ? NoContent() : ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
     }

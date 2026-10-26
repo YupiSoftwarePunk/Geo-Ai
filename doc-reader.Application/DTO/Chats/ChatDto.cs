@@ -1,11 +1,12 @@
+using System.Text.Json.Serialization;
 using System.ComponentModel.DataAnnotations;
 
 namespace doc_reader.Application.DTO.Chats;
 
-public sealed record CreateChatRequest(string? Title = null);
+public sealed record CreateChatRequest([StringLength(200)] string? Title = null);
 
 public sealed record SendChatMessageRequest(
-    string? Prompt,
+    [Required] string? Prompt,
     bool UseDocuments = true,
     [Range(1024, 4096, ErrorMessage = "Размер контекста должен быть от 1024 до 4096 токенов.")]
     int? ContextTokens = null);
@@ -24,7 +25,7 @@ public sealed record ChatDetailResponse(
     DateTime UpdatedAtUtc);
 
 public sealed record ChatMessageResponse(
-    long Id,
+    [property: JsonNumberHandling(JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString)] long Id,
     string Role,
     string Content,
     DateTime CreatedAtUtc,

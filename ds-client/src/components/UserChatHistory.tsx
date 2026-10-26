@@ -7,7 +7,7 @@ const historyLimit = 50;
 
 const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: string }) => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
-  const [beforeMessageId, setBeforeMessageId] = useState<number>();
+  const [beforeMessageId, setBeforeMessageId] = useState<string>();
   const [hasOlder, setHasOlder] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);

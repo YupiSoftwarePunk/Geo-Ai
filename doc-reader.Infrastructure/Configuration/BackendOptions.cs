@@ -1,3 +1,4 @@
+using doc_reader.Application.Options;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -62,6 +63,8 @@ public sealed record StorageOptions(string DocumentRoot, string KeyPath)
 public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Model, VectorOptions Vector, RagOptions Rag,
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
+    public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
+
     public static BackendOptions Read(IConfiguration configuration, string contentRoot)
     {
         var endpoints = ServiceEndpoints.Read(configuration);
@@ -92,7 +95,8 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                 ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1)),
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
-            startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false));
+            startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
+        { Pagination = PaginationConfiguration.Read(configuration) };
     }
 }
 

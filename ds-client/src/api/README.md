@@ -37,3 +37,14 @@ the current Message component calls the latter `AI`.
 The development server proxies `/backend` to `http://localhost:5080`.
 For production, configure the same reverse proxy or set `VITE_API_BASE_URL` at
 build time to a backend URL that allows the frontend origin through CORS.
+
+Message IDs and `beforeMessageId` are decimal strings, including values beyond
+JavaScript's safe integer range. Keep them as strings; use `BigInt` if comparison
+is required. UUID entity IDs remain strings. Invalid paging values return the
+unified `400 validation_failed` response.
+
+Collection endpoints now accept `offset`/`limit`; history accepts
+`beforeMessageId`/`limit`. Array response bodies are retained. Pagination metadata
+is in `X-Page-Limit`, `X-Has-More`, `X-Next-Offset` or `X-Next-Cursor` headers.
+Existing list screens currently show the default first page; page navigation for
+those screens remains a separate frontend task.

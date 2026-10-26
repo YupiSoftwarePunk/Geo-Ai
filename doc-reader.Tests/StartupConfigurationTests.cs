@@ -39,6 +39,8 @@ public sealed class StartupConfigurationTests
     [InlineData("RAG_CHUNK_OVERLAP", "99999")]
     [InlineData("START_LOCAL_SERVICES", "SYNTHETIC_SECRET")]
     [InlineData("AUTH_REQUIRE_HTTPS", "SYNTHETIC_SECRET")]
+    [InlineData("API_MAX_PAGE_SIZE", "SYNTHETIC_SECRET")]
+    [InlineData("API_DEFAULT_PAGE_SIZE", "0")]
     public async Task ModelAndStorageConfigurationFailsBeforeDatabaseAccess(string key, string value)
     {
         var result = await RunAsync("Host=127.0.0.1;Port=1;Database=audit;Username=audit", setting: new(key, value));

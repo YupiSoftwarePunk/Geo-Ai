@@ -12,7 +12,7 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
     public Task<bool> AnyUsersAsync(CancellationToken token) => database.Users.AnyAsync(token);
     public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => database.Users.SingleOrDefaultAsync(user => user.NormalizedUsername == name, token);
     public async Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => await database.Users.FindAsync([id], token);
-    public async Task<IReadOnlyList<AppUser>> ListAsync(CancellationToken token) => await database.Users.AsNoTracking().OrderBy(user => user.CreatedAtUtc).ToListAsync(token);
+    public async Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => await database.Users.AsNoTracking().OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToListAsync(token);
     public async Task<bool> TryCreateAsync(AppUser user, CancellationToken token)
     {
         database.Users.Add(user);

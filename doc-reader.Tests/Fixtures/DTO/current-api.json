@@ -7,7 +7,7 @@
     "messageCount": 2
   },
   "message": {
-    "id": 2,
+    "id": "2",
     "role": "assistant",
     "content": "Ответ по документу.",
     "createdAtUtc": "2026-10-26T08:00:00Z",

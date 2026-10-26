@@ -5,7 +5,7 @@ namespace doc_reader.Application.Contracts;
 
 public interface IChatStore
 {
-    Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, CancellationToken token);
+    Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token);
     Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token);
     Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token);
     Task<bool> HasUserMessagesAsync(Guid chatId, CancellationToken token);

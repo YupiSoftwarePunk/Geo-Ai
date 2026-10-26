@@ -21,7 +21,7 @@ export interface ChatSummaryResponse extends ChatDetailResponse {
 }
 
 export interface ChatMessageResponse {
-  id: number;
+  id: string;
   role: "user" | "assistant";
   content: string;
   createdAtUtc: string;
@@ -33,8 +33,8 @@ export interface ChatMessageResponse {
 }
 
 export interface GetMessagesParams {
-  beforeMessageId?: number;
-  /** The backend defaults to 50 and clamps this to 1–100. */
+  beforeMessageId?: string;
+  /** Default 50; allowed range is configured by the backend (initially 1–100). Invalid values return 400. */
   limit?: number;
 }
 

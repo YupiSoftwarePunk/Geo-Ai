@@ -13,11 +13,9 @@ public sealed class QueryController(QueryService queries, ILogger<QueryControlle
     [HttpPost]
     public async Task<ActionResult<QueryResponse>> Query(QueryRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Prompt))
-            return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed, new Dictionary<string, string[]> { ["prompt"] = ["Укажите текст запроса."] });
         try
         {
-            return Ok(await queries.QueryAsync(request.Prompt, request.UseDocuments, cancellationToken));
+            return Ok(await queries.QueryAsync(request.Prompt!, request.UseDocuments, cancellationToken));
         }
         catch (NoReadableDocumentsException)
         {

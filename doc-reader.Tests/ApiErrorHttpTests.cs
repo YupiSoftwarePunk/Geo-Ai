@@ -191,7 +191,7 @@ public sealed class ApiErrorHttpTests
         return error;
     }
 
-    private sealed class TestHost(WebApplication app, HttpClient client, string directory, State state, FakeGenerator generator) : IAsyncDisposable
+    internal sealed class TestHost(WebApplication app, HttpClient client, string directory, State state, FakeGenerator generator) : IAsyncDisposable
     {
         public HttpClient Client => client;
         public State State => state;
@@ -199,12 +199,13 @@ public sealed class ApiErrorHttpTests
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
 
-        public static async Task<TestHost> StartAsync()
+        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
             {
-                Storage = new StorageOptions(Path.Combine(directory, "documents"), Path.Combine(directory, "keys"))
+                Storage = new StorageOptions(Path.Combine(directory, "documents"), Path.Combine(directory, "keys")),
+                Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default
             };
             options.Storage.Prepare();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });

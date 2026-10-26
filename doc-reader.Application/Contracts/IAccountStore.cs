@@ -7,7 +7,7 @@ public interface IAccountStore
     Task<bool> AnyUsersAsync(CancellationToken token);
     Task<AppUser?> FindByNameAsync(string normalizedName, CancellationToken token);
     Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token);
-    Task<IReadOnlyList<AppUser>> ListAsync(CancellationToken token);
+    Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token);
     Task<bool> TryCreateAsync(AppUser user, CancellationToken token);
     Task CreateInitialAdminAsync(AppUser admin, CancellationToken token);
     void AddSession(AuthSession session);

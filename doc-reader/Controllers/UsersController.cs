@@ -1,3 +1,6 @@
+using doc_reader.Api.Pagination;
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.DTO.Validation;
 using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Accounts;
@@ -12,8 +15,12 @@ namespace doc_reader.Api.Controllers;
 public sealed class UsersController(AccountService accounts) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<UserResponse>>> List(CancellationToken cancellationToken) =>
-        Ok(await accounts.ListAsync(cancellationToken));
+    public async Task<ActionResult<IReadOnlyList<UserResponse>>> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
+    {
+        var result = await accounts.ListAsync(page, cancellationToken);
+        Response.SetPage(result);
+        return Ok(result.Items);
+    }
 
     [HttpPost]
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
@@ -22,23 +29,27 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
         return user is null ? ApiErrors.ToResult(HttpContext, ApiErrors.UsernameAlreadyExists) : StatusCode(StatusCodes.Status201Created, user);
     }
 
-    [HttpGet("{userId:guid}/chats")]
-    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats(Guid userId, CancellationToken cancellationToken)
+    [HttpGet("{userId}/chats")]
+    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats([NotEmptyGuid] Guid userId, [FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
-        var chats = await accounts.GetChatsAsync(userId, cancellationToken);
-        return chats is null ? ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound) : Ok(chats);
+        var chats = await accounts.GetChatsAsync(userId, page, cancellationToken);
+        if (chats is null) return ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound);
+        Response.SetPage(chats);
+        return Ok(chats.Items);
     }
 
-    [HttpGet("{userId:guid}/chats/{chatId:guid}/messages")]
+    [HttpGet("{userId}/chats/{chatId}/messages")]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
-        Guid userId, Guid chatId, [FromQuery] long? beforeMessageId, [FromQuery] int limit = 50, CancellationToken cancellationToken = default)
+        [NotEmptyGuid] Guid userId, [NotEmptyGuid] Guid chatId, [FromQuery(Name = "")] MessagePageRequest page, CancellationToken cancellationToken)
     {
-        var messages = await accounts.GetMessagesAsync(userId, chatId, beforeMessageId, limit, cancellationToken);
-        return messages is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(messages);
+        var messages = await accounts.GetMessagesAsync(userId, chatId, page, cancellationToken);
+        if (messages is null) return ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
+        Response.SetPage(messages);
+        return Ok(messages.Items);
     }
 
-    [HttpDelete("{userId:guid}")]
-    public async Task<IActionResult> Delete(Guid userId, CancellationToken cancellationToken) =>
+    [HttpDelete("{userId}")]
+    public async Task<IActionResult> Delete([NotEmptyGuid] Guid userId, CancellationToken cancellationToken) =>
         await accounts.DeleteAsync(userId, cancellationToken) switch
         {
             DeleteAccountResult.Deleted => NoContent(),

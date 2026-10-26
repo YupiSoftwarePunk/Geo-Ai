@@ -1,3 +1,5 @@
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.Options;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Accounts;
 using System.Text.RegularExpressions;
@@ -8,7 +10,7 @@ using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AccountService(IAccountStore store, IChatStore chats, IUserPasswordHasher passwords, ICurrentUser currentUser)
+public sealed class AccountService(IAccountStore store, IChatStore chats, IUserPasswordHasher passwords, ICurrentUser currentUser, PaginationOptions pagination)
 {
     public static UserResponse ToResponse(AppUser user) => new(user.Id, user.Username, user.Role, user.CreatedAtUtc);
 
@@ -74,15 +76,26 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         return user is null ? null : ToResponse(user);
     }
     public Task LogoutAsync(CancellationToken token) => store.RevokeSessionAsync(currentUser.SessionId, token);
-    public async Task<IReadOnlyList<UserResponse>> ListAsync(CancellationToken token) =>
-        (await store.ListAsync(token)).Select(ToResponse).ToArray();
+    public async Task<PageResult<UserResponse>> ListAsync(ListPageRequest page, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        var users = await store.ListAsync(page.Offset, limit + 1, token);
+        return PageResult.FromOffset(users.Select(ToResponse).ToArray(), limit, page.Offset);
+    }
 
-    public async Task<IReadOnlyList<ChatSummaryResponse>?> GetChatsAsync(Guid userId, CancellationToken token) =>
-        await store.FindByIdAsync(userId, token) is null ? null : await chats.ListAsync(userId, token);
+    public async Task<PageResult<ChatSummaryResponse>?> GetChatsAsync(Guid userId, ListPageRequest page, CancellationToken token)
+    {
+        if (await store.FindByIdAsync(userId, token) is null) return null;
+        var limit = pagination.GetLimit(page.Limit);
+        return PageResult.FromOffset(await chats.ListAsync(userId, page.Offset, limit + 1, token), limit, page.Offset);
+    }
 
-    public async Task<IReadOnlyList<ChatMessageResponse>?> GetMessagesAsync(Guid userId, Guid chatId, long? beforeId, int limit, CancellationToken token) =>
-        (await chats.GetMessagesAsync(userId, chatId, beforeId, Math.Clamp(limit, 1, 100), token))?.Select(ChatService.ToResponse).ToArray();
-
+    public async Task<PageResult<ChatMessageResponse>?> GetMessagesAsync(Guid userId, Guid chatId, MessagePageRequest page, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        var messages = await chats.GetMessagesAsync(userId, chatId, page.GetBeforeId(), limit + 1, token);
+        return messages is null ? null : PageResult.FromMessages(messages, limit, ChatService.ToResponse);
+    }
     public async Task<DeleteAccountResult> DeleteAsync(Guid userId, CancellationToken token)
     {
         if (userId == currentUser.UserId) return DeleteAccountResult.OwnAccount;

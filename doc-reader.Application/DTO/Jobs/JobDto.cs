@@ -1,3 +1,4 @@
+using doc_reader.Application.DTO.Validation;
 using doc_reader.Application.DTO.Serialization;
 using doc_reader.Application.DTO.Processing;
 using System.Text.Json.Serialization;
@@ -22,4 +23,4 @@ public sealed record ProcessingJobResponse(
     IReadOnlyList<ProcessingIssue> Warnings,
     ProcessingIssue? Failure);
 
-public sealed record RetryProcessingJobRequest(Guid JobId);
+public sealed record RetryProcessingJobRequest([NotEmptyGuid] Guid JobId);

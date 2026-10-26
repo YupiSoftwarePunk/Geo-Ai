@@ -8,9 +8,9 @@ namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class EfChatStore(ChatDbContext database) : IChatStore
 {
-    public async Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, CancellationToken token) =>
+    public async Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) =>
         await database.Chats.AsNoTracking().Where(chat => chat.UserId == ownerId)
-            .OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id)
+            .OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit)
             .Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, chat.Messages.Count))
             .ToListAsync(token);
 

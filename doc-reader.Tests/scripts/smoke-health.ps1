@@ -79,6 +79,8 @@ try {
         QDRANT_HTTP_PORT = '1'
         QDRANT_GRPC_PORT = '1'
         HEALTH_CHECK_TIMEOUT_SECONDS = '1'
+        API_DEFAULT_PAGE_SIZE = '50'
+        API_MAX_PAGE_SIZE = '100'
     }
     foreach ($entry in $settings.GetEnumerator()) { $start.Environment[$entry.Key] = $entry.Value }
     # Bootstrap settings are conditionally mandatory: verify their failure on a real empty DB.
@@ -150,6 +152,16 @@ try {
     $user = (Invoke-CheckedApi '/api/users' 201 POST @{ username = 'regular'; password = 'synthetic-user-password'; role = 'user' }).Content | ConvertFrom-Json
     Invoke-CheckedApi '/api/users' 409 POST @{ username = 'REGULAR'; password = 'synthetic-user-password'; role = 'user' } | Out-Null
     $adminChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'Admin chat' }).Content | ConvertFrom-Json
+    $secondAdminChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'Admin second' }).Content | ConvertFrom-Json
+    $thirdAdminChat = (Invoke-CheckedApi '/api/chats' 201 POST @{ title = 'Admin third' }).Content | ConvertFrom-Json
+    $chatPage = Invoke-CheckedApi '/api/chats?limit=1'
+    if ($chatPage.Headers['X-Has-More'][0] -ne 'true' -or $chatPage.Headers['X-Next-Offset'][0] -ne '1') { throw 'SQL chat list page metadata failed.' }
+    $nextChatPage = (Invoke-CheckedApi '/api/chats?offset=1&limit=1').Content | ConvertFrom-Json
+    if ($nextChatPage[0].id -ne $secondAdminChat.id) { throw 'SQL chat offset/order failed.' }
+    $userPage = Invoke-CheckedApi '/api/users?limit=1'
+    if ($userPage.Headers['X-Next-Offset'][0] -ne '1') { throw 'SQL user page metadata failed.' }
+    $nextUserPage = (Invoke-CheckedApi '/api/users?offset=1&limit=1').Content | ConvertFrom-Json
+    if ($nextUserPage[0].id -ne $user.id) { throw 'SQL user offset/order failed.' }
     $regularSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
     Invoke-CheckedApi '/api/auth/login' 200 POST @{ username = 'regular'; password = 'synthetic-user-password' } $regularSession | Out-Null
     Invoke-CheckedApi '/api/users' 403 GET $null $regularSession | Out-Null
@@ -181,10 +193,32 @@ VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'C
 "@
     $seed | & docker exec -i $containerName psql -U audit -d audit -v ON_ERROR_STOP=1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed test messages.' }
-    $page = (Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=2" 200 GET $null $regularSession).Content | ConvertFrom-Json
+    $firstPageResponse = Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=2" 200 GET $null $regularSession
+    $page = $firstPageResponse.Content | ConvertFrom-Json
     if (@($page).Count -ne 2 -or $page[0].content -ne 'answer' -or $page[1].content -ne 'next') { throw 'Message pagination/order changed.' }
+    if ($firstPageResponse.Headers['X-Has-More'][0] -ne 'true' -or $firstPageResponse.Headers['X-Next-Cursor'][0] -ne $page[0].id) {
+        throw 'Message next-cursor headers are incorrect.'
+    }
+    Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=0" 400 GET $null $regularSession | Out-Null
+    Invoke-CheckedApi '/api/chats/not-a-uuid' 400 GET $null $regularSession | Out-Null
     $older = (Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?beforeMessageId=$($page[0].id)&limit=2" 200 GET $null $regularSession).Content | ConvertFrom-Json
     if (@($older).Count -ne 1 -or $older[0].content -ne 'first') { throw 'Message cursor changed.' }
+    $largeIds = @"
+INSERT INTO chat_messages ("Id", "ChatId", "Role", "Content", "CreatedAtUtc", "UsedDocuments", "DocumentsSearched", "Sources", "Status")
+VALUES (9007199254740993, '$($userChat.id)', 'User', 'large-id', now(), false, 0, ARRAY[]::text[], 'Completed'),
+       (9223372036854775807, '$($userChat.id)', 'Assistant', 'max-id', now(), false, 0, ARRAY[]::text[], 'Completed');
+"@
+    $largeIds | & docker exec -i $containerName psql -U audit -d audit -v ON_ERROR_STOP=1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not seed Int64 boundary IDs.' }
+    $largeResponse = Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=1" 200 GET $null $regularSession
+    $largePage = $largeResponse.Content | ConvertFrom-Json
+    if ($largePage[0].id -isnot [string] -or $largePage[0].id -cne '9223372036854775807') { throw 'Int64 ID was not serialized losslessly as a string.' }
+    $nextCursor = $largeResponse.Headers['X-Next-Cursor'][0]
+    if ($nextCursor -cne '9223372036854775807') { throw 'Int64 cursor was truncated.' }
+    $largeOlder = (Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=1&beforeMessageId=$nextCursor" 200 GET $null $regularSession).Content | ConvertFrom-Json
+    if ($largeOlder[0].id -isnot [string] -or $largeOlder[0].id -cne '9007199254740993') { throw 'Int64 cursor did not fetch the earlier row.' }
+    $adminLarge = (Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages?limit=1").Content | ConvertFrom-Json
+    if ($adminLarge[0].id -cne '9223372036854775807') { throw 'Admin history changed the Int64 ID.' }
     Invoke-CheckedApi "/api/users/$($user.id)/chats" | Out-Null
     Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages" | Out-Null
     Invoke-CheckedApi '/query' 400 POST @{ prompt = ' '; useDocuments = $false } | Out-Null
@@ -215,7 +249,7 @@ VALUES ('$($userChat.id)', 'User', 'first', now(), false, 0, ARRAY[]::text[], 'C
     if ((Get-ResponseJson $readyAfterFailure).results.postgres.status -ne 'Unhealthy') { throw 'PostgreSQL outage was not detected.' }
     if ((Get-ResponseJson $readyAfterFailure | ConvertTo-Json -Depth 8).Contains('audit-only-password')) { throw 'Synthetic password leaked in health response.' }
     $passed = $true
-    Write-Output 'PASS: message DTO validation and generation failure, account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
+    Write-Output 'PASS: SQL pagination/cursor headers and lossless Int64 message IDs, message DTO validation and generation failure, account CRUD/conflicts, roles and chat ownership, logout/session revocation, query contracts/errors, safe invalid-bootstrap diagnostic, standalone backend, migrations/bootstrap, live=200, ready=503 with unavailable AI services, request ID on 200/400/401/503, authenticated live=200 and postgres=Unhealthy after DB shutdown.'
 }
 finally {
     if ($null -ne $backend) {

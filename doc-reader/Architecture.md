@@ -38,6 +38,7 @@ doc-reader/               API
   Authentication/         Чтение claims и проверка cookie
   Middleware/             Request ID и отдельная граница необработанных исключений
   Errors/                 Каталог кодов, единый HTTP-ответ, настройка MVC-валидации
+  Pagination/             Проверка query-параметров и HTTP-заголовки страниц
   Health/                 Формирование HTTP-ответа диагностики
   Configuration/          Сборка зависимостей и порядок HTTP middleware
   Program.cs              Чтение конфигурации, инициализация и запуск
