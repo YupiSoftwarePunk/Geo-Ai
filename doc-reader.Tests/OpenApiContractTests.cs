@@ -1,9 +1,8 @@
 using System.Globalization;
 using System.Net;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using doc_reader.Application.Options;
-using Json.Schema;
+using static doc_reader.Tests.HttpContractSchema;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.DependencyInjection;
@@ -273,19 +272,4 @@ public sealed class OpenApiContractTests
     private static string[] SecurityKeys(JsonNode operation) => operation["security"]![0]!.AsObject().Select(value => value.Key).Order().ToArray();
     private static JsonNode ResponseSchema(JsonNode response) => response["content"]!["application/json"]!["schema"]!;
 
-    private static JsonSchema BuildSchema(JsonNode document, JsonNode schema)
-    {
-        var root = new JsonObject
-        {
-            ["$schema"] = "https://json-schema.org/draft/2020-12/schema",
-            ["$defs"] = document["components"]!["schemas"]!.DeepClone(),
-            ["allOf"] = new JsonArray(schema.DeepClone())
-        };
-        var json = root.ToJsonString().Replace("#/components/schemas/", "#/$defs/", StringComparison.Ordinal);
-        using var parsed = JsonDocument.Parse(json);
-        return JsonSchema.Build(parsed.RootElement.Clone(), new BuildOptions { Dialect = Dialect.Draft202012 });
-    }
-
-    private static bool IsValid(JsonSchema schema, JsonNode? payload) => schema.Evaluate(JsonSerializer.SerializeToElement(payload)).IsValid;
-    private static void AssertValid(JsonSchema schema, JsonNode? payload) => Assert.True(IsValid(schema, payload), payload?.ToJsonString());
 }

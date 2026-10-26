@@ -1,0 +1,1582 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": "v1",
+  "availability": "implemented",
+  "scenarios": [
+    {
+      "id": "service.info",
+      "precondition": "anonymous",
+      "routeTemplate": "/",
+      "operationId": "Service_Get",
+      "request": {
+        "method": "GET",
+        "path": "/",
+        "headers": {
+          "X-Request-ID": "fixture-service-info"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-service-info",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "service": "doc-reader",
+          "endpoints": [
+            "POST /query",
+            "GET /api/chats",
+            "POST /api/chats"
+          ]
+        }
+      }
+    },
+    {
+      "id": "health.live",
+      "precondition": "anonymous",
+      "routeTemplate": "/health/live",
+      "operationId": "Health_Live",
+      "request": {
+        "method": "GET",
+        "path": "/health/live",
+        "headers": {
+          "X-Request-ID": "fixture-health-live"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-health-live",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "status": "Healthy",
+          "requestId": "fixture-health-live",
+          "results": {
+            "self": {
+              "status": "Healthy"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "health.ready",
+      "precondition": "dependencies-healthy",
+      "routeTemplate": "/health/ready",
+      "operationId": "Health_Ready",
+      "request": {
+        "method": "GET",
+        "path": "/health/ready",
+        "headers": {
+          "X-Request-ID": "fixture-health-ready"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-health-ready",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "status": "Healthy",
+          "requestId": "fixture-health-ready",
+          "results": {
+            "postgres": {
+              "status": "Healthy"
+            },
+            "ollama": {
+              "status": "Healthy"
+            },
+            "qdrant": {
+              "status": "Healthy"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "auth.csrf",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/auth/csrf",
+      "operationId": "Auth_Csrf",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/csrf",
+        "headers": {
+          "X-Request-ID": "fixture-auth-csrf"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-auth-csrf",
+          "Cache-Control": "no-store",
+          "Set-Cookie": [
+            "doc-reader.csrf=fixture-csrf-cookie; path=/; samesite=strict; httponly"
+          ]
+        },
+        "body": {
+          "token": "fixture-csrf-token"
+        }
+      }
+    },
+    {
+      "id": "chats.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/chats",
+      "operationId": "Chats_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats",
+        "headers": {
+          "X-Request-ID": "fixture-chats-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-chats-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-chats-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "auth.csrf-rejected",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/auth/login",
+      "operationId": "Auth_Login",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": {
+          "X-Request-ID": "fixture-auth-csrf-rejected",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "username": "fixture-admin",
+          "password": "fixture-only-password"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-auth-csrf-rejected",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:invalid_csrf_token",
+          "title": "Недействительный токен защиты запроса. Обновите страницу.",
+          "status": 400,
+          "code": "invalid_csrf_token",
+          "requestId": "fixture-auth-csrf-rejected"
+        }
+      }
+    },
+    {
+      "id": "auth.invalid-credentials",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/auth/login",
+      "operationId": "Auth_Login",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": {
+          "X-Request-ID": "fixture-auth-invalid-credentials",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "username": "missing-user",
+          "password": "fixture-wrong-password"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-auth-invalid-credentials",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:invalid_credentials",
+          "title": "Неверный логин или пароль, либо вход временно заблокирован.",
+          "status": 401,
+          "code": "invalid_credentials",
+          "requestId": "fixture-auth-invalid-credentials"
+        }
+      }
+    },
+    {
+      "id": "auth.login",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/auth/login",
+      "operationId": "Auth_Login",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": {
+          "X-Request-ID": "fixture-auth-login",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "username": "fixture-admin",
+          "password": "fixture-only-password"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-auth-login",
+          "Cache-Control": "no-store",
+          "Set-Cookie": [
+            "doc-reader.session=fixture-session-cookie; path=/; samesite=strict; httponly"
+          ]
+        },
+        "body": {
+          "id": "20000000-0000-0000-0000-000000000001",
+          "username": "fixture-admin",
+          "role": "admin",
+          "createdAtUtc": "2026-10-26T08:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "auth.me",
+      "precondition": "admin",
+      "routeTemplate": "/api/auth/me",
+      "operationId": "Auth_Me",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/me",
+        "headers": {
+          "X-Request-ID": "fixture-auth-me",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-auth-me",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "20000000-0000-0000-0000-000000000001",
+          "username": "fixture-admin",
+          "role": "admin",
+          "createdAtUtc": "2026-10-26T08:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "chats.page-first",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats",
+      "operationId": "Chats_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats?limit=1\u0026offset=0",
+        "headers": {
+          "X-Request-ID": "fixture-chats-page-first",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-page-first",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "true",
+          "X-Next-Offset": "1"
+        },
+        "body": [
+          {
+            "id": "10000000-0000-0000-0000-000000000001",
+            "title": "История со строковыми ID",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "updatedAtUtc": "2026-10-26T08:00:00Z",
+            "messageCount": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "chats.page-last",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats",
+      "operationId": "Chats_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats?limit=1\u0026offset=1",
+        "headers": {
+          "X-Request-ID": "fixture-chats-page-last",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-page-last",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": [
+          {
+            "id": "10000000-0000-0000-0000-000000000002",
+            "title": "Пустой диалог",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "updatedAtUtc": "2026-10-26T08:00:00Z",
+            "messageCount": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "chats.page-empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats",
+      "operationId": "Chats_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats?limit=1\u0026offset=2",
+        "headers": {
+          "X-Request-ID": "fixture-chats-page-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-page-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "chats.invalid-limit",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats",
+      "operationId": "Chats_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats?limit=0",
+        "headers": {
+          "X-Request-ID": "fixture-chats-invalid-limit",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-chats-invalid-limit",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-chats-invalid-limit",
+          "errors": {
+            "limit": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "chats.detail",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_GetChat",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-chats-detail",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-detail",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "10000000-0000-0000-0000-000000000001",
+          "title": "История со строковыми ID",
+          "createdAtUtc": "2026-10-26T08:00:00Z",
+          "updatedAtUtc": "2026-10-26T08:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "chats.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_GetChat",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000099",
+        "headers": {
+          "X-Request-ID": "fixture-chats-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-chats-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:chat_not_found",
+          "title": "Диалог не найден.",
+          "status": 404,
+          "code": "chat_not_found",
+          "requestId": "fixture-chats-not-found"
+        }
+      }
+    },
+    {
+      "id": "chats.invalid-uuid",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_GetChat",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/not-a-uuid",
+        "headers": {
+          "X-Request-ID": "fixture-chats-invalid-uuid",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-chats-invalid-uuid",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-chats-invalid-uuid",
+          "errors": {
+            "chatId": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "messages.page-latest",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001/messages?limit=2",
+        "headers": {
+          "X-Request-ID": "fixture-messages-page-latest",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-messages-page-latest",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "2",
+          "X-Has-More": "true",
+          "X-Next-Cursor": "9007199254740995"
+        },
+        "body": [
+          {
+            "id": "9007199254740995",
+            "role": "assistant",
+            "content": "",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "pending",
+            "error": null
+          },
+          {
+            "id": "9223372036854775807",
+            "role": "assistant",
+            "content": "",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "failed",
+            "error": "Синтетическая ошибка генерации."
+          }
+        ]
+      }
+    },
+    {
+      "id": "messages.page-earlier",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001/messages?limit=2\u0026beforeMessageId=9007199254740995",
+        "headers": {
+          "X-Request-ID": "fixture-messages-page-earlier",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-messages-page-earlier",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "2",
+          "X-Has-More": "false"
+        },
+        "body": [
+          {
+            "id": "9007199254740993",
+            "role": "user",
+            "content": "Синтетическое сообщение.",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "completed",
+            "error": null
+          },
+          {
+            "id": "9007199254740994",
+            "role": "assistant",
+            "content": "Синтетическое сообщение.",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "completed",
+            "error": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "messages.page-empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001/messages?limit=2\u0026beforeMessageId=1",
+        "headers": {
+          "X-Request-ID": "fixture-messages-page-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-messages-page-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "2",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "messages.invalid-cursor",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001/messages?beforeMessageId=01",
+        "headers": {
+          "X-Request-ID": "fixture-messages-invalid-cursor",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-messages-invalid-cursor",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-messages-invalid-cursor",
+          "errors": {
+            "beforeMessageId": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "users.page-first",
+      "precondition": "admin",
+      "routeTemplate": "/api/users",
+      "operationId": "Users_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/users?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-users-page-first",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-users-page-first",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "true",
+          "X-Next-Offset": "1"
+        },
+        "body": [
+          {
+            "id": "20000000-0000-0000-0000-000000000001",
+            "username": "fixture-admin",
+            "role": "admin",
+            "createdAtUtc": "2026-10-26T08:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "id": "users.chats",
+      "precondition": "admin",
+      "routeTemplate": "/api/users/{userId}/chats",
+      "operationId": "Users_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/users/20000000-0000-0000-0000-000000000001/chats?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-users-chats",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-users-chats",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "true",
+          "X-Next-Offset": "1"
+        },
+        "body": [
+          {
+            "id": "10000000-0000-0000-0000-000000000001",
+            "title": "История со строковыми ID",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "updatedAtUtc": "2026-10-26T08:00:00Z",
+            "messageCount": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "users.messages",
+      "precondition": "admin",
+      "routeTemplate": "/api/users/{userId}/chats/{chatId}/messages",
+      "operationId": "Users_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/users/20000000-0000-0000-0000-000000000001/chats/10000000-0000-0000-0000-000000000001/messages?limit=2",
+        "headers": {
+          "X-Request-ID": "fixture-users-messages",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-users-messages",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "2",
+          "X-Has-More": "true",
+          "X-Next-Cursor": "9007199254740995"
+        },
+        "body": [
+          {
+            "id": "9007199254740995",
+            "role": "assistant",
+            "content": "",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "pending",
+            "error": null
+          },
+          {
+            "id": "9223372036854775807",
+            "role": "assistant",
+            "content": "",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "failed",
+            "error": "Синтетическая ошибка генерации."
+          }
+        ]
+      }
+    },
+    {
+      "id": "users.own-deletion-forbidden",
+      "precondition": "admin",
+      "routeTemplate": "/api/users/{userId}",
+      "operationId": "Users_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/users/20000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-users-own-deletion-forbidden",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-users-own-deletion-forbidden",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:own_account_deletion_forbidden",
+          "title": "Нельзя удалить собственный аккаунт.",
+          "status": 403,
+          "code": "own_account_deletion_forbidden",
+          "requestId": "fixture-users-own-deletion-forbidden"
+        }
+      }
+    },
+    {
+      "id": "users.username-conflict",
+      "precondition": "admin",
+      "routeTemplate": "/api/users",
+      "operationId": "Users_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/users",
+        "headers": {
+          "X-Request-ID": "fixture-users-username-conflict",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "username": "fixture-admin",
+          "password": "fixture-only-password"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-users-username-conflict",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:username_already_exists",
+          "title": "Такой логин уже существует.",
+          "status": 409,
+          "code": "username_already_exists",
+          "requestId": "fixture-users-username-conflict"
+        }
+      }
+    },
+    {
+      "id": "users.create",
+      "precondition": "admin",
+      "routeTemplate": "/api/users",
+      "operationId": "Users_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/users",
+        "headers": {
+          "X-Request-ID": "fixture-users-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "username": "fixture-new-user",
+          "password": "fixture-only-password",
+          "role": "user"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-users-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "20000000-0000-0000-0000-000000000003",
+          "username": "fixture-new-user",
+          "role": "user",
+          "createdAtUtc": "2026-10-26T08:00:00Z"
+        }
+      }
+    },
+    {
+      "id": "users.delete",
+      "precondition": "admin",
+      "routeTemplate": "/api/users/{userId}",
+      "operationId": "Users_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/users/20000000-0000-0000-0000-000000000003",
+        "headers": {
+          "X-Request-ID": "fixture-users-delete",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-users-delete",
+          "Cache-Control": "no-store"
+        },
+        "body": null
+      }
+    },
+    {
+      "id": "chats.create",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats",
+      "operationId": "Chats_CreateChat",
+      "request": {
+        "method": "POST",
+        "path": "/api/chats",
+        "headers": {
+          "X-Request-ID": "fixture-chats-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "title": "Диалог из HTTP-фикстуры"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-create",
+          "Cache-Control": "no-store",
+          "Location": "http://localhost/api/chats/10000000-0000-0000-0000-000000000003"
+        },
+        "body": {
+          "id": "10000000-0000-0000-0000-000000000003",
+          "title": "Диалог из HTTP-фикстуры",
+          "createdAtUtc": "2026-10-26T08:00:00Z",
+          "updatedAtUtc": "2026-10-26T08:00:00Z",
+          "messageCount": 0
+        }
+      }
+    },
+    {
+      "id": "messages.completed",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_SendMessage",
+      "request": {
+        "method": "POST",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000003/messages",
+        "headers": {
+          "X-Request-ID": "fixture-messages-completed",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": false,
+          "contextTokens": 1024
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-messages-completed",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "6",
+          "role": "assistant",
+          "content": "answer",
+          "createdAtUtc": "2026-10-26T08:00:00Z",
+          "usedDocuments": false,
+          "documentsSearched": 0,
+          "sources": [],
+          "status": "completed",
+          "error": null
+        }
+      }
+    },
+    {
+      "id": "messages.invalid-context",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_SendMessage",
+      "request": {
+        "method": "POST",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000003/messages",
+        "headers": {
+          "X-Request-ID": "fixture-messages-invalid-context",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": false,
+          "contextTokens": 1023
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-messages-invalid-context",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-messages-invalid-context",
+          "errors": {
+            "contextTokens": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "query.completed",
+      "precondition": "admin",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-completed",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": false
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-query-completed",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "answer": "answer",
+          "usedDocuments": false,
+          "documentsSearched": 0,
+          "sources": []
+        }
+      }
+    },
+    {
+      "id": "query.no-documents",
+      "precondition": "empty-document-library",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-no-documents",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": true
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-query-no-documents",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:no_readable_documents",
+          "title": "No readable documents were found in the documents directory.",
+          "status": 400,
+          "code": "no_readable_documents",
+          "requestId": "fixture-query-no-documents",
+          "supportedExtensions": [
+            ".txt"
+          ]
+        }
+      }
+    },
+    {
+      "id": "query.invalid-json",
+      "precondition": "admin",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-invalid-json",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "bodyText": "{\u0022prompt\u0022:"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-query-invalid-json",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-query-invalid-json",
+          "errors": {
+            "request": [
+              "Недопустимое значение поля."
+            ],
+            "prompt": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "query.unsupported-media-type",
+      "precondition": "admin",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-unsupported-media-type",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "text/plain; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 415,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-query-unsupported-media-type",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:unsupported_media_type",
+          "title": "Формат тела запроса не поддерживается.",
+          "status": 415,
+          "code": "unsupported_media_type",
+          "requestId": "fixture-query-unsupported-media-type"
+        }
+      }
+    },
+    {
+      "id": "routing.not-found",
+      "precondition": "admin",
+      "routeTemplate": null,
+      "operationId": null,
+      "request": {
+        "method": "GET",
+        "path": "/api/fixture-missing-route",
+        "headers": {
+          "X-Request-ID": "fixture-routing-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-routing-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-routing-not-found"
+        }
+      }
+    },
+    {
+      "id": "routing.method-not-allowed",
+      "precondition": "admin",
+      "routeTemplate": null,
+      "operationId": null,
+      "request": {
+        "method": "PATCH",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-routing-method-not-allowed",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 405,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-routing-method-not-allowed",
+          "Cache-Control": "no-store",
+          "Allow": "DELETE, GET"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:method_not_allowed",
+          "title": "Метод HTTP не поддерживается для этого ресурса.",
+          "status": 405,
+          "code": "method_not_allowed",
+          "requestId": "fixture-routing-method-not-allowed"
+        }
+      }
+    },
+    {
+      "id": "users.internal-error",
+      "precondition": "store-failure",
+      "routeTemplate": "/api/users",
+      "operationId": "Users_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/users",
+        "headers": {
+          "X-Request-ID": "fixture-users-internal-error",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-users-internal-error",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:internal_error",
+          "title": "Не удалось выполнить запрос.",
+          "status": 500,
+          "code": "internal_error",
+          "requestId": "fixture-users-internal-error"
+        }
+      }
+    },
+    {
+      "id": "chats.delete",
+      "precondition": "admin",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_DeleteChat",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000003",
+        "headers": {
+          "X-Request-ID": "fixture-chats-delete",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-chats-delete",
+          "Cache-Control": "no-store"
+        },
+        "body": null
+      }
+    },
+    {
+      "id": "auth.logout",
+      "precondition": "admin",
+      "routeTemplate": "/api/auth/logout",
+      "operationId": "Auth_Logout",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/logout",
+        "headers": {
+          "X-Request-ID": "fixture-auth-logout",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-auth-logout",
+          "Cache-Control": "no-store",
+          "Set-Cookie": [
+            "doc-reader.session=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; samesite=strict; httponly"
+          ]
+        },
+        "body": null
+      }
+    },
+    {
+      "id": "auth.session-ended",
+      "precondition": "anonymous-after-logout",
+      "routeTemplate": "/api/auth/me",
+      "operationId": "Auth_Me",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/me",
+        "headers": {
+          "X-Request-ID": "fixture-auth-session-ended",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-auth-session-ended",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-auth-session-ended"
+        }
+      }
+    },
+    {
+      "id": "users.forbidden",
+      "precondition": "user",
+      "routeTemplate": "/api/users",
+      "operationId": "Users_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/users",
+        "headers": {
+          "X-Request-ID": "fixture-users-forbidden",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-users-forbidden",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:access_denied",
+          "title": "Недостаточно прав для выполнения операции.",
+          "status": 403,
+          "code": "access_denied",
+          "requestId": "fixture-users-forbidden"
+        }
+      }
+    },
+    {
+      "id": "chats.other-owner",
+      "precondition": "user",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_GetChat",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-chats-other-owner",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-chats-other-owner",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:chat_not_found",
+          "title": "Диалог не найден.",
+          "status": 404,
+          "code": "chat_not_found",
+          "requestId": "fixture-chats-other-owner"
+        }
+      }
+    },
+    {
+      "id": "health.dependencies-unavailable",
+      "precondition": "dependencies-unavailable",
+      "routeTemplate": "/health/ready",
+      "operationId": "Health_Ready",
+      "request": {
+        "method": "GET",
+        "path": "/health/ready",
+        "headers": {
+          "X-Request-ID": "fixture-health-dependencies-unavailable"
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-health-dependencies-unavailable",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:dependencies_unavailable",
+          "title": "Зависимости сервиса не готовы.",
+          "status": 503,
+          "code": "dependencies_unavailable",
+          "requestId": "fixture-health-dependencies-unavailable",
+          "healthStatus": "Unhealthy",
+          "results": {
+            "postgres": {
+              "status": "Healthy"
+            },
+            "ollama": {
+              "status": "Unhealthy"
+            },
+            "qdrant": {
+              "status": "Unhealthy"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "messages.generation-failed",
+      "precondition": "generation-unavailable",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_SendMessage",
+      "request": {
+        "method": "POST",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000002/messages",
+        "headers": {
+          "X-Request-ID": "fixture-messages-generation-failed",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": false
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-messages-generation-failed",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:chat_generation_failed",
+          "title": "The chat message could not be completed.",
+          "status": 503,
+          "code": "chat_generation_failed",
+          "requestId": "fixture-messages-generation-failed"
+        }
+      }
+    },
+    {
+      "id": "messages.failed-history",
+      "precondition": "generation-unavailable",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000002/messages",
+        "headers": {
+          "X-Request-ID": "fixture-messages-failed-history",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-messages-failed-history",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "50",
+          "X-Has-More": "false"
+        },
+        "body": [
+          {
+            "id": "5",
+            "role": "user",
+            "content": "Привет",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "completed",
+            "error": null
+          },
+          {
+            "id": "6",
+            "role": "assistant",
+            "content": "",
+            "createdAtUtc": "2026-10-26T08:00:00Z",
+            "usedDocuments": false,
+            "documentsSearched": 0,
+            "sources": [],
+            "status": "failed",
+            "error": "Не удалось получить ответ. Повторите запрос позже."
+          }
+        ]
+      }
+    },
+    {
+      "id": "query.generation-failed",
+      "precondition": "generation-unavailable",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-generation-failed",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": false
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-query-generation-failed",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:query_failed",
+          "title": "The document query could not be completed.",
+          "status": 503,
+          "code": "query_failed",
+          "requestId": "fixture-query-generation-failed"
+        }
+      }
+    },
+    {
+      "id": "auth.rate-limited",
+      "precondition": "login-rate-exhausted",
+      "routeTemplate": "/api/auth/login",
+      "operationId": "Auth_Login",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": {
+          "X-Request-ID": "fixture-auth-rate-limited",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "username": "missing-user",
+          "password": "fixture-wrong-password"
+        }
+      },
+      "response": {
+        "status": 429,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-auth-rate-limited",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:rate_limit_exceeded",
+          "title": "Слишком много запросов. Повторите позже.",
+          "status": 429,
+          "code": "rate_limit_exceeded",
+          "requestId": "fixture-auth-rate-limited"
+        }
+      }
+    }
+  ]
+}

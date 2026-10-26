@@ -47,6 +47,9 @@ doc-reader/               API
 
 doc-reader.Tests/
   Fixtures/DTO/            JSON-данные тестов
+  Fixtures/HTTP/           Запросы/ответы действующего API, manifest и инструкция передачи
+  HttpFixtureTests.cs      Проверка фикстур через HTTP-конвейер и экспорт комплекта
+  HttpContractSchema.cs    Общий серверный тестовый валидатор схем OpenAPI
   scripts/                Smoke-проверки
   ArchitectureTests.cs    Проверки границ слоёв и модели БД
 ```

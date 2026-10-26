@@ -47,3 +47,10 @@ jobs:
           name: backend-openapi-v1
           path: doc-reader.Tests/bin/Release/net10.0/OpenApi/v1.json
           if-no-files-found: error
+
+      - name: Upload tested HTTP fixtures and contract bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-http-contract-v1
+          path: doc-reader.Tests/bin/Release/net10.0/HttpContract/
+          if-no-files-found: error

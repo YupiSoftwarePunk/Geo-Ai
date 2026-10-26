@@ -246,6 +246,7 @@ public sealed class ApplicationServicesTests
         public List<AuthSession> Sessions { get; } = [];
         public List<Chat> Chats { get; } = [];
         public List<ChatMessage> Messages { get; } = [];
+        public Exception? ListUsersError { get; set; }
         public int DeletionTransactions { get; private set; }
         public bool TransactionCommitted { get; private set; }
         public bool TransactionDisposed { get; private set; }
@@ -253,7 +254,9 @@ public sealed class ApplicationServicesTests
         public Task<bool> AnyUsersAsync(CancellationToken token) => Task.FromResult(Users.Count != 0);
         public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.NormalizedUsername == name));
         public Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.Id == id));
-        public Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AppUser>>(Users.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
+        public Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => ListUsersError is not null
+            ? Task.FromException<IReadOnlyList<AppUser>>(ListUsersError)
+            : Task.FromResult<IReadOnlyList<AppUser>>(Users.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
         public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
         public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
         public void AddSession(AuthSession session) => Sessions.Add(session);

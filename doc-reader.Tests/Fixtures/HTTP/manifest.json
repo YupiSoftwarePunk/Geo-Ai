@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": "v1",
+  "files": {
+    "openapi.v1.json": { "availability": "implemented", "purpose": "HTTP schemas for implemented endpoints" },
+    "http-fixtures.json": { "availability": "implemented", "purpose": "Named HTTP request/response scenarios, including errors and pagination" },
+    "planned-dto.json": { "availability": "dto-only", "httpRoutesDefined": false, "purpose": "Synthetic payloads for agents, documents, jobs and citations; no implemented HTTP routes" }
+  }
+}

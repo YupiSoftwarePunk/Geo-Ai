@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
 using State = doc_reader.Tests.ApplicationServicesTests.State;
 using FakeGenerator = doc_reader.Tests.ApplicationServicesTests.FakeGenerator;
@@ -200,7 +201,7 @@ public sealed class ApiErrorHttpTests
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
 
-        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true)
+        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
@@ -219,6 +220,7 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IChatStore>(state);
             builder.Services.AddSingleton<IAnswerGenerator>(generator);
             builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments());
+            if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
             builder.Logging.ClearProviders();
             var app = builder.Build();
             app.UseBackend();
@@ -257,7 +259,8 @@ public sealed class ApiErrorHttpTests
                 var token = await csrfResponse.Content.ReadFromJsonAsync<CsrfTokenResponse>();
                 request.Headers.Add("X-CSRF-TOKEN", token!.Token);
             }
-            request.Headers.TryAddWithoutValidation("Cookie", _cookies.GetCookieHeader(client.BaseAddress!));
+            var cookieHeader = _cookies.GetCookieHeader(client.BaseAddress!);
+            if (cookieHeader.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
             if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, contentType);
             var response = await client.SendAsync(request);
             if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
