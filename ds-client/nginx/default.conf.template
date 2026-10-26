@@ -4,43 +4,81 @@ upstream backend {
     server ${BACKEND_ADDRESS} resolve;
 }
 
+server_tokens off;
+
+# Unknown hosts must not redirect to an attacker-supplied Host header.
+server {
+    listen 80 default_server;
+    server_name _;
+    return 444;
+}
+
 server {
     listen 80;
+    server_name ${PUBLIC_HOST};
+    # Public HTTP carries only ACME validation tokens; application access redirects.
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+    location / {
+        return 308 https://${PUBLIC_HOST}:${PUBLIC_HTTPS_PORT}$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
     server_name _;
+    ssl_reject_handshake on;
+    return 444;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${PUBLIC_HOST};
+    ssl_certificate /etc/nginx/tls/live/${PUBLIC_HOST}/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/live/${PUBLIC_HOST}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:TLS:10m;
+    ssl_session_tickets off;
+    add_header Strict-Transport-Security "max-age=${HSTS_MAX_AGE}" always;
+    add_header X-Content-Type-Options nosniff always;
     root /usr/share/nginx/html;
     index index.html;
+    client_max_body_size ${MAX_REQUEST_BODY};
+    client_body_timeout 60s;
+    send_timeout ${CHAT_PROXY_SEND_TIMEOUT};
 
-    location = /healthz {
-        access_log off;
-        default_type text/plain;
-        return 200 "ok\n";
+    # Only the current browser API contract is forwarded. Readiness, metrics,
+    # inference APIs, diagnostic routes and future backend endpoints stay private.
+    location ~ ^/backend/(?:api/(?:auth|chats|users)(?:/|$)|query$) {
+        include /etc/nginx/conf.d/snippets/backend-proxy.conf;
     }
-
-    location = /backend {
-        return 308 /backend/;
-    }
-
-    location /backend/ {
-        proxy_pass http://backend/;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        # Local model generation can take several minutes.
-        proxy_read_timeout 600s;
-        proxy_send_timeout 600s;
-        proxy_next_upstream off;
-    }
+    location /backend { return 404; }
+    location /api/ { return 404; }
+    location ~ ^/(?:healthz|health|metrics|swagger|openapi|debug|actuator)(?:/|$) { return 404; }
+    location ~ /\. { return 404; }
 
     location /assets/ {
         try_files $uri =404;
         expires 1y;
-        add_header Cache-Control "public, immutable";
+        # Avoid overriding inherited security headers with a location add_header.
     }
-
     location / {
         try_files $uri $uri/ /index.html;
-        add_header Cache-Control "no-cache";
+        expires -1;
     }
+}
+
+# Container-only health listener: never bind readiness to an ingress interface.
+server {
+    listen 127.0.0.1:8081;
+    server_name localhost;
+    access_log off;
+    location = /healthz {
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+    location / { return 404; }
 }

@@ -6,6 +6,11 @@ and Qdrant for document vectors.
 
 For backend-only startup, health endpoints, request IDs and isolated diagnostics tests,
 see [the backend guide](doc-reader/README.md).
+User access now requires HTTPS through Nginx. Before the first launch, provision
+a hostname-matching certificate using [the HTTPS deployment guide](docs/https.md).
+Public hosting uses `./start.ps1 -Public` and a filled `deploy/.env`; the proposed
+domain is `geo-summary.ru`, and remains configurable. The ordinary launcher uses
+loopback-only HTTPS and also requires a locally trusted certificate.
 
 ## Launch from scratch on Windows
 
@@ -70,9 +75,9 @@ scripts, use `start.cmd`.
 
 The launcher performs these steps automatically:
 
-1. Checks the Docker engine and competing containers on backend port 5080.
-2. Runs `setup-local.ps1`, which creates a root `.env` with random database and
-   initial administrator passwords, generates `doc-reader/.env.container` for
+1. Checks the Docker engine and required certificate files.
+2. Runs `setup-local.ps1`, which creates root `.env` settings and private secret
+   files with random database and initial administrator passwords, generates `doc-reader/.env.container` for
    Visual Studio, starts PostgreSQL, and checks database login.
 3. Builds and starts the backend after PostgreSQL is healthy. The backend
    applies database migrations, creates the first administrator if no accounts
@@ -89,18 +94,18 @@ reuse database data and downloaded models.
 
 | Component | Default address | Purpose |
 | --- | --- | --- |
-| Frontend | http://localhost:3000 | Open this in your browser |
-| Backend | http://localhost:5080 | API and backend readiness response |
+| Frontend | https://localhost:3443 | Local HTTPS; public mode uses the configured domain on 443 |
+| HTTP redirect | http://localhost:3000 | Redirects to HTTPS; public mode uses port 80 |
+| Backend | Internal `app:8080` | No published host port; operational checks run inside its container |
 | PostgreSQL | Internal Docker network, `postgres:5432` | Database access from the backend; no published host port |
 | Ollama / Qdrant | Internal to the backend container | No host ports published by Compose |
 
-Open the root `.env` locally and use `INITIAL_ADMIN_USERNAME` and
-`INITIAL_ADMIN_PASSWORD` to sign in. Setup defaults the username to `admin` and
-generates the password. Keep this file private. Do not use the example database
-password from `.env.example`.
+Read `INITIAL_ADMIN_USERNAME` from `.env` (default `admin`) and the password
+from `.secrets/initial_admin_password` locally to sign in. Setup restricts
+secret file access to your Windows user and SYSTEM. Keep these files private.
 
 The first administrator can create more accounts in **Аккаунты**. Bootstrap
-credentials apply only when the users table is empty; editing `.env` later
+credentials apply only when the users table is empty; editing its secret file later
 does not reset an existing account password.
 
 ### 5. Add documents and check an answer
@@ -141,10 +146,10 @@ To check container readiness and the frontend-to-backend connection:
 
 ```powershell
 docker compose ps
-Invoke-RestMethod http://localhost:3000/backend/
+docker compose exec app curl --fail http://127.0.0.1:8080/
 ```
 
-The three services should be running and healthy. The second command should
+The three application services should be running and healthy. The second command should
 return a response with `service` set to `doc-reader`. Sign-in and a successful
 chat answer also verify authentication and model inference.
 
@@ -158,36 +163,47 @@ verify startup. Application packages remain locked by the existing NuGet
 version declarations and frontend `package-lock.json`; downloaded Ollama model
 tags and operating-system package repositories are separate from image pins.
 
-Services use two explicit Docker bridge networks:
+Services use explicit Docker bridge networks:
 
 | Network | Attached services | Purpose |
 | --- | --- | --- |
-| `doc-reader_frontend` | Frontend, backend | Browser-facing proxy traffic and backend outbound access for model downloads |
+| `doc-reader_edge` | Frontend, temporary Certbot | Published HTTPS/redirect ingress and certificate validation |
+| `doc-reader_frontend` | Frontend, backend | Internal proxy traffic; `internal: true` |
 | `doc-reader_database` | Backend, PostgreSQL | Internal database traffic; `internal: true` disables external routing |
+| `doc-reader_egress` | Backend | Outbound model downloads |
 
 The frontend cannot reach PostgreSQL directly through these networks. All
-published ports bind to `127.0.0.1`, including backend port 5080; Ollama and
+published ports bind to `127.0.0.1` in local mode; only Nginx 80/443 are published
+in public mode. The backend has no host port in Compose. Ollama and
 Qdrant remain private inside the backend container. PostgreSQL has no published
 host port; use `docker compose exec postgres` for local administration.
 These networks reuse the existing data
 volumes; changing networks does not initialize a new database.
 
 On a fresh machine, let setup create `.env`; copying `.env.example` is optional.
-If you copy the example manually, replace `POSTGRES_PASSWORD` before running
-setup. The placeholder is deliberately rejected. Setup fills in missing initial
-administrator credentials and preserves existing settings.
+Secrets live in `.secrets`, supplied to each consumer as read-only files, and
+are excluded from Git, image builds and backend publish output. Setup migrates
+legacy passwords out of `.env` while preserving their values. See
+[secret ownership, empty templates, rotation and verification](docs/secrets.md).
 
 | Root `.env` setting | Default / behavior |
 | --- | --- |
 | `POSTGRES_DB` | `docreader` |
 | `POSTGRES_USER` | `docreader` |
-| `POSTGRES_PASSWORD` | Randomly generated by setup |
+| `SECRETS_DIR` | `./.secrets`; private host files mounted by Compose |
 | `FRONTEND_PORT` | `3000` |
+| `FRONTEND_HTTPS_PORT` | `3443` locally; public ingress uses 443 |
+| `PUBLIC_HOST` | `localhost` locally; filled real domain for public deployment |
+| `TLS_DIRECTORY` | `./.secrets/tls`; complete protected certificate lineage |
 | `INITIAL_ADMIN_USERNAME` | `admin`, used only to bootstrap the first account |
-| `INITIAL_ADMIN_PASSWORD` | Randomly generated by setup, used only to bootstrap the first account |
 | `FRONTEND_BACKEND_ADDRESS` | `app:8080`; the full-stack launcher enforces this value during startup |
+<<<<<<< HEAD
 | `AUTH_REQUIRE_HTTPS` | `false`; set to `true` when serving the app over HTTPS |
 | `OLLAMA_CONTEXT_LENGTH` | Default `4096` tokens for the model's live context window; a positive override is no longer silently capped at `4096` |
+=======
+| `AUTH_REQUIRE_HTTPS` | Enforced as `true` by Compose |
+| `OLLAMA_CONTEXT_LENGTH` | `4096` tokens for the model's live context window, including prompt, recent history, retrieved text, and output; capped at `4096` |
+>>>>>>> f43cb42695c8f05ef829829c2dabfafc2dd56764
 | `OLLAMA_KEEP_ALIVE` | `-1m`; disable idle unloading of the model after a reply. Use `30m` for timed unloading or `0` to unload immediately |
 | `OLLAMA_FLASH_ATTENTION` | `1`; enable Flash Attention to reduce context memory use on supported GPUs |
 
@@ -215,15 +231,15 @@ shows model residency: `100% GPU` means the model is fully on the GPU, and
 `UNTIL` reflects the keep-alive setting. See the
 [Ollama memory and GPU documentation](https://docs.ollama.com/faq).
 
-Edit `FRONTEND_PORT` in `.env` if the default is occupied,
-then rerun the launcher. Backend host port **5080** is set in `compose.yaml`
-and the Visual Studio profile; it is not controlled by these variables.
+Edit `FRONTEND_PORT` or `FRONTEND_HTTPS_PORT` in `.env` if a local default is
+occupied, then rerun the launcher. Backend host port **5080**
+exists only in the loopback-bound Visual Studio debugging profile.
 
-Both `.env` and `doc-reader/.env.container` are ignored by Git. Setup can
-regenerate `.env.container`, but keep the original root `.env` with an existing
-database volume. Changing `POSTGRES_PASSWORD` does not change a password already
-stored in PostgreSQL. Setup refuses to invent new credentials if `.env` is
-missing while the database volume exists.
+Both `.env` and `doc-reader/.env.container` are ignored by Git and contain paths
+and settings after setup. Keep `.env` and the private secret files with an
+existing database volume. Changing `postgres_password` does not change a password
+already stored in PostgreSQL. Setup refuses to invent credentials for existing
+storage. Follow the [rotation procedure](docs/secrets.md#rotation-and-revocation).
 
 Compose uses project name `doc-reader` and these persistent volumes:
 
@@ -294,7 +310,7 @@ Database data lives in the external volume **doc-reader_postgres-data**, created
 by `setup-local.ps1` on first launch. Container rebuilds, replacements, and
 `docker compose down` reuse it. Even `docker compose down -v` leaves this
 database volume intact. Existing installations reuse the same volume without
-moving or resetting records. Keep the original `.env` credentials.
+moving or resetting records. Keep the original `.env` settings and secret files.
 
 **Other saved data:** `docker compose down -v` still deletes the Compose-managed
 library, model, vector, and authentication-key volumes. Ordinary shutdown
@@ -322,10 +338,10 @@ the ASP.NET/web workload, and container development tools.
 4. Wait until the backend responds at http://localhost:5080/.
 
 Setup alone starts only PostgreSQL. The container debugging profile joins the
-`doc-reader_frontend` and `doc-reader_database` networks, reads
+`doc-reader_frontend`, `doc-reader_database` and `doc-reader_egress` networks, reads
 `doc-reader/.env.container`, and starts
 Ollama and Qdrant inside its backend container. Keep the Compose `app` service
-stopped because both backends use port 5080.
+stopped so only one backend operates on the development database.
 
 To refresh the generated environment file without starting PostgreSQL:
 
@@ -348,10 +364,11 @@ npm run dev
 ```
 
 Open the address printed by Vite, usually http://localhost:5173. Vite forwards
-`/backend` requests to `http://localhost:5080`, so it works with either the
-Compose backend or the Visual Studio backend. `VITE_API_BASE_URL` defaults to
-`/backend`; no frontend `.env` is required for this setup. Stop the development
-server with Ctrl+C.
+`/backend` requests to the loopback Visual Studio backend at
+`http://localhost:5080`; the Compose backend no longer publishes that port.
+Use Nginx HTTPS for authenticated browser flows with Secure cookies; the plain
+Vite server is a local development tool and is not a public deployment.
+`VITE_API_BASE_URL` defaults to `/backend`. Stop the development server with Ctrl+C.
 
 ### Option B: frontend container with the Visual Studio backend
 
@@ -366,7 +383,7 @@ try {
 }
 ```
 
-Open http://localhost:3000 (or your configured `FRONTEND_PORT`). `--no-deps`
+Open https://localhost:3443 with a matching locally trusted certificate. `--no-deps`
 avoids starting a second backend. Repeat these commands for frontend rebuilds
 in this mode so the proxy continues to target Visual Studio.
 
@@ -390,7 +407,7 @@ To return to the full Compose stack, stop Visual Studio debugging and run
 | Frontend host port is occupied | Change `FRONTEND_PORT` in `.env` and rerun the launcher. |
 | Docker cannot select a GPU device driver | Check NVIDIA driver and Docker GPU support, or follow the CPU-only configuration note below. |
 | Backend remains unhealthy on the first launch | Follow `docker compose logs -f app`; check model downloads, network access, and Ollama/Qdrant errors. Rerun the launcher after resolving the cause. |
-| Existing database login fails / `.env` is missing | Restore the credentials that initialized that database volume; changing the file alone cannot reset its password. |
+| Existing database login fails / configuration is missing | Restore the settings and secret files for that database volume; changing a file alone cannot reset its password. |
 | Login fails after editing bootstrap credentials | Use the existing account credentials; bootstrap values do not update existing users. |
 | General chat works but document questions fail | Copy supported, readable files into the library with `docker compose cp` (see step 5), enable the document toggle, and check backend logs. |
 | Frontend returns 502 | Check backend health and proxy target: `app:8080` for Compose or `host.docker.internal:5080` for Visual Studio. |
@@ -400,11 +417,11 @@ To return to the full Compose stack, stop Visual Studio debugging and run
 ## Accounts and sign-in
 
 Run `./setup-local.ps1` (or `./start.ps1`) after pulling the account-system update.
-Setup adds `INITIAL_ADMIN_USERNAME` and a randomly generated
-`INITIAL_ADMIN_PASSWORD` to the Git-ignored root `.env`, preserving existing
-database credentials. On the first backend start with an empty users table,
-these values create the initial administrator. Read the values locally from
-`.env` to sign in at `http://localhost:3000`. Existing anonymous chats are
+Setup prepares `INITIAL_ADMIN_USERNAME` in `.env` and a randomly generated
+password in `.secrets/initial_admin_password`, preserving existing database
+credentials. On the first backend start with an empty users table, these values
+create the initial administrator. Read them locally to sign in at
+`https://localhost:3443` locally, or the configured public HTTPS domain. Existing anonymous chats are
 preserved and assigned to that initial administrator.
 
 After signing in, administrators can open **Аккаунты** to create users or other
@@ -428,7 +445,7 @@ The backend requires authentication for chat history and both AI routes, even
 when called directly without the frontend. Sessions last up to eight hours;
 logout revokes the session in the database. Five failed password attempts lock
 that account for five minutes, and login requests are rate-limited. Changing
-bootstrap values in `.env` does not reset an existing account's password.
+bootstrap secret files does not reset an existing account's password.
 
 Cookie encryption keys persist in a Docker volume across restarts. For access
 beyond local development, serve the app over HTTPS and set

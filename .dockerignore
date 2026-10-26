@@ -2,6 +2,14 @@
 **/.dockerignore
 **/.env
 **/.env.container
+**/.env.*
+**/.secrets
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
+**/*.log
+**/dist
 **/.keys
 **/.tools
 **/.env.example
@@ -28,7 +36,3 @@
 LICENSE
 README.md
 !**/.gitignore
-!.git/HEAD
-!.git/config
-!.git/packed-refs
-!.git/refs/heads/**

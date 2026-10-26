@@ -1,0 +1,16 @@
+rewrite ^/backend(/.*)$ $1 break;
+proxy_pass http://backend;
+proxy_http_version 1.1;
+proxy_set_header Host $http_host;
+# Replace client-supplied forwarding headers at the sole trusted edge.
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto https;
+proxy_set_header Connection "";
+proxy_connect_timeout 10s;
+proxy_read_timeout ${CHAT_PROXY_READ_TIMEOUT};
+proxy_send_timeout ${CHAT_PROXY_SEND_TIMEOUT};
+proxy_buffering off;
+proxy_cache off;
+proxy_next_upstream off;
+proxy_cookie_flags ~ secure httponly samesite=strict;

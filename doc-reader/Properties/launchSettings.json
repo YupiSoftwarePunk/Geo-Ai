@@ -9,10 +9,9 @@
     },
     "Container (Dockerfile)": {
       "commandName": "Docker",
-      "httpPort": 5080,
       "publishAllPorts": false,
       "useSSL": false,
-      "containerRunArguments": "--gpus all --network doc-reader_frontend --network doc-reader_database --env-file \"{ProjectDir}/.env.container\" -v doc-reader_library:/app/documents -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models -v doc-reader-auth-keys:/app/keys",
+      "containerRunArguments": "--gpus all --publish 127.0.0.1:5080:8080 --network doc-reader_frontend --network doc-reader_database --network doc-reader_egress --env-file \"{ProjectDir}/.env.container\" --mount \"type=bind,source={ProjectDir}/../.secrets/chat_database,target=/run/secrets/chat_database,readonly\" --mount \"type=bind,source={ProjectDir}/../.secrets/initial_admin_password,target=/run/secrets/initial_admin_password,readonly\" -v doc-reader_library:/app/documents -v doc-reader-qdrant:/var/lib/qdrant/storage -v doc-reader-ollama:/var/lib/ollama/models -v doc-reader-auth-keys:/app/keys",
       "environmentVariables": {
         "ASPNETCORE_HTTP_PORTS": "8080",
         "DataProtection__KeyPath": "/app/keys",
