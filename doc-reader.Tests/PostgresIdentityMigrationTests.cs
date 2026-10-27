@@ -23,7 +23,7 @@ public sealed class PostgreSqlFactAttribute : FactAttribute
 public sealed class PostgresIdentityMigrationTests
 {
     private const string LegacyMigration = "20261020084057_AccountsAndChatOwnership";
-    private const string CurrentMigration = "20261027103712_UsersGroupsAndRoles";
+    private const string CurrentMigration = "20261027105519_SpecificationRolesAndAccess";
 
     [PostgreSqlFact]
     public async Task EmptyDatabaseEnforcesMembershipAndRoleConstraintsAndPersistsAcrossContexts()
@@ -36,7 +36,7 @@ public sealed class PostgresIdentityMigrationTests
         await using (var database = isolated.CreateContext())
         {
             await database.Database.MigrateAsync();
-            Assert.Equal(new[] { "admin", "user" }, await database.Roles.OrderBy(role => role.Id).Select(role => role.Id).ToArrayAsync());
+            Assert.Equal(new[] { "admin", "auditor", "department_head", "knowledge_admin", "user" }, await database.Roles.OrderBy(role => role.Id).Select(role => role.Id).ToArrayAsync());
             await new EfAccountStore(database).CreateInitialAdminAsync(admin, default);
             database.Users.Add(user);
             database.Groups.AddRange(firstGroup, secondGroup);
@@ -72,7 +72,7 @@ public sealed class PostgresIdentityMigrationTests
             database.Roles.Where(role => role.Id == "admin").ExecuteDeleteAsync(), PostgresErrorCodes.RestrictViolation);
         await isolated.AssertDatabaseErrorAsync(database =>
         {
-            database.Roles.Add(new AppRole { Id = "auditor", Name = "Unsupported role" });
+            database.Roles.Add(new AppRole { Id = "unknown_role", Name = "Unsupported role" });
             return database.SaveChangesAsync();
         }, PostgresErrorCodes.CheckViolation);
         await isolated.AssertDatabaseErrorAsync(database =>
@@ -87,7 +87,7 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Equal(3, await database.GroupMemberships.CountAsync());
             Assert.Equal(2, await database.Groups.CountAsync());
             Assert.Equal(2, await database.Users.CountAsync());
-            Assert.Equal(3, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(4, (await database.Database.GetAppliedMigrationsAsync()).Count());
 
             // An explicit transaction rolls back both the group and its membership.
             await using (var transaction = await database.Database.BeginTransactionAsync())
@@ -107,7 +107,7 @@ public sealed class PostgresIdentityMigrationTests
             await database.Groups.Where(group => group.Id == firstGroup.Id).ExecuteDeleteAsync();
             Assert.Single(await database.GroupMemberships.ToArrayAsync());
             Assert.Equal(2, await database.Users.CountAsync());
-            Assert.Equal(2, await database.Roles.CountAsync());
+            Assert.Equal(5, await database.Roles.CountAsync());
             await new EfAccountStore(database).DeleteAsync(await database.Users.SingleAsync(item => item.Id == user.Id), default);
             Assert.Empty(await database.GroupMemberships.ToArrayAsync());
             Assert.Single(await database.Groups.ToArrayAsync());
@@ -214,9 +214,48 @@ public sealed class PostgresIdentityMigrationTests
         }
         await database.Database.ExecuteSqlRawAsync("DROP TABLE roles");
         await database.Database.MigrateAsync();
-        Assert.Equal(3, (await database.Database.GetAppliedMigrationsAsync()).Count());
-        Assert.Equal(2, await database.Roles.CountAsync());
+        Assert.Equal(4, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(5, await database.Roles.CountAsync());
         Assert.Single(await database.Users.ToArrayAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task ExpandingTwoRoleCatalogPreservesMembershipAndNeverSilentlyDemotesAccounts()
+    {
+        const string previous = "20261027103712_UsersGroupsAndRoles";
+        await using var isolated = await IsolatedDatabase.CreateAsync();
+        var user = User("legacy-member", "user");
+        var admin = User("legacy-system-admin", "admin");
+        var group = new AppGroup { Name = "Назначенная группа" };
+        await using (var database = isolated.CreateContext())
+        {
+            await database.GetService<IMigrator>().MigrateAsync(previous);
+            database.Users.AddRange(user, admin);
+            database.Groups.Add(group);
+            database.GroupMemberships.Add(Membership(user.Id, group.Id));
+            await database.SaveChangesAsync();
+            await database.Database.MigrateAsync();
+            foreach (var role in new[] { "department_head", "knowledge_admin", "auditor" })
+                Assert.True(await new EfAccountStore(database).TryCreateAsync(User(role, role), default));
+        }
+        await using (var database = isolated.CreateContext())
+        {
+            Assert.Equal(5, await database.Roles.CountAsync());
+            Assert.Equal(5, await database.Users.CountAsync());
+            Assert.Single(await database.GroupMemberships.ToArrayAsync());
+            Assert.Equal("user", (await database.Users.SingleAsync(item => item.Id == user.Id)).Role);
+            Assert.Equal("admin", (await database.Users.SingleAsync(item => item.Id == admin.Id)).Role);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => database.GetService<IMigrator>().MigrateAsync(previous));
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, error.SqlState);
+        }
+        await using (var database = isolated.CreateContext())
+        {
+            Assert.Equal(5, await database.Roles.CountAsync());
+            Assert.Equal(5, await database.Users.CountAsync());
+            Assert.Equal(4, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(3, await database.Users.CountAsync(item => item.Role != "user" && item.Role != "admin"));
+            Assert.Single(await database.GroupMemberships.ToArrayAsync());
+        }
     }
 
     private static AppUser User(string name, string role) => new()

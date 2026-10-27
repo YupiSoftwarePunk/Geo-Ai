@@ -1,4 +1,5 @@
 using doc_reader.Api.Pagination;
+using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using doc_reader.Api.Errors;
@@ -12,7 +13,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Policy = Permissions.UseOwnChats)]
 [Route("api/chats")]
 public sealed class ChatsController(ChatService chats, ILogger<ChatsController> logger) : ControllerBase
 {
@@ -78,6 +79,10 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
                 request.ContextTokens,
                 cancellationToken);
             return response is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(response);
+        }
+        catch (ResourceAccessDeniedException)
+        {
+            return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied);
         }
         catch (NoReadableDocumentsException)
         {

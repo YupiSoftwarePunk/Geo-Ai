@@ -90,6 +90,14 @@ public sealed class HttpFixtureTests
             await Capture(failed, "messages.failed-history", "generation-unavailable", HttpMethod.Get, $"/api/chats/{EmptyChatId}/messages", "/api/chats/{chatId}/messages");
             await Capture(failed, "query.generation-failed", "generation-unavailable", HttpMethod.Post, "/query", "/query", """{"prompt":"Привет","useDocuments":false}""");
         }
+        await using (var denied = await CreateHost(unscopedDocuments: true))
+        {
+            await Login(denied);
+            await Capture(denied, "query.document-access-denied", "admin-without-document-assignment", HttpMethod.Post, "/query", "/query", """{"prompt":"Привет","useDocuments":true}""");
+            await Capture(denied, "messages.document-access-denied", "admin-without-document-assignment", HttpMethod.Post, $"/api/chats/{EmptyChatId}/messages", "/api/chats/{chatId}/messages", """{"prompt":"Привет","useDocuments":true}""");
+            await Capture(denied, "users.other-history-hidden", "admin-without-history-assignment", HttpMethod.Get, $"/api/users/{UserId}/chats", "/api/users/{userId}/chats");
+            await Capture(denied, "users.other-messages-hidden", "admin-without-history-assignment", HttpMethod.Get, $"/api/users/{UserId}/chats/{ChatId}/messages", "/api/users/{userId}/chats/{chatId}/messages");
+        }
         await using (var limited = await CreateHost())
         {
             const string invalidLogin = """{"username":"missing-user","password":"fixture-wrong-password"}""";
@@ -158,9 +166,10 @@ public sealed class HttpFixtureTests
         }
     }
 
-    private static async Task<TestHost> CreateHost(bool failGeneration = false, bool ready = true, string role = "admin")
+    private static async Task<TestHost> CreateHost(bool failGeneration = false, bool ready = true, string role = "admin", bool unscopedDocuments = false)
     {
-        var host = await TestHost.StartAsync(failGeneration: failGeneration, healthChecks: new FixtureHealthChecks(ready));
+        var host = await TestHost.StartAsync(failGeneration: failGeneration, healthChecks: new FixtureHealthChecks(ready),
+            configureServices: unscopedDocuments ? services => services.AddSingleton<IDocumentLibrary, doc_reader.Infrastructure.Documents.FileDocumentLibrary>() : null);
         var current = new AppUser { Id = Guid.Parse(role == "admin" ? AdminId : UserId), Username = role == "admin" ? "fixture-admin" : "fixture-user", Role = role, CreatedAtUtc = FixtureTime };
         current.NormalizedUsername = current.Username.ToUpperInvariant();
         using (var scope = host.Services.CreateScope()) current.PasswordHash = scope.ServiceProvider.GetRequiredService<IUserPasswordHasher>().Hash(current, Password);

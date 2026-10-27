@@ -6,11 +6,13 @@ DTO и статус операций BE-02 описаны в [каталоге �
 
 OpenAPI: `GET /openapi/v1.json`; [получение схемы, экспорт без БД и описание выдачи ответа чата](OpenApi/README.md).
 
-[HTTP-фикстуры и комплект контракта](../doc-reader.Tests/Fixtures/HTTP/README.md): 47 действующих и 201 планируемый пример запросов/ответов; не требуют запуска внешних сервисов. [Будущий контракт](OpenApi/PlannedApi.md) фиксирует 26 операций с явным статусом planned, без реализации endpoint.
+[HTTP-фикстуры и комплект контракта](../doc-reader.Tests/Fixtures/HTTP/README.md): 51 пример действующего и 219 примеров планируемого API; не требуют запуска внешних сервисов. [Будущий контракт](OpenApi/PlannedApi.md) фиксирует 26 операций с явным статусом planned, без реализации endpoint.
 
 Разделение HTTP, бизнес-логики и инфраструктуры описано в [схеме слоёв](Architecture.md).
 
 PostgreSQL: [конфигурация EF, secret files и команды миграций](../doc-reader.Infrastructure/Persistence/README.md).
+
+Роли: [матрица полномочий по разделу 7 ТЗ](../doc-reader.Application/Authorization/README.md). Системный администратор не получает автоматического доступа к чужой истории. Чтение общей папки документов временно закрыто: `useDocuments=true` возвращает 403/access_denied до реализации адресного каталога/ACL. Обычный чат с `useDocuments=false` работает.
 
 Backend — ASP.NET Core **.NET 10**. Frontend для сборки, запуска и проверки API не требуется.
 
@@ -26,7 +28,7 @@ dotnet build doc-reader.slnx --no-restore
 dotnet test doc-reader.slnx --no-build --no-restore
 ```
 
-Обычные тесты не требуют PostgreSQL, Docker, Ollama или Qdrant. Три теста миграций с категорией `PostgreSQL` при этом явно пропускаются; для их запуска на одноразовой БД используйте `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1`. [Схема и сценарии проверок](../doc-reader.Infrastructure/Persistence/README.md). Отдельный smoke-тест API с настоящей временной PostgreSQL описан ниже.
+Обычные тесты не требуют PostgreSQL, Docker, Ollama или Qdrant. Четыре теста миграций с категорией `PostgreSQL` при этом явно пропускаются; для их запуска на одноразовой БД используйте `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1`. [Схема и сценарии проверок](../doc-reader.Infrastructure/Persistence/README.md). Отдельный smoke-тест API с настоящей временной PostgreSQL описан ниже.
 
 ## Запуск backend через Docker Compose
 

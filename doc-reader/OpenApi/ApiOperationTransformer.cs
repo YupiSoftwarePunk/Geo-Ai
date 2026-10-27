@@ -28,6 +28,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         var unsafeRequest = context.Description.HttpMethod is not ("GET" or "HEAD" or "OPTIONS");
         var hasBody = context.Description.ParameterDescriptions.Any(parameter => parameter.Source == BindingSource.Body);
         var roles = metadata.OfType<IAuthorizeData>().Select(value => value.Roles).Where(value => !string.IsNullOrEmpty(value)).ToArray();
+        var policies = metadata.OfType<IAuthorizeData>().Select(value => value.Policy).Where(value => !string.IsNullOrEmpty(value)).ToArray();
         var requirement = new OpenApiSecurityRequirement();
         if (authorized) requirement[new OpenApiSecuritySchemeReference(SessionScheme, document)] = [];
         if (unsafeRequest)
@@ -37,12 +38,20 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         }
         operation.Security = requirement.Count == 0 ? [] : [requirement];
         if (roles.Length > 0) operation.Description = $"Требуется роль: {string.Join(", ", roles)}.";
+        if (policies.Length > 0)
+        {
+            var allowed = doc_reader.Domain.Authorization.SystemRoles.All.Where(role => policies.All(policy =>
+                doc_reader.Application.Authorization.Permissions.Allows(role, policy!)));
+            operation.Description = $"Требуется разрешение: {string.Join(", ", policies)}; роли: {string.Join(", ", allowed)}. Роль не предоставляет автоматический доступ к чужим ресурсам.";
+        }
 
         operation.Responses ??= new OpenApiResponses();
         var errors = new HashSet<int> { 500 };
         if (unsafeRequest || context.Description.ParameterDescriptions.Any(parameter => parameter.Source != BindingSource.Services)) errors.Add(400);
         if (authorized) errors.Add(401);
-        if (roles.Length > 0) errors.Add(403);
+        if (roles.Length > 0 || policies.Length > 0) errors.Add(403);
+        if (action.ControllerName == "Users" && action.ActionName is "GetChats" or "GetMessages")
+            operation.Description += " История доступна только владельцу; чужая история скрывается через 404, включая запросы администратора.";
         if (hasBody) errors.UnionWith([413, 415]);
         foreach (var status in operation.Responses.Keys.Where(key => int.TryParse(key, out var code) && code >= 400))
             errors.Add(int.Parse(status, CultureInfo.InvariantCulture));

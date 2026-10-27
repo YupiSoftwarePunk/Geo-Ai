@@ -81,7 +81,7 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             schema.Properties["sources"].Description = "Имена файлов источников; это не идентификаторы документов.";
             schema.Properties["error"].Description = "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP.";
         }
-        if (type == typeof(UserResponse)) SetEnum(schema, "role", "user", "admin");
+        if (type == typeof(UserResponse)) SetEnum(schema, "role", doc_reader.Domain.Authorization.SystemRoles.All.ToArray());
         if (type == typeof(ApiErrorResponse))
         {
             schema.Properties["code"].Description = "Стабильный машинный код; каталог: Errors/README.md. title предназначен для отображения.";

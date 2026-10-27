@@ -1544,6 +1544,134 @@
       }
     },
     {
+      "id": "query.document-access-denied",
+      "precondition": "admin-without-document-assignment",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-document-access-denied",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": true
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-query-document-access-denied",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:access_denied",
+          "title": "Недостаточно прав для выполнения операции.",
+          "status": 403,
+          "code": "access_denied",
+          "requestId": "fixture-query-document-access-denied"
+        }
+      }
+    },
+    {
+      "id": "messages.document-access-denied",
+      "precondition": "admin-without-document-assignment",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_SendMessage",
+      "request": {
+        "method": "POST",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000002/messages",
+        "headers": {
+          "X-Request-ID": "fixture-messages-document-access-denied",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": true
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-messages-document-access-denied",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:access_denied",
+          "title": "Недостаточно прав для выполнения операции.",
+          "status": 403,
+          "code": "access_denied",
+          "requestId": "fixture-messages-document-access-denied"
+        }
+      }
+    },
+    {
+      "id": "users.other-history-hidden",
+      "precondition": "admin-without-history-assignment",
+      "routeTemplate": "/api/users/{userId}/chats",
+      "operationId": "Users_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/users/20000000-0000-0000-0000-000000000002/chats",
+        "headers": {
+          "X-Request-ID": "fixture-users-other-history-hidden",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-users-other-history-hidden",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:user_not_found",
+          "title": "Пользователь не найден.",
+          "status": 404,
+          "code": "user_not_found",
+          "requestId": "fixture-users-other-history-hidden"
+        }
+      }
+    },
+    {
+      "id": "users.other-messages-hidden",
+      "precondition": "admin-without-history-assignment",
+      "routeTemplate": "/api/users/{userId}/chats/{chatId}/messages",
+      "operationId": "Users_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/users/20000000-0000-0000-0000-000000000002/chats/10000000-0000-0000-0000-000000000001/messages",
+        "headers": {
+          "X-Request-ID": "fixture-users-other-messages-hidden",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-users-other-messages-hidden",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:chat_not_found",
+          "title": "Диалог не найден.",
+          "status": 404,
+          "code": "chat_not_found",
+          "requestId": "fixture-users-other-messages-hidden"
+        }
+      }
+    },
+    {
       "id": "auth.rate-limited",
       "precondition": "login-rate-exhausted",
       "routeTemplate": "/api/auth/login",

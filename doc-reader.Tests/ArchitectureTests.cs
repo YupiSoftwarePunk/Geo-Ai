@@ -53,6 +53,6 @@ public sealed class ArchitectureTests
             .Options);
         Assert.False(database.Database.HasPendingModelChanges());
         Assert.Equal(new[] { "20261019110116_InitialChatSchema", "20261020084057_AccountsAndChatOwnership",
-            "20261027103712_UsersGroupsAndRoles" }, database.Database.GetMigrations());
+            "20261027103712_UsersGroupsAndRoles", "20261027105519_SpecificationRolesAndAccess" }, database.Database.GetMigrations());
     }
 }

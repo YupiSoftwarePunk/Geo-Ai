@@ -13,6 +13,7 @@ using doc_reader.Infrastructure.Configuration;
 
 using doc_reader.Application.Contracts;
 using doc_reader.Api.Authentication;
+using doc_reader.Application.Authorization;
 
 namespace doc_reader.Api.Configuration;
 
@@ -52,8 +53,7 @@ public static class DependencyInjection
             options.Events.OnRedirectToAccessDenied = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AccessDenied);
             options.Events.OnValidatePrincipal = CookieSessionValidation.ValidateAsync;
         });
-        builder.Services.AddAuthorization(options => options.FallbackPolicy =
-            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        builder.Services.AddBackendAuthorization();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;

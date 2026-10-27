@@ -15,7 +15,7 @@
     "/api/agents": {
       "get": {
         "summary": "Agents_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только разрешённые active-агенты; порядок name ASC, id ASC, массив и offset-пагинация.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Только разрешённые active-агенты; порядок name ASC, id ASC, массив и offset-пагинация.",
         "operationId": "Agents_List",
         "parameters": [
           {
@@ -157,6 +157,24 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -170,7 +188,7 @@
     "/api/agents/{agentId}": {
       "get": {
         "summary": "Agents_Get",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Неактивный или недоступный агент скрывается как agent_not_found. AgentId передаётся в теле создания диалога.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Неактивный или недоступный агент скрывается как agent_not_found. AgentId передаётся в теле создания диалога.",
         "operationId": "Agents_Get",
         "parameters": [
           {
@@ -288,6 +306,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "agent_not_found",
             "headers": {
@@ -318,7 +354,7 @@
     "/api/admin/agents": {
       "get": {
         "summary": "AdminAgents_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Все состояния агентов; name ASC, id ASC; системные инструкции доступны только admin.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin; управление системой не предоставляет доступа к чужому содержимому. Все состояния агентов; name ASC, id ASC; системные инструкции доступны только admin.",
         "operationId": "AdminAgents_List",
         "parameters": [
           {
@@ -489,7 +525,7 @@
       },
       "post": {
         "summary": "AdminAgents_Create",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Полная конфигурация через SaveAgentRequest. ID, версия инструкций, автор и время назначаются сервером. Численные параметры nullable, без придуманных границ/defaults.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin; управление системой не предоставляет доступа к чужому содержимому. Полная конфигурация через SaveAgentRequest. ID, версия инструкций, автор и время назначаются сервером. Численные параметры nullable, без придуманных границ/defaults.",
         "operationId": "AdminAgents_Create",
         "parameters": [
           {
@@ -659,7 +695,7 @@
     "/api/admin/agents/{agentId}": {
       "get": {
         "summary": "AdminAgents_Get",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin; управление системой не предоставляет доступа к чужому содержимому. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
         "operationId": "AdminAgents_Get",
         "parameters": [
           {
@@ -823,7 +859,7 @@
       },
       "put": {
         "summary": "AdminAgents_Update",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Полная конфигурация через SaveAgentRequest. ID, версия инструкций, автор и время назначаются сервером. Численные параметры nullable, без придуманных границ/defaults.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin; управление системой не предоставляет доступа к чужому содержимому. Полная конфигурация через SaveAgentRequest. ID, версия инструкций, автор и время назначаются сервером. Численные параметры nullable, без придуманных границ/defaults.",
         "operationId": "AdminAgents_Update",
         "parameters": [
           {
@@ -1019,7 +1055,7 @@
     "/api/agent-chats": {
       "get": {
         "summary": "AgentChats_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только свои диалоги; updatedAtUtc DESC, id ASC; массив и offset-пагинация.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Только свои диалоги; updatedAtUtc DESC, id ASC; массив и offset-пагинация.",
         "operationId": "AgentChats_List",
         "parameters": [
           {
@@ -1161,6 +1197,24 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1172,7 +1226,7 @@
       },
       "post": {
         "summary": "AgentChats_Create",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Неактивный или недоступный агент скрывается как agent_not_found. AgentId передаётся в теле создания диалога.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Неактивный или недоступный агент скрывается как agent_not_found. AgentId передаётся в теле создания диалога.",
         "operationId": "AgentChats_Create",
         "parameters": [
           {
@@ -1292,6 +1346,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "agent_not_found",
             "headers": {
@@ -1342,7 +1414,7 @@
     "/api/agent-chats/{chatId}": {
       "get": {
         "summary": "AgentChats_Get",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
         "operationId": "AgentChats_Get",
         "parameters": [
           {
@@ -1460,6 +1532,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "chat_not_found",
             "headers": {
@@ -1488,7 +1578,7 @@
       },
       "patch": {
         "summary": "AgentChats_Rename",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
         "operationId": "AgentChats_Rename",
         "parameters": [
           {
@@ -1616,6 +1706,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "chat_not_found",
             "headers": {
@@ -1664,7 +1772,7 @@
       },
       "delete": {
         "summary": "AgentChats_Delete",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
         "operationId": "AgentChats_Delete",
         "parameters": [
           {
@@ -1775,6 +1883,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "chat_not_found",
             "headers": {
@@ -1807,7 +1933,7 @@
     "/api/agent-chats/{chatId}/messages": {
       "get": {
         "summary": "AgentMessages_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только свой диалог; сообщения completed/pending/failed, Int64 ID строкой. sources остаётся массивом имён файлов.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Только свой диалог; сообщения completed/pending/failed, Int64 ID строкой. sources остаётся массивом имён файлов.",
         "operationId": "AgentMessages_List",
         "parameters": [
           {
@@ -1970,6 +2096,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "chat_not_found",
             "headers": {
@@ -1998,7 +2142,7 @@
       },
       "post": {
         "summary": "AgentMessages_Send",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Один JSON после генерации, без SSE/202; успешное сохранённое assistant-сообщение completed. Сбой 503/chat_generation_failed сохраняет failed в истории. Изменение агента уже созданного диалога не предусмотрено.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Один JSON после генерации, без SSE/202; успешное сохранённое assistant-сообщение completed. Сбой 503/chat_generation_failed сохраняет failed в истории. Изменение агента уже созданного диалога не предусмотрено.",
         "operationId": "AgentMessages_Send",
         "parameters": [
           {
@@ -2126,6 +2270,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "chat_not_found",
             "headers": {
@@ -2176,7 +2338,7 @@
     "/api/documents": {
       "get": {
         "summary": "Documents_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только разрешённые документы, fileName ASC, id ASC; массив и offset-пагинация. Отключение поиска не означает удаление документа или снятие доступа.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Только разрешённые документы, fileName ASC, id ASC; массив и offset-пагинация. Отключение поиска не означает удаление документа или снятие доступа.",
         "operationId": "Documents_List",
         "parameters": [
           {
@@ -2318,6 +2480,24 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2331,7 +2511,7 @@
     "/api/documents/{documentId}": {
       "get": {
         "summary": "Documents_Get",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
         "operationId": "Documents_Get",
         "parameters": [
           {
@@ -2449,6 +2629,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "document_not_found",
             "headers": {
@@ -2479,7 +2677,7 @@
     "/api/admin/documents": {
       "get": {
         "summary": "AdminDocuments_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Административные представления с доступами; document.fileName ASC, document.id ASC.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. Административные представления с доступами; document.fileName ASC, document.id ASC.",
         "operationId": "AdminDocuments_List",
         "parameters": [
           {
@@ -2650,7 +2848,7 @@
       },
       "post": {
         "summary": "AdminDocuments_Register",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Регистрация существующего sourceFileId, не бинарная загрузка. 201 — создан реестр документа; status=queued и lastJobId указывают на запланированную индексацию, а не готовность поиска. Повтор sourceFileId — 409.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. Регистрация существующего sourceFileId, не бинарная загрузка. 201 — создан реестр документа; status=queued и lastJobId указывают на запланированную индексацию, а не готовность поиска. Повтор sourceFileId — 409.",
         "operationId": "AdminDocuments_Register",
         "parameters": [
           {
@@ -2856,7 +3054,7 @@
     "/api/admin/documents/{documentId}": {
       "get": {
         "summary": "AdminDocuments_Get",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
         "operationId": "AdminDocuments_Get",
         "parameters": [
           {
@@ -3022,7 +3220,7 @@
     "/api/admin/documents/{documentId}/enabled": {
       "put": {
         "summary": "AdminDocuments_SetEnabled",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Меняется только участие документа в поиске; возвращается полное административное представление.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. Меняется только участие документа в поиске; возвращается полное административное представление.",
         "operationId": "AdminDocuments_SetEnabled",
         "parameters": [
           {
@@ -3218,7 +3416,7 @@
     "/api/admin/documents/{documentId}/access": {
       "put": {
         "summary": "AdminDocuments_SetAccess",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Полная замена AccessPolicy. Возвращается административное представление; AD SID не используются.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. Полная замена AccessPolicy. Возвращается административное представление; AD SID не используются.",
         "operationId": "AdminDocuments_SetAccess",
         "parameters": [
           {
@@ -3414,7 +3612,7 @@
     "/api/jobs": {
       "get": {
         "summary": "Jobs_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только задания разрешённых документов, createdAtUtc DESC, id ASC; массив и offset-пагинация.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Только задания разрешённых документов, createdAtUtc DESC, id ASC; массив и offset-пагинация.",
         "operationId": "Jobs_List",
         "parameters": [
           {
@@ -3556,6 +3754,24 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3569,7 +3785,7 @@
     "/api/jobs/{jobId}": {
       "get": {
         "summary": "Jobs_Get",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Состояние document_indexing; polling по этому URL. Интервал, дедлайн и SLA не назначены. failure/warnings — результат обработки, не HTTP-ошибка.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. Состояние document_indexing; polling по этому URL. Интервал, дедлайн и SLA не назначены. failure/warnings — результат обработки, не HTTP-ошибка.",
         "operationId": "Jobs_Get",
         "parameters": [
           {
@@ -3687,6 +3903,24 @@
               }
             }
           },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "404": {
             "description": "job_not_found",
             "headers": {
@@ -3717,7 +3951,7 @@
     "/api/admin/jobs/retry": {
       "post": {
         "summary": "AdminJobs_Retry",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Только failed-задание. 202 возвращает новое queued-задание с новым ID, тем же documentId и attempt=предыдущее\u002B1; Location ведёт на новое задание. Иное состояние — 409/job_not_retryable. Численный предел повторов не назначен.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. Только failed-задание. 202 возвращает новое queued-задание с новым ID, тем же documentId и attempt=предыдущее\u002B1; Location ведёт на новое задание. Иное состояние — 409/job_not_retryable. Численный предел повторов не назначен.",
         "operationId": "AdminJobs_Retry",
         "parameters": [
           {
@@ -3923,7 +4157,7 @@
     "/api/admin/roles": {
       "get": {
         "summary": "AdminRoles_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Текущие роли user/admin, id ASC. Дополнительная матрица RBAC не реализуется этим контрактом.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin; управление системой не предоставляет доступа к чужому содержимому. Роли user, department_head, knowledge_admin, admin, auditor; id ASC. Роль не заменяет назначение доступа к ресурсу.",
         "operationId": "AdminRoles_List",
         "parameters": [
           {
@@ -4096,7 +4330,7 @@
     "/api/admin/users/{userId}/role": {
       "put": {
         "summary": "AdminUsers_SetRole",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. roleId из справочника ролей; неизвестная роль — 404/role_not_found. Нельзя понизить последнего admin (409/last_administrator). Сессии изменённого пользователя отзываются.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin; управление системой не предоставляет доступа к чужому содержимому. roleId из справочника ролей; неизвестная роль — 404/role_not_found. Нельзя понизить последнего admin (409/last_administrator). Сессии изменённого пользователя отзываются.",
         "operationId": "AdminUsers_SetRole",
         "parameters": [
           {
@@ -4310,7 +4544,7 @@
     "/api/admin/audit-events": {
       "get": {
         "summary": "AuditEvents_List",
-        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. occurredAtUtc DESC, id ASC; массив и offset-пагинация. action/entityType — непрозрачные строки, не enum. Полные prompts, документы, пароли и хэши отсутствуют.",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin или auditor и явно назначенная область аудита; только чтение. occurredAtUtc DESC, id ASC; массив и offset-пагинация. action/entityType — непрозрачные строки, не enum. Полные prompts, документы, пароли и хэши отсутствуют.",
         "operationId": "AuditEvents_List",
         "parameters": [
           {
@@ -5620,7 +5854,10 @@
           "role": {
             "enum": [
               "user",
-              "admin"
+              "department_head",
+              "knowledge_admin",
+              "admin",
+              "auditor"
             ],
             "type": "string"
           },

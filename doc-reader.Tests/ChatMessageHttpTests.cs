@@ -1,4 +1,5 @@
 using doc_reader.Api.Errors;
+using doc_reader.Api.Authentication;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Options;
 using System.Net;
@@ -116,7 +117,7 @@ public sealed class ChatMessageHttpTests
         builder.Logging.ClearProviders();
         builder.Services.AddControllers().AddApplicationPart(typeof(ChatsController).Assembly).AddApiErrors();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization();
+        builder.Services.AddBackendAuthorization();
         builder.Services.AddSingleton<State>();
         builder.Services.AddSingleton<IChatStore>(provider => provider.GetRequiredService<State>());
         builder.Services.AddSingleton<ICurrentUser>(provider => provider.GetRequiredService<State>());
@@ -143,6 +144,7 @@ public sealed class ChatMessageHttpTests
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(
-            AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "test")], "test")), "test")));
+            AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(ClaimTypes.Name, "test"), new Claim(ClaimTypes.Role, "user")], "test")), "test")));
     }
 }

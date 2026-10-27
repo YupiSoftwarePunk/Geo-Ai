@@ -41,7 +41,7 @@
 | DTO | Поля и назначение |
 |---|---|
 | `LoginRequest` | username, password; действующие ограничения остаются в C#-атрибутах |
-| `CreateUserRequest` | username, password, role; текущие роли `user`/`admin`, default `user` |
+| `CreateUserRequest` | username, password, role; роли `user`, `department_head`, `knowledge_admin`, `admin`, `auditor`; default `user` |
 | `UserResponse` | id, username, role, createdAtUtc; пароль/хэш отсутствуют |
 | `CsrfTokenResponse` | token; выделен из анонимного объекта с сохранением JSON `{ "token": ... }`; тип допускает null по сигнатуре ASP.NET |
 | `CreateChatRequest` | необязательный title; идентификатор и время назначает сервер |
@@ -106,7 +106,7 @@ DTO агентов, документов, заданий и новых адми�
 
 Существующие создание/просмотр/удаление пользователей и просмотр их чатов остаются на `CreateUserRequest`, `UserResponse`, `ChatSummaryResponse`, `ChatMessageResponse`.
 
-Проектируются `RoleResponse`, `SetUserRoleRequest` и `AuditEventResponse`. Дополнительные роли из раздела 7 ТЗ требуют отдельной реализации RBAC; идентификаторы и матрица разрешений сейчас не объявляются работающими. Событие аудита содержит ID, nullable actorUserId, action, entityType/entityId, occurredAtUtc, nullable requestId; полные prompts, пароли и документы в эту модель не включены. Справочники action/entityType утверждаются вместе с аудитом.
+Проектируются `RoleResponse`, `SetUserRoleRequest` и `AuditEventResponse`. Пять ролей раздела 7 ТЗ сохранены в БД и принимаются при создании пользователя. [Матрица разрешений](../Authorization/README.md) защищает действующие операции; новые endpoints ролей/аудита и адресные назначения ещё не реализованы. Роль admin не предоставляет права читать чужую историю. Событие аудита содержит ID, nullable actorUserId, action, entityType/entityId, occurredAtUtc, nullable requestId; полные prompts, пароли и документы в эту модель не включены. Справочники action/entityType утверждаются вместе с аудитом.
 
 ## Примеры и проверки
 
