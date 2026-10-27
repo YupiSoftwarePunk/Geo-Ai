@@ -1,0 +1,5654 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Geo-AI planned HTTP contract (NOT IMPLEMENTED)",
+    "description": "Планируемый контракт для mock-потребителей. Ни одна операция этого документа не реализована. Реализованные операции описаны отдельно в openapi.v1.json. Пагинация и настройки модели используют параметры окружения; SLA и сроки хранения не назначены.",
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Адрес задаёт mock-потребитель; этот документ не включает endpoint в работающий сервер."
+    }
+  ],
+  "paths": {
+    "/api/agents": {
+      "get": {
+        "summary": "Agents_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только разрешённые active-агенты; порядок name ASC, id ASC, массив и offset-пагинация.",
+        "operationId": "Agents_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/agents/{agentId}": {
+      "get": {
+        "summary": "Agents_Get",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Неактивный или недоступный агент скрывается как agent_not_found. AgentId передаётся в теле создания диалога.",
+        "operationId": "Agents_Get",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/agents": {
+      "get": {
+        "summary": "AdminAgents_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Все состояния агентов; name ASC, id ASC; системные инструкции доступны только admin.",
+        "operationId": "AdminAgents_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentConfigurationResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "post": {
+        "summary": "AdminAgents_Create",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Полная конфигурация через SaveAgentRequest. ID, версия инструкций, автор и время назначаются сервером. Численные параметры nullable, без придуманных границ/defaults.",
+        "operationId": "AdminAgents_Create",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "/api/admin/agents/{agentId}",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConfigurationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/agents/{agentId}": {
+      "get": {
+        "summary": "AdminAgents_Get",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "operationId": "AdminAgents_Get",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConfigurationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "put": {
+        "summary": "AdminAgents_Update",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Полная конфигурация через SaveAgentRequest. ID, версия инструкций, автор и время назначаются сервером. Численные параметры nullable, без придуманных границ/defaults.",
+        "operationId": "AdminAgents_Update",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAgentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConfigurationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/agent-chats": {
+      "get": {
+        "summary": "AgentChats_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только свои диалоги; updatedAtUtc DESC, id ASC; массив и offset-пагинация.",
+        "operationId": "AgentChats_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentChatResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "post": {
+        "summary": "AgentChats_Create",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Неактивный или недоступный агент скрывается как agent_not_found. AgentId передаётся в теле создания диалога.",
+        "operationId": "AgentChats_Create",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "/api/agent-chats/{chatId}",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/agent-chats/{chatId}": {
+      "get": {
+        "summary": "AgentChats_Get",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "operationId": "AgentChats_Get",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "patch": {
+        "summary": "AgentChats_Rename",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "operationId": "AgentChats_Rename",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "delete": {
+        "summary": "AgentChats_Delete",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "operationId": "AgentChats_Delete",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/agent-chats/{chatId}/messages": {
+      "get": {
+        "summary": "AgentMessages_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только свой диалог; сообщения completed/pending/failed, Int64 ID строкой. sources остаётся массивом имён файлов.",
+        "operationId": "AgentMessages_List",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "beforeMessageId",
+            "in": "query",
+            "description": "Исключающая граница, строковый Int64 из X-Next-Cursor; история по возрастанию ID внутри страницы.",
+            "schema": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+              "type": "string",
+              "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+                  "type": "string",
+                  "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "post": {
+        "summary": "AgentMessages_Send",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Один JSON после генерации, без SSE/202; успешное сохранённое assistant-сообщение completed. Сбой 503/chat_generation_failed сохраняет failed в истории. Изменение агента уже созданного диалога не предусмотрено.",
+        "operationId": "AgentMessages_Send",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendChatMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token / no_readable_documents",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "chat_generation_failed",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "chat_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/documents": {
+      "get": {
+        "summary": "Documents_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только разрешённые документы, fileName ASC, id ASC; массив и offset-пагинация. Отключение поиска не означает удаление документа или снятие доступа.",
+        "operationId": "Documents_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/documents/{documentId}": {
+      "get": {
+        "summary": "Documents_Get",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "operationId": "Documents_Get",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "document_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/documents": {
+      "get": {
+        "summary": "AdminDocuments_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Административные представления с доступами; document.fileName ASC, document.id ASC.",
+        "operationId": "AdminDocuments_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentAdministrationResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      },
+      "post": {
+        "summary": "AdminDocuments_Register",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Регистрация существующего sourceFileId, не бинарная загрузка. 201 — создан реестр документа; status=queued и lastJobId указывают на запланированную индексацию, а не готовность поиска. Повтор sourceFileId — 409.",
+        "operationId": "AdminDocuments_Register",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDocumentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "/api/admin/documents/{documentId}",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAdministrationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "source_file_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "document_already_registered",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/documents/{documentId}": {
+      "get": {
+        "summary": "AdminDocuments_Get",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem\u002Bjson без stack trace.",
+        "operationId": "AdminDocuments_Get",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAdministrationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "document_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/documents/{documentId}/enabled": {
+      "put": {
+        "summary": "AdminDocuments_SetEnabled",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Меняется только участие документа в поиске; возвращается полное административное представление.",
+        "operationId": "AdminDocuments_SetEnabled",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDocumentEnabledRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAdministrationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "document_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/documents/{documentId}/access": {
+      "put": {
+        "summary": "AdminDocuments_SetAccess",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Полная замена AccessPolicy. Возвращается административное представление; AD SID не используются.",
+        "operationId": "AdminDocuments_SetAccess",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDocumentAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAdministrationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "document_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "summary": "Jobs_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Только задания разрешённых документов, createdAtUtc DESC, id ASC; массив и offset-пагинация.",
+        "operationId": "Jobs_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProcessingJobResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/jobs/{jobId}": {
+      "get": {
+        "summary": "Jobs_Get",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется действующая сессия; выдаются только разрешённые ресурсы. Состояние document_indexing; polling по этому URL. Интервал, дедлайн и SLA не назначены. failure/warnings — результат обработки, не HTTP-ошибка.",
+        "operationId": "Jobs_Get",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingJobResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "job_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/jobs/retry": {
+      "post": {
+        "summary": "AdminJobs_Retry",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Только failed-задание. 202 возвращает новое queued-задание с новым ID, тем же documentId и attempt=предыдущее\u002B1; Location ведёт на новое задание. Иное состояние — 409/job_not_retryable. Численный предел повторов не назначен.",
+        "operationId": "AdminJobs_Retry",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryProcessingJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Задание принято; результат ещё не готов.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "/api/jobs/{jobId}",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingJobResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "job_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "job_not_retryable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/roles": {
+      "get": {
+        "summary": "AdminRoles_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. Текущие роли user/admin, id ASC. Дополнительная матрица RBAC не реализуется этим контрактом.",
+        "operationId": "AdminRoles_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoleResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/users/{userId}/role": {
+      "put": {
+        "summary": "AdminUsers_SetRole",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. roleId из справочника ролей; неизвестная роль — 404/role_not_found. Нельзя понизить последнего admin (409/last_administrator). Сессии изменённого пользователя отзываются.",
+        "operationId": "AdminUsers_SetRole",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "Непустой UUID; неверное значение 400, неизвестный или недоступный ресурс 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "user_not_found / role_not_found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "last_administrator",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [],
+            "CsrfToken": [],
+            "CsrfCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    },
+    "/api/admin/audit-events": {
+      "get": {
+        "summary": "AuditEvents_List",
+        "description": "НЕ РЕАЛИЗОВАНО. Требуется admin. occurredAtUtc DESC, id ASC; массив и offset-пагинация. action/entityType — непрозрачные строки, не enum. Полные prompts, документы, пароли и хэши отсутствуют.",
+        "operationId": "AuditEvents_List",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "По умолчанию API_DEFAULT_PAGE_SIZE; максимум API_MAX_PAGE_SIZE. Превышение, пустое/повторное значение — 400. Числа задаются конфигурацией, не этим контрактом.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "offset \u002B фактический limit не превышает Int32.MaxValue. Пустое/повторное значение — 400. Список не является снимком.",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Как в действующем API: 1–64 ASCII A–Z/a–z/0–9/_.-; неверный или отсутствующий заменяется.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ планируемой операции.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Присутствует только при X-Has-More=true.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEventResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed / invalid_request / invalid_csrf_token",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "authentication_required",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_denied",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Совпадает с requestId ошибки.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "x-availability": "planned"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentChatResponse": {
+        "required": [
+          "id",
+          "agentId",
+          "title",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "agentId": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AgentConfigurationResponse": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "status",
+          "systemInstructions",
+          "instructionsVersion",
+          "model",
+          "knowledgeSourceIds",
+          "allowedTools",
+          "access",
+          "responseFormat",
+          "updatedByUserId",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "disabled"
+            ]
+          },
+          "systemInstructions": {
+            "type": "string"
+          },
+          "instructionsVersion": {
+            "type": "string"
+          },
+          "model": {
+            "required": [
+              "model",
+              "contextTokens",
+              "temperature",
+              "maxOutputTokens"
+            ],
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "contextTokens": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$",
+                "type": [
+                  "null",
+                  "integer",
+                  "string"
+                ],
+                "format": "int32"
+              },
+              "temperature": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                "type": [
+                  "null",
+                  "number",
+                  "string"
+                ],
+                "format": "double"
+              },
+              "maxOutputTokens": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$",
+                "type": [
+                  "null",
+                  "integer",
+                  "string"
+                ],
+                "format": "int32"
+              }
+            }
+          },
+          "knowledgeSourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "allowedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "access": {
+            "required": [
+              "userIds",
+              "groupIds"
+            ],
+            "type": "object",
+            "properties": {
+              "userIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "groupIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "responseFormat": {
+            "type": "string"
+          },
+          "updatedByUserId": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AgentResponse": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "disabled"
+            ]
+          }
+        }
+      },
+      "ApiErrorResponse": {
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "requestId"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "code": {
+            "type": "string",
+            "description": "Стабильный машинный код; каталог: Errors/README.md. title предназначен для отображения."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Совпадает с заголовком ответа X-Request-ID."
+          },
+          "errors": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "supportedExtensions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "healthStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "results": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "required": [
+                "status"
+              ],
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AuditEventResponse": {
+        "required": [
+          "id",
+          "actorUserId",
+          "action",
+          "entityType",
+          "entityId",
+          "occurredAtUtc",
+          "requestId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "actorUserId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "entityType": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "occurredAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ChatMessageResponse": {
+        "required": [
+          "id",
+          "role",
+          "content",
+          "createdAtUtc",
+          "usedDocuments",
+          "documentsSearched",
+          "sources",
+          "status",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "maxLength": 19,
+            "minLength": 1,
+            "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+            "type": "string",
+            "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedDocuments": {
+            "type": "boolean"
+          },
+          "documentsSearched": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Имена файлов источников; это не идентификаторы документов."
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "completed",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP."
+          }
+        }
+      },
+      "CreateAgentChatRequest": {
+        "required": [
+          "agentId"
+        ],
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DocumentAdministrationResponse": {
+        "required": [
+          "document",
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "document": {
+            "required": [
+              "id",
+              "fileName",
+              "sourceFileId",
+              "mediaType",
+              "sizeBytes",
+              "modifiedAtUtc",
+              "ownerId",
+              "version",
+              "contentHash",
+              "isEnabled",
+              "status",
+              "lastJobId",
+              "warnings",
+              "failure"
+            ],
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "00000000-0000-0000-0000-000000000000"
+                  ]
+                },
+                "format": "uuid"
+              },
+              "fileName": {
+                "type": "string"
+              },
+              "sourceFileId": {
+                "type": "string"
+              },
+              "mediaType": {
+                "type": "string"
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "modifiedAtUtc": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ownerId": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "00000000-0000-0000-0000-000000000000"
+                  ]
+                },
+                "format": "uuid"
+              },
+              "version": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "contentHash": {
+                "type": "string"
+              },
+              "isEnabled": {
+                "type": "boolean"
+              },
+              "status": {
+                "enum": [
+                  "queued",
+                  "processing",
+                  "succeeded",
+                  "succeeded_with_warnings",
+                  "failed"
+                ]
+              },
+              "lastJobId": {
+                "type": [
+                  "null",
+                  "string"
+                ],
+                "format": "uuid"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "failure": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "access": {
+            "required": [
+              "userIds",
+              "groupIds"
+            ],
+            "type": "object",
+            "properties": {
+              "userIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "groupIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "DocumentResponse": {
+        "required": [
+          "id",
+          "fileName",
+          "sourceFileId",
+          "mediaType",
+          "sizeBytes",
+          "modifiedAtUtc",
+          "ownerId",
+          "version",
+          "contentHash",
+          "isEnabled",
+          "status",
+          "lastJobId",
+          "warnings",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "sourceFileId": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "modifiedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ownerId": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "isEnabled": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "processing",
+              "succeeded",
+              "succeeded_with_warnings",
+              "failed"
+            ]
+          },
+          "lastJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ProcessingJobResponse": {
+        "required": [
+          "id",
+          "kind",
+          "documentId",
+          "status",
+          "attempt",
+          "createdAtUtc",
+          "startedAtUtc",
+          "finishedAtUtc",
+          "warnings",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "kind": {
+            "enum": [
+              "document_indexing"
+            ]
+          },
+          "documentId": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "processing",
+              "succeeded",
+              "succeeded_with_warnings",
+              "failed"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "finishedAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RegisterDocumentRequest": {
+        "required": [
+          "sourceFileId",
+          "knowledgeSourceIds",
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "sourceFileId": {
+            "type": "string"
+          },
+          "knowledgeSourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "access": {
+            "required": [
+              "userIds",
+              "groupIds"
+            ],
+            "type": "object",
+            "properties": {
+              "userIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "groupIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RenameChatRequest": {
+        "required": [
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 0,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        }
+      },
+      "RetryProcessingJobRequest": {
+        "required": [
+          "jobId"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          }
+        }
+      },
+      "RoleResponse": {
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "SaveAgentRequest": {
+        "required": [
+          "name",
+          "description",
+          "status",
+          "systemInstructions",
+          "model",
+          "knowledgeSourceIds",
+          "allowedTools",
+          "access",
+          "responseFormat"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "disabled"
+            ]
+          },
+          "systemInstructions": {
+            "type": "string"
+          },
+          "model": {
+            "required": [
+              "model",
+              "contextTokens",
+              "temperature",
+              "maxOutputTokens"
+            ],
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "contextTokens": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$",
+                "type": [
+                  "null",
+                  "integer",
+                  "string"
+                ],
+                "format": "int32"
+              },
+              "temperature": {
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+                "type": [
+                  "null",
+                  "number",
+                  "string"
+                ],
+                "format": "double"
+              },
+              "maxOutputTokens": {
+                "pattern": "^-?(?:0|[1-9]\\d*)$",
+                "type": [
+                  "null",
+                  "integer",
+                  "string"
+                ],
+                "format": "int32"
+              }
+            }
+          },
+          "knowledgeSourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "allowedTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "access": {
+            "required": [
+              "userIds",
+              "groupIds"
+            ],
+            "type": "object",
+            "properties": {
+              "userIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "groupIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "responseFormat": {
+            "type": "string"
+          }
+        }
+      },
+      "SendChatMessageRequest": {
+        "required": [
+          "prompt"
+        ],
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "anyOf": [
+              {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "useDocuments": {
+            "type": "boolean",
+            "default": true
+          },
+          "contextTokens": {
+            "maximum": 4096,
+            "minimum": 1024,
+            "pattern": "^\\\u002B?0*(?:1024|1025|1026|1027|1028|1029|103[0-9]{1}|104[0-9]{1}|105[0-9]{1}|106[0-9]{1}|107[0-9]{1}|108[0-9]{1}|109[0-9]{1}|11[0-9]{2}|12[0-9]{2}|13[0-9]{2}|14[0-9]{2}|15[0-9]{2}|16[0-9]{2}|17[0-9]{2}|18[0-9]{2}|19[0-9]{2}|2[0-9]{3}|3[0-9]{3}|400[0-9]{1}|401[0-9]{1}|402[0-9]{1}|403[0-9]{1}|404[0-9]{1}|405[0-9]{1}|406[0-9]{1}|407[0-9]{1}|408[0-9]{1}|4090|4091|4092|4093|4094|4095|4096)(?![\\s\\S])",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Число либо числовая JSON-строка, принимаемая System.Text.Json; после разбора значение должно быть от 1024 до 4096.",
+            "format": "int32"
+          }
+        }
+      },
+      "SetDocumentAccessRequest": {
+        "required": [
+          "access"
+        ],
+        "type": "object",
+        "properties": {
+          "access": {
+            "required": [
+              "userIds",
+              "groupIds"
+            ],
+            "type": "object",
+            "properties": {
+              "userIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "groupIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "SetDocumentEnabledRequest": {
+        "required": [
+          "isEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "isEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SetUserRoleRequest": {
+        "required": [
+          "roleId"
+        ],
+        "type": "object",
+        "properties": {
+          "roleId": {
+            "type": "string"
+          }
+        }
+      },
+      "UserResponse": {
+        "required": [
+          "id",
+          "username",
+          "role",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "not": {
+              "enum": [
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "SessionCookie": {
+        "type": "apiKey",
+        "name": "doc-reader.session",
+        "in": "cookie"
+      },
+      "CsrfToken": {
+        "type": "apiKey",
+        "description": "Получить с cookie через действующий GET /api/auth/csrf; после login обновить.",
+        "name": "X-CSRF-TOKEN",
+        "in": "header"
+      },
+      "CsrfCookie": {
+        "type": "apiKey",
+        "name": "doc-reader.csrf",
+        "in": "cookie"
+      }
+    }
+  },
+  "x-availability": "planned"
+}

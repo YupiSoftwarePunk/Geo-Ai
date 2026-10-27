@@ -1,0 +1,158 @@
+using doc_reader.Infrastructure.AI;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Health;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace doc_reader.Tests;
+
+public sealed class BackendOptionsTests
+{
+    private static IConfiguration Config(params (string Key, string? Value)[] values) => new ConfigurationBuilder()
+        .AddInMemoryCollection(values.ToDictionary(value => value.Key, value => value.Value)).Build();
+    private static string Root => Path.GetFullPath(Path.GetTempPath());
+
+    [Fact]
+    public void DefaultsPreservePrototypeSettings()
+    {
+        var options = BackendOptions.Read(Config(), Root);
+        Assert.Equal("qwen3.5:4b", options.Model.ChatModel);
+        Assert.Equal("nomic-embed-text", options.Model.EmbeddingModel);
+        Assert.Equal(4096, options.Model.ContextLength);
+        Assert.Equal("-1m", options.Model.KeepAlive);
+        Assert.Equal(Timeout.InfiniteTimeSpan, options.Model.RequestTimeout);
+        Assert.Equal(new VectorOptions("documents", 768), options.Vector);
+        Assert.Equal(new RagOptions(500, 50, 24, 5, 12), options.Rag);
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "documents"), options.Storage.DocumentRoot);
+        Assert.False(options.StartLocalServices);
+    }
+
+    [Fact]
+    public void OverridesAreSharedWithHealthAndNotClamped()
+    {
+        var config = Config(("OLLAMA_URL", "http://localhost:21434/proxy"), ("QDRANT_HOST", "example.internal"),
+            ("QDRANT_HTTP_PORT", "16333"), ("QDRANT_GRPC_PORT", "16334"), ("OLLAMA_CONTEXT_LENGTH", "8192"),
+            ("QDRANT_COLLECTION", "test-v2"), ("EMBEDDING_DIMENSIONS", "1024"), ("DOCUMENT_ROOT", "library"),
+            ("DataProtection:KeyPath", "keys"), ("RAG_CHUNK_SIZE", "1000"), ("RAG_CHUNK_OVERLAP", "100"),
+            ("EMBEDDING_BATCH_SIZE", "8"), ("RAG_SEARCH_LIMIT", "7"), ("CHAT_HISTORY_MESSAGES", "20"));
+        var options = BackendOptions.Read(config, Root);
+        var health = HealthProbeOptions.FromConfiguration(config, options.Endpoints);
+        Assert.Equal(options.Endpoints.OllamaHealth, health.OllamaEndpoint);
+        Assert.Equal("/proxy/api/tags", health.OllamaEndpoint.AbsolutePath);
+        Assert.Equal(16333, health.QdrantEndpoint.Port);
+        Assert.Equal(16334, options.Endpoints.QdrantGrpcPort);
+        Assert.Equal(8192, options.Model.ContextLength);
+        Assert.Equal(new VectorOptions("test-v2", 1024), options.Vector);
+        Assert.Equal(new RagOptions(1000, 100, 8, 7, 20), options.Rag);
+        Assert.Equal(Path.Combine(Root, "library"), options.Storage.DocumentRoot);
+        Assert.Equal(Path.Combine(Root, "keys"), options.Storage.KeyPath);
+    }
+
+    [Theory]
+    [InlineData("OLLAMA_MODEL", "")]
+    [InlineData("OLLAMA_MODEL", "SYNTHETIC_SECRET --flag")]
+    [InlineData("OLLAMA_EMBEDDING_MODEL", " ")]
+    [InlineData("OLLAMA_CONTEXT_LENGTH", "0")]
+    [InlineData("OLLAMA_KEEP_ALIVE", "SYNTHETIC_SECRET")]
+    [InlineData("OLLAMA_GPU_LAYERS", "-1")]
+    [InlineData("OLLAMA_REQUEST_TIMEOUT_SECONDS", "")]
+    [InlineData("OLLAMA_REQUEST_TIMEOUT_SECONDS", "0")]
+    [InlineData("QDRANT_GRPC_PORT", "SYNTHETIC_SECRET")]
+    [InlineData("QDRANT_GRPC_PORT", "65536")]
+    [InlineData("QDRANT_COLLECTION", "SYNTHETIC_SECRET/invalid")]
+    [InlineData("EMBEDDING_DIMENSIONS", "0")]
+    [InlineData("EMBEDDING_BATCH_SIZE", "-1")]
+    [InlineData("RAG_CHUNK_SIZE", "0")]
+    [InlineData("RAG_CHUNK_OVERLAP", "500")]
+    [InlineData("RAG_SEARCH_LIMIT", "0")]
+    [InlineData("CHAT_HISTORY_MESSAGES", "0")]
+    [InlineData("DOCUMENT_ROOT", " ")]
+    [InlineData("DOCUMENT_ROOT", "SYNTHETIC_SECRET\0")]
+    [InlineData("DataProtection:KeyPath", "SYNTHETIC_SECRET\0")]
+    [InlineData("START_LOCAL_SERVICES", "SYNTHETIC_SECRET")]
+    [InlineData("AUTH_REQUIRE_HTTPS", "SYNTHETIC_SECRET")]
+    public void InvalidValuesAreRejectedWithoutBeingDisclosed(string key, string value)
+    {
+        var error = Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(Config((key, value)), Root));
+        Assert.Contains(key.Replace(":", "__"), error.Message);
+        Assert.DoesNotContain("SYNTHETIC_SECRET", error.ToString());
+        Assert.Null(error.InnerException);
+    }
+
+    [Fact]
+    public void LocalSupervisorCannotStartServicesForRemoteEndpoints()
+    {
+        var error = Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(
+            Config(("START_LOCAL_SERVICES", "true"), ("OLLAMA_URL", "http://example.internal")), Root));
+        Assert.Contains("START_LOCAL_SERVICES", error.Message);
+        Assert.DoesNotContain("example.internal", error.Message);
+    }
+
+    [Fact]
+    public void StorageFailureHidesPathAndSuccessfulPreparationLeavesNoProbeFile()
+    {
+        var directory = Path.Combine(Root, "geo-ai-options-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var options = BackendOptions.Read(Config(("DOCUMENT_ROOT", "docs"), ("DataProtection:KeyPath", "keys")), directory);
+            options.Storage.Prepare();
+            Assert.True(Directory.Exists(options.Storage.DocumentRoot));
+            Assert.Empty(Directory.EnumerateFiles(options.Storage.KeyPath));
+            var path = Path.Combine(directory, "SYNTHETIC_SECRET");
+            File.WriteAllText(path, "test");
+            var error = Assert.Throws<ApplicationConfigurationException>(() => new StorageOptions(path, options.Storage.KeyPath).Prepare());
+            Assert.Contains("DOCUMENT_ROOT", error.Message);
+            Assert.DoesNotContain("SYNTHETIC_SECRET", error.ToString());
+            error = Assert.Throws<ApplicationConfigurationException>(() => new StorageOptions(options.Storage.DocumentRoot, path).Prepare());
+            Assert.Contains("DataProtection__KeyPath", error.Message);
+            Assert.DoesNotContain("SYNTHETIC_SECRET", error.ToString());
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task ConfiguredModelParametersReachOllamaRequest()
+    {
+        var options = BackendOptions.Read(Config(("OLLAMA_URL", "http://localhost:21434/proxy"),
+            ("OLLAMA_MODEL", "custom/model:v2"), ("OLLAMA_CONTEXT_LENGTH", "8192"),
+            ("OLLAMA_GPU_LAYERS", "0"), ("OLLAMA_KEEP_ALIVE", "30m")), Root);
+        var handler = new StubHandler(async (request, token) =>
+        {
+            Assert.Equal(21434, request.RequestUri!.Port);
+            Assert.Equal("/proxy/api/generate", request.RequestUri.AbsolutePath);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.Equal("custom/model:v2", body.RootElement.GetProperty("model").GetString());
+            Assert.Equal("30m", body.RootElement.GetProperty("keep_alive").GetString());
+            Assert.Equal(8192, body.RootElement.GetProperty("options").GetProperty("num_ctx").GetInt32());
+            Assert.Equal(0, body.RootElement.GetProperty("options").GetProperty("num_gpu").GetInt32());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"response\":\"configured\",\"done\":true}", Encoding.UTF8, "application/json")
+            };
+        });
+        var pipeline = new RagPipeline(options, handler);
+        Assert.Equal("configured", await pipeline.QueryModelAsync("test"));
+    }
+
+    [Fact]
+    public async Task ConfiguredModelTimeoutCancelsPendingHttpRequest()
+    {
+        var options = BackendOptions.Read(Config(("OLLAMA_REQUEST_TIMEOUT_SECONDS", "1")), Root);
+        var handler = new StubHandler(async (_, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var pipeline = new RagPipeline(options, handler);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.QueryModelAsync("test").WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+}

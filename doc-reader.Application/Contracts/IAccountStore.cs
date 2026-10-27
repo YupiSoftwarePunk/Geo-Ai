@@ -1,0 +1,21 @@
+using doc_reader.Domain.Entities;
+
+namespace doc_reader.Application.Contracts;
+
+public interface IAccountStore
+{
+    Task<bool> AnyUsersAsync(CancellationToken token);
+    Task<AppUser?> FindByNameAsync(string normalizedName, CancellationToken token);
+    Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token);
+    Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token);
+    Task<bool> TryCreateAsync(AppUser user, CancellationToken token);
+    Task CreateInitialAdminAsync(AppUser admin, CancellationToken token);
+    void AddSession(AuthSession session);
+    Task SaveAsync(CancellationToken token);
+    Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token);
+    Task RevokeSessionAsync(Guid sessionId, CancellationToken token);
+    Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token);
+    Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token);
+    Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token);
+    Task DeleteAsync(AppUser user, CancellationToken token);
+}

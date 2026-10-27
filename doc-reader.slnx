@@ -1,3 +1,7 @@
 <Solution>
+  <Project Path="doc-reader.Domain/doc-reader.Domain.csproj" />
+  <Project Path="doc-reader.Application/doc-reader.Application.csproj" />
+  <Project Path="doc-reader.Infrastructure/doc-reader.Infrastructure.csproj" />
   <Project Path="doc-reader/doc-reader.csproj" />
+  <Project Path="doc-reader.Tests/doc-reader.Tests.csproj" />
 </Solution>

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipDatabaseStart, [switch]$Public)
+param([switch]$SkipDatabaseStart, [switch]$Public, [switch]$Cpu)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = $PSScriptRoot
@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $envPath)) {
     Write-PrivateFile $envPath ([System.IO.File]::ReadAllText((Join-Path $repoRoot '.env.example')))
 }
 Protect-PrivatePath $envPath
-$composeArgs = Get-DeploymentComposeArguments -Public:$Public
+$composeArgs = Get-DeploymentComposeArguments -Public:$Public -Cpu:$Cpu
 
 # Capture privately: Compose handles legacy dotenv quoting and shell overrides.
 # Do not print config --environment: it may contain pre-migration credentials.
@@ -86,7 +86,10 @@ $envContents = [regex]::Replace($envContents, '(?m)^[ \t]*(?:export[ \t]+)?(POST
 Write-PrivateFile $envPath $envContents
 
 $containerContents = "ConnectionStrings__ChatDatabase_FILE=/run/secrets/chat_database`nINITIAL_ADMIN_PASSWORD_FILE=/run/secrets/initial_admin_password`n"
-foreach ($settingName in @('INITIAL_ADMIN_USERNAME', 'AUTH_REQUIRE_HTTPS', 'TRUSTED_PROXY_NETWORKS', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_FLASH_ATTENTION')) {
+foreach ($settingName in @('INITIAL_ADMIN_USERNAME', 'AUTH_REQUIRE_HTTPS', 'TRUSTED_PROXY_NETWORKS',
+    'OLLAMA_MODEL', 'OLLAMA_EMBEDDING_MODEL', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE',
+    'OLLAMA_GPU_LAYERS', 'OLLAMA_REQUEST_TIMEOUT_SECONDS', 'OLLAMA_FLASH_ATTENTION', 'QDRANT_COLLECTION',
+    'EMBEDDING_DIMENSIONS', 'EMBEDDING_BATCH_SIZE', 'RAG_CHUNK_SIZE', 'RAG_CHUNK_OVERLAP', 'RAG_SEARCH_LIMIT', 'CHAT_HISTORY_MESSAGES', 'API_DEFAULT_PAGE_SIZE', 'API_MAX_PAGE_SIZE')) {
     $settingValue = [string]$config.services.app.environment.$settingName
     if ($settingValue -match '[\r\n]') { throw "$settingName cannot contain line breaks." }
     $containerContents += "$settingName=$settingValue`n"

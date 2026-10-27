@@ -1,0 +1,159 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.Options;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+
+namespace doc_reader.Api.OpenApi;
+
+internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IOpenApiOperationTransformer
+{
+    internal const string SessionScheme = "SessionCookie";
+    internal const string CsrfScheme = "CsrfToken";
+    internal const string CsrfCookieScheme = "CsrfCookie";
+
+    public async Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    {
+        if (context.Description.ActionDescriptor is not ControllerActionDescriptor action) return;
+        var document = context.Document ?? throw new InvalidOperationException("An OpenAPI document is required to describe operations.");
+
+        operation.OperationId = action.ControllerName + "_" + action.ActionName;
+        var metadata = action.EndpointMetadata;
+        var authorized = !metadata.OfType<IAllowAnonymous>().Any(); // The API has a fallback authorization policy.
+        var unsafeRequest = context.Description.HttpMethod is not ("GET" or "HEAD" or "OPTIONS");
+        var hasBody = context.Description.ParameterDescriptions.Any(parameter => parameter.Source == BindingSource.Body);
+        var roles = metadata.OfType<IAuthorizeData>().Select(value => value.Roles).Where(value => !string.IsNullOrEmpty(value)).ToArray();
+        var requirement = new OpenApiSecurityRequirement();
+        if (authorized) requirement[new OpenApiSecuritySchemeReference(SessionScheme, document)] = [];
+        if (unsafeRequest)
+        {
+            requirement[new OpenApiSecuritySchemeReference(CsrfScheme, document)] = [];
+            requirement[new OpenApiSecuritySchemeReference(CsrfCookieScheme, document)] = [];
+        }
+        operation.Security = requirement.Count == 0 ? [] : [requirement];
+        if (roles.Length > 0) operation.Description = $"Требуется роль: {string.Join(", ", roles)}.";
+
+        operation.Responses ??= new OpenApiResponses();
+        var errors = new HashSet<int> { 500 };
+        if (unsafeRequest || context.Description.ParameterDescriptions.Any(parameter => parameter.Source != BindingSource.Services)) errors.Add(400);
+        if (authorized) errors.Add(401);
+        if (roles.Length > 0) errors.Add(403);
+        if (hasBody) errors.UnionWith([413, 415]);
+        foreach (var status in operation.Responses.Keys.Where(key => int.TryParse(key, out var code) && code >= 400))
+            errors.Add(int.Parse(status, CultureInfo.InvariantCulture));
+
+        var errorSchema = await context.GetOrCreateSchemaAsync(typeof(ApiErrorResponse), cancellationToken: cancellationToken);
+        if (document.Components?.Schemas?.ContainsKey(nameof(ApiErrorResponse)) != true)
+            document.AddComponent(nameof(ApiErrorResponse), errorSchema);
+        foreach (var status in errors)
+            operation.Responses[status.ToString(CultureInfo.InvariantCulture)] = new OpenApiResponse
+            {
+                Description = ErrorDescription(status),
+                Content = new Dictionary<string, OpenApiMediaType>
+                {
+                    ["application/problem+json"] = new() { Schema = new OpenApiSchemaReference(nameof(ApiErrorResponse), document) }
+                }
+            };
+
+        operation.Parameters ??= [];
+        foreach (var parameter in operation.Parameters.OfType<OpenApiParameter>().Where(parameter => parameter.In == ParameterLocation.Path && parameter.Schema?.Format == "uuid"))
+        {
+            parameter.Schema = new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                Format = "uuid",
+                Not = new OpenApiSchema { Enum = [JsonValue.Create(Guid.Empty.ToString())!] }
+            };
+            parameter.Description = "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.";
+        }
+        operation.Parameters.Add(new OpenApiParameter
+        {
+            Name = "X-Request-ID",
+            In = ParameterLocation.Header,
+            Description = "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+        });
+        foreach (var response in operation.Responses.Values.OfType<OpenApiResponse>())
+        {
+            response.Headers ??= new Dictionary<string, IOpenApiHeader>();
+            response.Headers["X-Request-ID"] = Header("Идентификатор запроса; в ошибке совпадает с requestId.", new OpenApiSchema
+            {
+                Type = JsonSchemaType.String,
+                MinLength = 1,
+                MaxLength = 64,
+                Pattern = "^[A-Za-z0-9_.-]+$"
+            });
+        }
+
+        var pageType = action.Parameters.Select(parameter => parameter.ParameterType).FirstOrDefault(type => typeof(PageRequest).IsAssignableFrom(type));
+        if (pageType is not null) DescribePagination(operation, pageType);
+        if (action.ControllerName == "Chats" && action.ActionName == "CreateChat")
+            operation.Responses["201"].Headers!["Location"] = Header("URL созданного диалога.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
+            operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
+                Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });
+
+        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))
+            operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
+                (action.ControllerName == "Chats"
+                    ? "При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed."
+                    : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.");
+        if (action.ControllerName == "Health")
+            operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
+    }
+
+    private void DescribePagination(OpenApiOperation operation, Type pageType)
+    {
+        foreach (var parameter in operation.Parameters!.OfType<OpenApiParameter>().Where(parameter => parameter.In == ParameterLocation.Query))
+        {
+            parameter.Name = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(parameter.Name!);
+            switch (parameter.Name?.ToLowerInvariant())
+            {
+                case "limit":
+                    parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "1", Maximum = pagination.MaxPageSize.ToString(CultureInfo.InvariantCulture), Default = JsonValue.Create(pagination.DefaultPageSize) };
+                    parameter.Description = "Размер страницы. Границы и значение по умолчанию взяты из настроек этого экземпляра API.";
+                    break;
+                case "offset":
+                    parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "0", Maximum = int.MaxValue.ToString(CultureInfo.InvariantCulture), Default = JsonValue.Create(0) };
+                    parameter.Description = "Число пропускаемых записей; offset + фактический limit не превышает Int32.MaxValue. Список не является снимком данных.";
+                    break;
+                case "beforemessageid":
+                    parameter.Schema = ApiSchemaTransformer.MessageIdSchema();
+                    parameter.Description = "Необязательная исключающая граница истории: положительный Int64 строкой без ведущих нулей. Используйте X-Next-Cursor предыдущей страницы.";
+                    break;
+            }
+        }
+
+        var headers = operation.Responses!["200"].Headers!;
+        headers["X-Page-Limit"] = Header("Фактический размер страницы.", new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "1", Maximum = pagination.MaxPageSize.ToString(CultureInfo.InvariantCulture) });
+        headers["X-Has-More"] = Header("Есть следующая страница (true/false).", new OpenApiSchema { Type = JsonSchemaType.Boolean });
+        var cursor = pageType == typeof(MessagePageRequest);
+        headers[cursor ? "X-Next-Cursor" : "X-Next-Offset"] = Header("Только при X-Has-More=true; передайте в следующий запрос.",
+            cursor ? ApiSchemaTransformer.MessageIdSchema() : new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "0" });
+        operation.Description += cursor
+            ? " История выбирается по убыванию ID, выдаётся по возрастанию ID внутри страницы."
+            : " Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC.";
+        operation.Description += " Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.";
+    }
+
+    private static OpenApiHeader Header(string description, OpenApiSchema schema) => new() { Description = description, Schema = schema };
+
+    private static string ErrorDescription(int status) => status switch
+    {
+        400 => "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+        401 => "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+        403 => "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+        404 => "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+        409 => "Конфликт: username_already_exists / last_administrator.",
+        413 => "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
+        415 => "Неподдерживаемый Content-Type: unsupported_media_type.",
+        429 => "Лимит попыток входа: rate_limit_exceeded.",
+        503 => "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+        _ => "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются."
+    };
+}

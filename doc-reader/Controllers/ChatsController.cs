@@ -1,9 +1,15 @@
-using doc_reader.Contracts;
-using doc_reader.Services;
+using doc_reader.Api.Pagination;
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.DTO.Validation;
+using doc_reader.Api.Errors;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 
-namespace doc_reader.Controllers;
+namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Authorize]
@@ -11,6 +17,7 @@ namespace doc_reader.Controllers;
 public sealed class ChatsController(ChatService chats, ILogger<ChatsController> logger) : ControllerBase
 {
     [HttpPost]
+    [EndpointSummary("Создать диалог текущего пользователя")]
     [ProducesResponseType<ChatSummaryResponse>(StatusCodes.Status201Created)]
     public async Task<ActionResult<ChatSummaryResponse>> CreateChat(
         CreateChatRequest? request,
@@ -21,61 +28,60 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     }
 
     [HttpGet]
+    [EndpointSummary("Получить страницу диалогов текущего пользователя")]
     [ProducesResponseType<IReadOnlyList<ChatSummaryResponse>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
-        return Ok(await chats.GetChatsAsync(cancellationToken));
+        var result = await chats.GetChatsAsync(page, cancellationToken);
+        Response.SetPage(result);
+        return Ok(result.Items);
     }
 
-    [HttpGet("{chatId:guid}")]
+    [HttpGet("{chatId}")]
+    [EndpointSummary("Получить свой диалог")]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ChatDetailResponse>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ChatDetailResponse>> GetChat(Guid chatId, CancellationToken cancellationToken)
+    public async Task<ActionResult<ChatDetailResponse>> GetChat([NotEmptyGuid] Guid chatId, CancellationToken cancellationToken)
     {
         var chat = await chats.GetChatAsync(chatId, cancellationToken);
-        return chat is null ? NotFound() : Ok(chat);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(chat);
     }
 
-    [HttpGet("{chatId:guid}/messages")]
+    [HttpGet("{chatId}/messages")]
+    [EndpointSummary("Получить страницу истории своего диалога")]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<IReadOnlyList<ChatMessageResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
-        Guid chatId,
-        [FromQuery] long? beforeMessageId,
-        [FromQuery] int limit = 50,
-        CancellationToken cancellationToken = default)
+        [NotEmptyGuid] Guid chatId, [FromQuery(Name = "")] MessagePageRequest page, CancellationToken cancellationToken)
     {
-        var messages = await chats.GetMessagesAsync(chatId, beforeMessageId, limit, cancellationToken);
-        return messages is null ? NotFound() : Ok(messages);
+        var result = await chats.GetMessagesAsync(chatId, page, cancellationToken);
+        if (result is null) return ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
+        Response.SetPage(result);
+        return Ok(result.Items);
     }
-
-    [HttpPost("{chatId:guid}/messages")]
+    [HttpPost("{chatId}/messages")]
+    [EndpointSummary("Отправить сообщение и дождаться полного ответа")]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ChatMessageResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ChatMessageResponse>> SendMessage(
-        Guid chatId,
+        [NotEmptyGuid] Guid chatId,
         SendChatMessageRequest request,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Prompt))
-        {
-            return BadRequest(new { error = "The prompt field is required." });
-        }
-
         try
         {
             var response = await chats.SendMessageAsync(
                 chatId,
-                request.Prompt,
+                request.Prompt!,
                 request.UseDocuments,
                 request.ContextTokens,
                 cancellationToken);
-            return response is null ? NotFound() : Ok(response);
+            return response is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(response);
         }
-        catch (NoReadableDocumentsException exception)
+        catch (NoReadableDocumentsException)
         {
-            return BadRequest(new
-            {
-                error = exception.Message,
-                supportedExtensions = DocumentLoader.GetSupportedExtensions()
-            });
+            return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments, supportedExtensions: chats.SupportedExtensions);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -83,18 +89,17 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Chat message generation failed for chat {ChatId}.", chatId);
-            return Problem(
-                title: "The chat message could not be completed.",
-                detail: exception.Message,
-                statusCode: StatusCodes.Status503ServiceUnavailable);
+            logger.LogError("Chat message generation failed with {ExceptionType} for chat {ChatId}.", exception.GetType().Name, chatId);
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
         }
     }
 
-    [HttpDelete("{chatId:guid}")]
+    [HttpDelete("{chatId}")]
+    [EndpointSummary("Удалить свой диалог")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> DeleteChat(Guid chatId, CancellationToken cancellationToken)
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteChat([NotEmptyGuid] Guid chatId, CancellationToken cancellationToken)
     {
-        return await chats.DeleteAsync(chatId, cancellationToken) ? NoContent() : NotFound();
+        return await chats.DeleteAsync(chatId, cancellationToken) ? NoContent() : ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
     }
 }

@@ -1,0 +1,6 @@
+# Optional CPU-only mode for hosts without NVIDIA Docker support.
+services:
+  app:
+    gpus: !reset null
+    environment:
+      OLLAMA_GPU_LAYERS: "0"

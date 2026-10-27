@@ -1,0 +1,5 @@
+# Optional loopback access for backend tools; public ingress stays on Nginx.
+services:
+  app:
+    ports:
+      - "127.0.0.1:5080:8080"

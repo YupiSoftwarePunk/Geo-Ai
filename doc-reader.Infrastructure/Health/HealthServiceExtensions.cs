@@ -1,0 +1,22 @@
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+namespace doc_reader.Infrastructure.Health;
+
+public static class HealthServiceExtensions
+{
+    public static IServiceCollection AddServiceHealth(this IServiceCollection services, HealthProbeOptions probes)
+    {
+        services.AddHttpClient("health-probes", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHealthChecks()
+            .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
+            .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"], timeout: probes.Timeout)
+            .Add(new HealthCheckRegistration("ollama", provider =>
+                new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.OllamaEndpoint),
+                HealthStatus.Unhealthy, ["ready"], probes.Timeout))
+            .Add(new HealthCheckRegistration("qdrant", provider =>
+                new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.QdrantEndpoint),
+                HealthStatus.Unhealthy, ["ready"], probes.Timeout));
+        return services;
+    }
+}

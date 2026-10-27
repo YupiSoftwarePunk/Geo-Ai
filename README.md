@@ -4,6 +4,11 @@ A local document assistant with a React frontend, an ASP.NET Core (.NET 10)
 backend, PostgreSQL for accounts and chat history, Ollama for AI inference,
 and Qdrant for document vectors.
 
+For backend-only startup, health endpoints, request IDs and isolated diagnostics tests,
+see [the backend guide](doc-reader/README.md).
+Compose keeps the backend private by default. For local HTTP tools, opt in with
+`docker compose -f compose.yaml -f deploy/compose.debug.yaml up -d` after setup.
+This publishes only `127.0.0.1:5080`; use Nginx HTTPS for browser sessions.
 User access now requires HTTPS through Nginx. Before the first launch, provision
 a hostname-matching certificate using [the HTTPS deployment guide](docs/https.md).
 Public hosting uses `./start.ps1 -Public` and a filled `deploy/.env`; the proposed
@@ -79,8 +84,9 @@ The launcher performs these steps automatically:
    Visual Studio, starts PostgreSQL, and checks database login.
 3. Builds and starts the backend after PostgreSQL is healthy. The backend
    applies database migrations, creates the first administrator if no accounts
-   exist, starts Ollama and Qdrant inside its container, and ensures the models
-   `qwen3.5:4b` and `nomic-embed-text` are downloaded.
+   exist, starts Ollama and Qdrant inside its container, and ensures
+   the configured chat and embedding models are downloaded (defaults:
+   `qwen3.5:4b` and `nomic-embed-text`).
 4. Starts the Nginx frontend after the backend is healthy.
 
 The first launch can take several minutes. The launcher allows up to 30 minutes
@@ -195,7 +201,7 @@ legacy passwords out of `.env` while preserving their values. See
 | `INITIAL_ADMIN_USERNAME` | `admin`, used only to bootstrap the first account |
 | `FRONTEND_BACKEND_ADDRESS` | `app:8080`; the full-stack launcher enforces this value during startup |
 | `AUTH_REQUIRE_HTTPS` | Enforced as `true` by Compose |
-| `OLLAMA_CONTEXT_LENGTH` | `4096` tokens for the model's live context window, including prompt, recent history, retrieved text, and output; capped at `4096` |
+| `OLLAMA_CONTEXT_LENGTH` | Default `4096` tokens for the model's live context window; a positive override is no longer silently capped at `4096` |
 | `OLLAMA_KEEP_ALIVE` | `-1m`; disable idle unloading of the model after a reply. Use `30m` for timed unloading or `0` to unload immediately |
 | `OLLAMA_FLASH_ATTENTION` | `1`; enable Flash Attention to reduce context memory use on supported GPUs |
 
@@ -206,7 +212,7 @@ model loaded does not reserve a permanent GPU cache for every chat: other chats,
 model switches, memory pressure, or a restart can replace it. Full GPU residency
 requires enough free VRAM for model weights, context, and working memory. Reduce
 `OLLAMA_CONTEXT_LENGTH` if necessary. History remains saved in PostgreSQL; the
-backend supplies the latest 12 completed messages with each chat prompt.
+backend supplies the latest completed messages with each chat prompt (default 12, configurable with `CHAT_HISTORY_MESSAGES`).
 
 On the chat page, the context slider selects 1,024–4,096 tokens in steps of
 1,024 (initially 4,096). Its value overrides `OLLAMA_CONTEXT_LENGTH` for that
@@ -480,7 +486,7 @@ const reply = await chatsApi.sendMessage(chat.id, {
 });
 ```
 
-The message history sent to Ollama is limited to the latest 12 completed messages. Message records include whether documents were used, source filenames, processing status, and any generation error.
+The message history sent to Ollama is limited by `CHAT_HISTORY_MESSAGES` (default 12). Message records include whether documents were used, source filenames, processing status, and a safe error message when generation fails. Model and storage settings are documented in [the configuration contract](doc-reader.Infrastructure/Configuration/ModelAndStorage.md).
 
 ## GPU acceleration
 
@@ -493,8 +499,9 @@ The application requests GPU offloading for both the answer and embedding
 models. Available VRAM must accommodate the model and its working context;
 inference can fail if memory is insufficient.
 
-For a CPU-only machine, remove `gpus: all` from the `app` service in
-`compose.yaml` before using Compose. If debugging in Visual Studio, also remove
+For a CPU-only machine, use `./start.ps1 -Cpu`. The optional
+`deploy/compose.cpu.yaml` overlay disables GPU access and sets `OLLAMA_GPU_LAYERS=0`.
+If debugging in Visual Studio, remove
 `--gpus all` from `containerRunArguments` in
 `doc-reader/Properties/launchSettings.json`. Docker can otherwise reject container
 creation before Ollama has a chance to fall back to CPU. CPU inference can be

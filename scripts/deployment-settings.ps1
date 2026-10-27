@@ -1,4 +1,4 @@
-function Get-DeploymentComposeArguments([switch]$Public) {
+function Get-DeploymentComposeArguments([switch]$Public, [switch]$Cpu) {
     $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
     $arguments = @('compose', '--project-directory', $root, '--env-file', (Join-Path $root '.env'), '-p', 'doc-reader', '-f', (Join-Path $root 'compose.yaml'))
     if ($Public) {
@@ -6,6 +6,7 @@ function Get-DeploymentComposeArguments([switch]$Public) {
         if (-not (Test-Path -LiteralPath $publicSettings)) { throw 'Copy deploy/public.env.example to deploy/.env and fill the domain and ACME contact email.' }
         $arguments += @('--env-file', $publicSettings, '-f', (Join-Path $root 'deploy/compose.public.yaml'))
     }
+    if ($Cpu) { $arguments += @('-f', (Join-Path $root 'deploy/compose.cpu.yaml')) }
     return $arguments
 }
 

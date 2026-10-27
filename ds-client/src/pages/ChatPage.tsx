@@ -125,7 +125,7 @@ export const ChatPage = () => {
         setMessages((current) => {
           const merged = new Map(current.map((message) => [message.id, message]));
           history.forEach((message) => merged.set(message.id, message));
-          return [...merged.values()].sort((a, b) => a.id - b.id);
+          return [...merged.values()].sort((a, b) => BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0);
         });
         if (messages.length === 0) setHasOlderMessages(history.length === historyLimit);
       }

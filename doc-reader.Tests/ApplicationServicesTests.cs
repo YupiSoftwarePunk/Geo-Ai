@@ -1,0 +1,282 @@
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Options;
+using doc_reader.Domain.Entities;
+using doc_reader.Application.Models;
+using doc_reader.Application.Services;
+using doc_reader.Application.Contracts;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace doc_reader.Tests;
+
+public sealed class ApplicationServicesTests
+{
+    [Fact]
+    public async Task ModelOnlyQueryDoesNotReadDocuments()
+    {
+        var documents = new FakeDocuments();
+        var generator = new FakeGenerator();
+        var result = await new QueryService(generator, documents).QueryAsync("hello", false, default);
+        Assert.Equal("answer", result.Answer);
+        Assert.False(result.UsedDocuments);
+        Assert.Empty(result.Sources);
+        Assert.Equal(0, documents.Loads);
+        Assert.Equal(1, generator.Calls);
+    }
+
+    [Fact]
+    public async Task DocumentQueryUsesLoadedCorpusAndReportsSources()
+    {
+        var documents = new FakeDocuments { Documents = [new("a.txt", "content"), new("b.txt", "more")] };
+        var generator = new FakeGenerator();
+        var result = await new QueryService(generator, documents).QueryAsync("hello", true, default);
+        Assert.True(result.UsedDocuments);
+        Assert.Equal(2, result.DocumentsSearched);
+        Assert.Equal(new[] { "a.txt", "b.txt" }, result.Sources);
+        Assert.Same(documents.Documents, generator.Documents);
+    }
+
+    [Fact]
+    public async Task EmptyLibraryIsRejectedBeforeCallingGenerator()
+    {
+        var generator = new FakeGenerator();
+        await Assert.ThrowsAsync<NoReadableDocumentsException>(() => new QueryService(generator, new FakeDocuments()).QueryAsync("hello", true, default));
+        Assert.Equal(0, generator.Calls);
+    }
+
+    [Fact]
+    public async Task ForeignChatCannotBeReadWrittenOrDeleted()
+    {
+        var state = new State();
+        var chat = new Chat { UserId = Guid.NewGuid() };
+        state.Chats.Add(chat);
+        var generator = new FakeGenerator();
+        var service = ChatService(state, generator);
+        Assert.Null(await service.GetChatAsync(chat.Id, default));
+        Assert.Null(await service.GetMessagesAsync(chat.Id, new MessagePageRequest { Limit = 50 }, default));
+        Assert.Null(await service.SendMessageAsync(chat.Id, "hello", false, null, default));
+        Assert.False(await service.DeleteAsync(chat.Id, default));
+        Assert.Empty(state.Messages);
+        Assert.Equal(0, generator.Calls);
+    }
+
+    [Fact]
+    public async Task ChatPersistsCompletedAnswerAndNormalizesFirstTitle()
+    {
+        var state = new State();
+        var generator = new FakeGenerator();
+        var service = ChatService(state, generator);
+        var chat = await service.CreateAsync(null, default);
+        using var cancellation = new CancellationTokenSource();
+        var result = await service.SendMessageAsync(chat.Id, " hello   world ", false, 2048, cancellation.Token);
+        Assert.Equal("completed", result!.Status);
+        Assert.Equal("answer", result.Content);
+        Assert.Equal("hello world", state.Chats.Single().Title);
+        Assert.Equal(state.UserId, state.Chats.Single().UserId);
+        Assert.Collection(state.Messages,
+            message => Assert.Equal(ChatMessageRole.User, message.Role),
+            message => Assert.Equal(ChatMessageStatus.Completed, message.Status));
+        Assert.Empty(generator.History);
+        Assert.Equal(2048, generator.ContextTokens);
+        Assert.Equal(cancellation.Token, generator.Token);
+    }
+
+    [Fact]
+    public async Task ConversationHistoryExcludesNewAndFailedMessages()
+    {
+        var state = new State();
+        var generator = new FakeGenerator();
+        var service = ChatService(state, generator);
+        var chat = await service.CreateAsync(null, default);
+        await service.SendMessageAsync(chat.Id, "first", false, null, default);
+        state.AddMessages(new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Failed, Content = "failed" });
+        await service.SendMessageAsync(chat.Id, "second", false, null, default);
+        Assert.Equal(new[] { new ConversationTurn("user", "first"), new ConversationTurn("assistant", "answer") }, generator.History);
+    }
+
+    [Fact]
+    public async Task ClientCancellationPropagatesAndFailureIsSavedWithIndependentToken()
+    {
+        var state = new State();
+        using var cancellation = new CancellationTokenSource();
+        var error = new OperationCanceledException(cancellation.Token);
+        var service = ChatService(state, new FakeGenerator { Error = error, OnGenerate = cancellation.Cancel });
+        var chat = await service.CreateAsync(null, default);
+        // Cancel inside generation, after the chat lock and initial messages have been acquired.
+        var thrown = await Assert.ThrowsAsync<OperationCanceledException>(() => service.SendMessageAsync(chat.Id, "hello", false, null, cancellation.Token));
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.Same(error, thrown);
+        Assert.Equal(ChatMessageStatus.Failed, state.Messages.Last().Status);
+        Assert.Equal(CancellationToken.None, state.LastSaveToken);
+    }
+    [Fact]
+    public async Task FailedAnswerIsPersistedWithoutProviderDetails()
+    {
+        var state = new State();
+        var service = ChatService(state, new FakeGenerator { Error = new InvalidOperationException("provider-secret") });
+        var chat = await service.CreateAsync(null, default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SendMessageAsync(chat.Id, "hello", false, null, default));
+        var response = Assert.Single(state.Messages, message => message.Role == ChatMessageRole.Assistant);
+        Assert.Equal(ChatMessageStatus.Failed, response.Status);
+        Assert.DoesNotContain("provider-secret", response.Error);
+        Assert.Equal(CancellationToken.None, state.LastSaveToken);
+    }
+
+    [Fact]
+    public async Task MissingDocumentsFailMessageBeforeGeneration()
+    {
+        var state = new State();
+        var generator = new FakeGenerator();
+        var service = ChatService(state, generator);
+        var chat = await service.CreateAsync(null, default);
+        await Assert.ThrowsAsync<NoReadableDocumentsException>(() => service.SendMessageAsync(chat.Id, "hello", true, null, default));
+        Assert.Equal(0, generator.Calls);
+        Assert.Equal(ChatMessageStatus.Failed, state.Messages.Last().Status);
+    }
+
+    [Fact]
+    public async Task FiveWrongPasswordsLockAccountAndCreateNoSession()
+    {
+        var state = new State();
+        var service = Accounts(state);
+        await service.CreateAsync("test", "valid-test-password", "user", default);
+        for (var i = 0; i < 5; i++) Assert.Null(await service.LoginAsync("test", "wrong", default));
+        Assert.True(state.Users.Single().LockoutEndUtc > DateTime.UtcNow);
+        Assert.Null(await service.LoginAsync("test", "valid-test-password", default));
+        Assert.Empty(state.Sessions);
+    }
+
+    [Fact]
+    public async Task LoginNormalizesNameAndLogoutRevokesSession()
+    {
+        var state = new State();
+        var service = Accounts(state);
+        await service.CreateAsync("Test", "valid-test-password", "user", default);
+        var login = await service.LoginAsync("  TEST  ", "valid-test-password", default);
+        Assert.NotNull(login);
+        state.SessionId = login.SessionId;
+        Assert.True(await service.ValidateSessionAsync(login.User.Id, login.SessionId, "user", default));
+        Assert.False(await service.ValidateSessionAsync(login.User.Id, login.SessionId, "admin", default));
+        await service.LogoutAsync(default);
+        Assert.False(await service.ValidateSessionAsync(login.User.Id, login.SessionId, "user", default));
+    }
+
+    [Fact]
+    public async Task OwnAccountAndLastAdministratorCannotBeDeleted()
+    {
+        var state = new State();
+        var service = Accounts(state);
+        Assert.Equal(DeleteAccountResult.OwnAccount, await service.DeleteAsync(state.UserId, default));
+        Assert.Equal(0, state.DeletionTransactions);
+        var admin = await service.CreateAsync("admin", "valid-test-password", "admin", default);
+        Assert.Equal(DeleteAccountResult.LastAdministrator, await service.DeleteAsync(admin!.Id, default));
+        Assert.Single(state.Users);
+        Assert.True(state.TransactionDisposed);
+        Assert.False(state.TransactionCommitted);
+    }
+
+    [Fact]
+    public async Task DeletionCommitsOnlyWhenAnotherAdministratorRemains()
+    {
+        var state = new State();
+        var service = Accounts(state);
+        var first = await service.CreateAsync("first", "valid-test-password", "admin", default);
+        await service.CreateAsync("second", "valid-test-password", "admin", default);
+        Assert.Equal(DeleteAccountResult.Deleted, await service.DeleteAsync(first!.Id, default));
+        Assert.Single(state.Users);
+        Assert.True(state.TransactionCommitted);
+        Assert.True(state.TransactionDisposed);
+    }
+
+    [Fact]
+    public async Task BootstrapRequiresSafeCredentialsOnlyForEmptyStore()
+    {
+        var state = new State();
+        var service = Accounts(state);
+        var error = await Assert.ThrowsAsync<InvalidInitialAdministratorException>(() => service.BootstrapAsync("admin", "s3cr3t"));
+        Assert.DoesNotContain("s3cr3t", error.Message);
+        Assert.Empty(state.Users);
+        await service.BootstrapAsync("admin", "valid-test-password");
+        await service.BootstrapAsync(null, null);
+        Assert.Single(state.Users);
+        Assert.Equal("admin", state.Users.Single().Role);
+    }
+
+    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default);
+    private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
+
+    internal sealed class FakeDocuments : IDocumentLibrary
+    {
+        public IReadOnlyList<SourceDocument> Documents { get; init; } = [];
+        public int Loads { get; private set; }
+        public IReadOnlyList<string> SupportedExtensions => [".txt"];
+        public Task<IReadOnlyList<SourceDocument>> LoadAsync(CancellationToken cancellationToken) { Loads++; return Task.FromResult(Documents); }
+    }
+
+    internal sealed class FakeGenerator : IAnswerGenerator
+    {
+        public int Calls { get; private set; }
+        public Exception? Error { get; init; }
+        public Action? OnGenerate { get; init; }
+        public IReadOnlyList<SourceDocument> Documents { get; private set; } = [];
+        public IReadOnlyList<ConversationTurn> History { get; private set; } = [];
+        public int? ContextTokens { get; private set; }
+        public CancellationToken Token { get; private set; }
+        public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default) { Calls++; return Error is null ? Task.FromResult("answer") : Task.FromException<string>(Error); }
+        public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default)
+        { Documents = documents; return QueryModelAsync(prompt, cancellationToken); }
+        public Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default)
+        {
+            Calls++; History = history; Documents = documents; ContextTokens = contextTokens; Token = cancellationToken;
+            OnGenerate?.Invoke();
+            if (Error is not null) return Task.FromException<ChatAnswer>(Error);
+            return Task.FromResult(new ChatAnswer("answer", useDocuments, documents.Count, documents.Select(document => document.Source).ToArray()));
+        }
+    }
+
+    // A deterministic store for use-case tests; SQL semantics are exercised by the PostgreSQL smoke test.
+    internal sealed class State : IAccountStore, IChatStore, ICurrentUser, IStoreTransaction
+    {
+        public Guid UserId { get; } = Guid.NewGuid();
+        public Guid SessionId { get; set; }
+        public List<AppUser> Users { get; } = [];
+        public List<AuthSession> Sessions { get; } = [];
+        public List<Chat> Chats { get; } = [];
+        public List<ChatMessage> Messages { get; } = [];
+        public Exception? ListUsersError { get; set; }
+        public int DeletionTransactions { get; private set; }
+        public bool TransactionCommitted { get; private set; }
+        public bool TransactionDisposed { get; private set; }
+        public CancellationToken LastSaveToken { get; private set; }
+        public Task<bool> AnyUsersAsync(CancellationToken token) => Task.FromResult(Users.Count != 0);
+        public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.NormalizedUsername == name));
+        public Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.Id == id));
+        public Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => ListUsersError is not null
+            ? Task.FromException<IReadOnlyList<AppUser>>(ListUsersError)
+            : Task.FromResult<IReadOnlyList<AppUser>>(Users.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
+        public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
+        public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
+        public void AddSession(AuthSession session) => Sessions.Add(session);
+        public Task SaveAsync(CancellationToken token) { LastSaveToken = token; return Task.CompletedTask; }
+        public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) => Task.FromResult(Sessions.Any(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now));
+        public Task RevokeSessionAsync(Guid sessionId, CancellationToken token) { Sessions.RemoveAll(session => session.Id == sessionId); return Task.CompletedTask; }
+        public Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token) { DeletionTransactions++; return Task.FromResult<IStoreTransaction>(this); }
+        public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) => FindByIdAsync(id, token);
+        public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => Task.FromResult(Users.Any(user => user.Id != id && user.Role == "admin"));
+        public Task DeleteAsync(AppUser user, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
+        public Task CommitAsync(CancellationToken token) { TransactionCommitted = true; return Task.CompletedTask; }
+        public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }
+        public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());
+        public Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult(Chats.SingleOrDefault(chat => chat.Id == chatId && chat.UserId == ownerId));
+        public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token) =>
+            await FindOwnedAsync(ownerId, chatId, token) is null ? null : Messages.Where(message => message.ChatId == chatId && (!beforeId.HasValue || message.Id < beforeId)).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray();
+        public Task<bool> HasUserMessagesAsync(Guid chatId, CancellationToken token) => Task.FromResult(Messages.Any(message => message.ChatId == chatId && message.Role == ChatMessageRole.User));
+        public Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid chatId, long excludedMessageId, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatMessage>>(Messages.Where(message => message.ChatId == chatId && message.Id != excludedMessageId && message.Status == ChatMessageStatus.Completed).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray());
+        public void Add(Chat chat) => Chats.Add(chat);
+        public void AddMessages(params ChatMessage[] messages) { foreach (var message in messages) { message.Id = Messages.Count + 1; Messages.Add(message); } }
+        public void Remove(Chat chat) => Chats.Remove(chat);
+    }
+}

@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$OpenBrowser,
-    [switch]$Public
+    [switch]$Public,
+    [switch]$Cpu
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,8 +19,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 . (Join-Path $PSScriptRoot 'scripts/deployment-settings.ps1')
-& (Join-Path $PSScriptRoot 'setup-local.ps1') -SkipDatabaseStart -Public:$Public
-$composeArgs = Get-DeploymentComposeArguments -Public:$Public
+& (Join-Path $PSScriptRoot 'setup-local.ps1') -SkipDatabaseStart -Public:$Public -Cpu:$Cpu
+$composeArgs = Get-DeploymentComposeArguments -Public:$Public -Cpu:$Cpu
 $configuration = Read-DeploymentConfiguration $composeArgs
 $hostname = [string]$configuration.services.frontend.environment.PUBLIC_HOST
 $tlsMount = $configuration.services.frontend.volumes | Where-Object target -eq '/etc/nginx/tls'
@@ -28,7 +29,7 @@ foreach ($name in @('fullchain.pem', 'privkey.pem')) {
         throw 'TLS files are missing. Follow docs/https.md to provision a certificate before starting the stack.'
     }
 }
-& (Join-Path $PSScriptRoot 'setup-local.ps1') -Public:$Public
+& (Join-Path $PSScriptRoot 'setup-local.ps1') -Public:$Public -Cpu:$Cpu
 
 # A previous Visual Studio proxy override must not route this stack back to
 # the host. The frontend should reach the backend on the Compose network.

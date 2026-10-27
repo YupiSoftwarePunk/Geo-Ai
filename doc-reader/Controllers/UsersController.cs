@@ -1,90 +1,76 @@
-using doc_reader.Contracts;
-using doc_reader.Data;
-using doc_reader.Services;
+using doc_reader.Api.Pagination;
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.DTO.Validation;
+using doc_reader.Api.Errors;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.DTO.Accounts;
+using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.Models;
+using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using System.Security.Claims;
 
-namespace doc_reader.Controllers;
+namespace doc_reader.Api.Controllers;
 
 [ApiController, Authorize(Roles = "admin"), Route("api/users")]
-public sealed class UsersController(ChatDbContext database, AccountService accounts) : ControllerBase
+public sealed class UsersController(AccountService accounts) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<UserResponse>>> List(CancellationToken cancellationToken) =>
-        Ok(await database.Users.AsNoTracking().OrderBy(user => user.CreatedAtUtc)
-            .Select(user => new UserResponse(user.Id, user.Username, user.Role, user.CreatedAtUtc))
-            .ToListAsync(cancellationToken));
+    [EndpointSummary("Получить страницу пользователей")]
+    public async Task<ActionResult<IReadOnlyList<UserResponse>>> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
+    {
+        var result = await accounts.ListAsync(page, cancellationToken);
+        Response.SetPage(result);
+        return Ok(result.Items);
+    }
 
     [HttpPost]
+    [EndpointSummary("Создать пользователя")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
     {
-        var user = accounts.CreateUser(request.Username, request.Password, request.Role);
-        try { await database.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            return Conflict(new { error = "Такой логин уже существует." });
-        }
-        return StatusCode(StatusCodes.Status201Created, AccountService.ToResponse(user));
+        var user = await accounts.CreateAsync(request.Username, request.Password, request.Role, cancellationToken);
+        return user is null ? ApiErrors.ToResult(HttpContext, ApiErrors.UsernameAlreadyExists) : StatusCode(StatusCodes.Status201Created, user);
     }
 
-    [HttpGet("{userId:guid}/chats")]
-    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats(
-        Guid userId, CancellationToken cancellationToken)
+    [HttpGet("{userId}/chats")]
+    [EndpointSummary("Получить страницу диалогов пользователя")]
+    [ProducesResponseType<IReadOnlyList<ChatSummaryResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<ChatSummaryResponse>>> GetChats([NotEmptyGuid] Guid userId, [FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
     {
-        if (!await database.Users.AnyAsync(user => user.Id == userId, cancellationToken))
-            return NotFound();
-
-        return Ok(await database.Chats.AsNoTracking()
-            .Where(chat => chat.UserId == userId)
-            .OrderByDescending(chat => chat.UpdatedAtUtc)
-            .ThenBy(chat => chat.Id)
-            .Select(chat => new ChatSummaryResponse(
-                chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, chat.Messages.Count))
-            .ToListAsync(cancellationToken));
+        var chats = await accounts.GetChatsAsync(userId, page, cancellationToken);
+        if (chats is null) return ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound);
+        Response.SetPage(chats);
+        return Ok(chats.Items);
     }
 
-    [HttpGet("{userId:guid}/chats/{chatId:guid}/messages")]
+    [HttpGet("{userId}/chats/{chatId}/messages")]
+    [EndpointSummary("Получить страницу истории диалога пользователя")]
+    [ProducesResponseType<IReadOnlyList<ChatMessageResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<ChatMessageResponse>>> GetMessages(
-        Guid userId, Guid chatId, [FromQuery] long? beforeMessageId,
-        [FromQuery] int limit = 50, CancellationToken cancellationToken = default)
+        [NotEmptyGuid] Guid userId, [NotEmptyGuid] Guid chatId, [FromQuery(Name = "")] MessagePageRequest page, CancellationToken cancellationToken)
     {
-        if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.UserId == userId, cancellationToken))
-            return NotFound();
-
-        var query = database.ChatMessages.AsNoTracking().Where(message => message.ChatId == chatId);
-        if (beforeMessageId.HasValue)
-            query = query.Where(message => message.Id < beforeMessageId.Value);
-
-        var messages = await query.OrderByDescending(message => message.Id)
-            .Take(Math.Clamp(limit, 1, 100)).ToListAsync(cancellationToken);
-        messages.Reverse();
-        return Ok(messages.Select(ChatService.ToResponse).ToArray());
+        var messages = await accounts.GetMessagesAsync(userId, chatId, page, cancellationToken);
+        if (messages is null) return ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound);
+        Response.SetPage(messages);
+        return Ok(messages.Items);
     }
 
-    [HttpDelete("{userId:guid}")]
-    public async Task<IActionResult> Delete(Guid userId, CancellationToken cancellationToken)
-    {
-        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentUserId) && userId == currentUserId)
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Нельзя удалить собственный аккаунт." });
-
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-        // Serialize account deletion so concurrent requests cannot remove both
-        // of the final administrators. Lock the user row against new chat FKs.
-        await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE", cancellationToken);
-        var user = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {userId} FOR UPDATE")
-            .SingleOrDefaultAsync(cancellationToken);
-        if (user is null) return NotFound();
-        if (user.Role == "admin" && !await database.Users.AnyAsync(other => other.Role == "admin" && other.Id != userId, cancellationToken))
-            return Conflict(new { error = "Нельзя удалить последнего администратора. Сначала создайте другого администратора." });
-
-        // Messages cascade from chats; sessions cascade from users.
-        await database.Chats.Where(chat => chat.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        database.Users.Remove(user);
-        await database.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return NoContent();
-    }
+    [HttpDelete("{userId}")]
+    [EndpointSummary("Удалить пользователя")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete([NotEmptyGuid] Guid userId, CancellationToken cancellationToken) =>
+        await accounts.DeleteAsync(userId, cancellationToken) switch
+        {
+            DeleteAccountResult.Deleted => NoContent(),
+            DeleteAccountResult.NotFound => ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound),
+            DeleteAccountResult.OwnAccount => ApiErrors.ToResult(HttpContext, ApiErrors.OwnAccountDeletion),
+            DeleteAccountResult.LastAdministrator => ApiErrors.ToResult(HttpContext, ApiErrors.LastAdministrator),
+            _ => throw new InvalidOperationException("Unknown account deletion result.")
+        };
 }

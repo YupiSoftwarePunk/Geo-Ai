@@ -1,0 +1,59 @@
+{
+  "agent": {
+    "id": "30000000-0000-0000-0000-000000000001",
+    "name": "Общий помощник",
+    "description": "Тестовый агент, endpoint пока не реализован.",
+    "status": "active"
+  },
+  "agentConfiguration": {
+    "id": "30000000-0000-0000-0000-000000000001",
+    "name": "Общий помощник",
+    "description": "Тестовый агент",
+    "status": "draft",
+    "systemInstructions": "Отвечай по разрешённым источникам.",
+    "instructionsVersion": "fixture-v1",
+    "model": { "model": "fixture-model", "contextTokens": null, "temperature": null, "maxOutputTokens": null },
+    "knowledgeSourceIds": [],
+    "allowedTools": [],
+    "access": { "userIds": ["20000000-0000-0000-0000-000000000001"], "groupIds": [] },
+    "responseFormat": "fixture-format-v1",
+    "updatedByUserId": "20000000-0000-0000-0000-000000000001",
+    "updatedAtUtc": "2026-10-26T08:00:00+00:00"
+  },
+  "document": {
+    "id": "40000000-0000-0000-0000-000000000001",
+    "fileName": "test.txt",
+    "sourceFileId": "fixture-source-file",
+    "mediaType": "text/plain",
+    "sizeBytes": 100,
+    "modifiedAtUtc": "2026-10-26T08:00:00+00:00",
+    "ownerId": "20000000-0000-0000-0000-000000000001",
+    "version": null,
+    "contentHash": "fixture-content-hash",
+    "isEnabled": true,
+    "status": "succeeded_with_warnings",
+    "lastJobId": "50000000-0000-0000-0000-000000000001",
+    "warnings": [{ "code": "fixture_warning", "message": "Синтетическое предупреждение для проверки схемы." }],
+    "failure": null
+  },
+  "job": {
+    "id": "50000000-0000-0000-0000-000000000001",
+    "kind": "document_indexing",
+    "documentId": "40000000-0000-0000-0000-000000000001",
+    "status": "queued",
+    "attempt": 1,
+    "createdAtUtc": "2026-10-26T08:00:00+00:00",
+    "startedAtUtc": null,
+    "finishedAtUtc": null,
+    "warnings": [],
+    "failure": null
+  },
+  "citation": {
+    "documentId": "40000000-0000-0000-0000-000000000001",
+    "fileName": "test.txt",
+    "version": null,
+    "modifiedAtUtc": null,
+    "pageNumber": null,
+    "section": null
+  }
+}

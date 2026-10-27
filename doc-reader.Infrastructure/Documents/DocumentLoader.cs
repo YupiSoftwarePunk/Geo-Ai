@@ -1,0 +1,358 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
+using UglyToad.PdfPig;
+using PdfTextExtractor = UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor;
+using PresentationText = DocumentFormat.OpenXml.Drawing.Text;
+using SpreadsheetCellValues = DocumentFormat.OpenXml.Spreadsheet.CellValues;
+using WordText = DocumentFormat.OpenXml.Wordprocessing.Text;
+
+using doc_reader.Application.Models;
+
+namespace doc_reader.Infrastructure.Documents;
+
+internal static class DocumentLoader
+{
+    private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".txt", ".md", ".rtf", ".csv", ".tsv", ".json", ".xml", ".html", ".htm",
+        ".log", ".yaml", ".yml", ".ini", ".toml", ".cs", ".js", ".ts", ".py",
+        ".java", ".sql", ".sh", ".ps1", ".pdf", ".docx", ".xlsx", ".pptx"
+    };
+
+    public static IReadOnlyList<string> GetSupportedExtensions() =>
+        SupportedExtensions.OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public static async Task<IReadOnlyList<SourceDocument>> LoadAllAsync(
+        string documentRoot,
+        CancellationToken cancellationToken)
+    {
+        var files = Directory.EnumerateFiles(documentRoot, "*", SearchOption.AllDirectories)
+            .Where(path => SupportedExtensions.Contains(Path.GetExtension(path)))
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var documents = new List<SourceDocument>(files.Length);
+        foreach (var path in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var extension = Path.GetExtension(path);
+            string text;
+            try
+            {
+                text = extension.ToLowerInvariant() switch
+                {
+                    ".pdf" => ExtractPdfText(path, cancellationToken),
+                    ".docx" => ExtractWordText(path),
+                    ".xlsx" => ExtractSpreadsheetText(path),
+                    ".pptx" => ExtractPresentationText(path),
+                    ".rtf" => ExtractRtfText(await File.ReadAllTextAsync(path, cancellationToken)),
+                    _ => await File.ReadAllTextAsync(path, cancellationToken)
+                };
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                var relativePath = Path.GetRelativePath(documentRoot, path)
+                    .Replace(Path.DirectorySeparatorChar, '/');
+                throw new InvalidOperationException($"Could not read document '{relativePath}': {exception.Message}", exception);
+            }
+
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                var source = Path.GetRelativePath(documentRoot, path)
+                    .Replace(Path.DirectorySeparatorChar, '/');
+                documents.Add(new SourceDocument(source, text));
+            }
+        }
+
+        return documents;
+    }
+
+    private static string ExtractPdfText(string path, CancellationToken cancellationToken)
+    {
+        using var pdf = PdfDocument.Open(path);
+        var pages = new List<string>(pdf.NumberOfPages);
+        foreach (var page in pdf.GetPages())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            pages.Add(PdfTextExtractor.GetText(page));
+        }
+
+        return string.Join(Environment.NewLine, pages);
+    }
+
+    private static string ExtractWordText(string path)
+    {
+        using var document = WordprocessingDocument.Open(path, false);
+        var body = document.MainDocumentPart?.Document?.Body;
+        return body is null
+            ? string.Empty
+            : string.Join(Environment.NewLine, body.Elements<DocumentFormat.OpenXml.Wordprocessing.Paragraph>()
+                .Select(paragraph => string.Concat(paragraph.Descendants<WordText>().Select(text => text.Text)))
+                .Where(paragraph => !string.IsNullOrWhiteSpace(paragraph)));
+    }
+
+    private static string ExtractSpreadsheetText(string path)
+    {
+        using var document = SpreadsheetDocument.Open(path, false);
+        var workbook = document.WorkbookPart;
+        var sheets = workbook?.Workbook?.Sheets;
+        if (workbook is null || sheets is null)
+        {
+            return string.Empty;
+        }
+
+        var sharedStrings = workbook.SharedStringTablePart?.SharedStringTable?
+            .Elements<SharedStringItem>()
+            .Select(item => item.InnerText)
+            .ToArray() ?? Array.Empty<string>();
+        var rows = new List<string>();
+        foreach (var sheet in sheets.Elements<Sheet>())
+        {
+            if (sheet.Id?.Value is not string relationshipId ||
+                workbook.GetPartById(relationshipId) is not WorksheetPart worksheetPart)
+            {
+                continue;
+            }
+
+            rows.Add($"Sheet: {sheet.Name?.Value}");
+            var worksheet = worksheetPart.Worksheet;
+            if (worksheet is null)
+            {
+                continue;
+            }
+
+            foreach (var row in worksheet.Descendants<Row>())
+            {
+                var cells = row.Elements<Cell>().Select(cell => GetCellText(cell, sharedStrings));
+                var line = string.Join("\t", cells);
+                if (!string.IsNullOrWhiteSpace(line))
+                {
+                    rows.Add(line);
+                }
+            }
+        }
+
+        return string.Join(Environment.NewLine, rows);
+    }
+
+    private static string GetCellText(Cell cell, IReadOnlyList<string> sharedStrings)
+    {
+        if (cell.DataType?.Value == SpreadsheetCellValues.SharedString &&
+            int.TryParse(cell.CellValue?.Text, out var sharedStringIndex) &&
+            sharedStringIndex >= 0 && sharedStringIndex < sharedStrings.Count)
+        {
+            return sharedStrings[sharedStringIndex];
+        }
+
+        return cell.InlineString?.InnerText ?? cell.CellValue?.Text ?? string.Empty;
+    }
+
+    private static string ExtractPresentationText(string path)
+    {
+        using var document = PresentationDocument.Open(path, false);
+        var slides = document.PresentationPart?.SlideParts ?? Enumerable.Empty<SlidePart>();
+        return string.Join(Environment.NewLine + Environment.NewLine,
+            slides.Select((slide, index) =>
+            {
+                if (slide.Slide is null)
+                {
+                    return string.Empty;
+                }
+
+                var text = string.Join(Environment.NewLine,
+                    slide.Slide.Descendants<PresentationText>().Select(item => item.Text)
+                        .Where(value => !string.IsNullOrWhiteSpace(value)));
+                return string.IsNullOrWhiteSpace(text) ? string.Empty : $"Slide {index + 1}:{Environment.NewLine}{text}";
+            }).Where(slide => !string.IsNullOrWhiteSpace(slide)));
+    }
+
+    private static string ExtractRtfText(string rtf)
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var codePageMatch = Regex.Match(rtf, @"\\ansicpg(\d+)");
+        var codePage = codePageMatch.Success && int.TryParse(codePageMatch.Groups[1].Value, out var parsedCodePage)
+            ? parsedCodePage
+            : 1252;
+
+        Encoding ansiEncoding;
+        try
+        {
+            ansiEncoding = Encoding.GetEncoding(codePage);
+        }
+        catch (ArgumentException)
+        {
+            ansiEncoding = Encoding.GetEncoding(1252);
+        }
+
+        var content = RemoveNonTextGroups(rtf);
+        var output = new StringBuilder(content.Length);
+        for (var index = 0; index < content.Length; index++)
+        {
+            var current = content[index];
+            if (current == '{' || current == '}')
+            {
+                continue;
+            }
+
+            if (current != '\\' || index + 1 >= content.Length)
+            {
+                output.Append(current);
+                continue;
+            }
+
+            var next = content[++index];
+            if (next == '\'')
+            {
+                if (index + 2 < content.Length &&
+                    byte.TryParse(content.AsSpan(index + 1, 2), System.Globalization.NumberStyles.HexNumber, null, out var value))
+                {
+                    output.Append(ansiEncoding.GetString(new[] { value }));
+                    index += 2;
+                }
+
+                continue;
+            }
+
+            if (char.IsLetter(next))
+            {
+                var wordStart = index;
+                while (index + 1 < content.Length && char.IsLetter(content[index + 1]))
+                {
+                    index++;
+                }
+
+                var word = content[wordStart..(index + 1)];
+                var numberStart = index + 1;
+                if (numberStart < content.Length && content[numberStart] == '-')
+                {
+                    numberStart++;
+                }
+
+                while (numberStart < content.Length && char.IsDigit(content[numberStart]))
+                {
+                    numberStart++;
+                }
+
+                if (numberStart > index + 1)
+                {
+                    var numberText = content[(index + 1)..numberStart];
+                    if (word == "u" && short.TryParse(numberText, out var unicodeValue))
+                    {
+                        output.Append((char)unicodeValue);
+                    }
+
+                    index = numberStart - 1;
+                }
+
+                if (index + 1 < content.Length && content[index + 1] == ' ')
+                {
+                    index++;
+                }
+
+                if (word is "par" or "line")
+                {
+                    output.AppendLine();
+                }
+                else if (word == "tab")
+                {
+                    output.Append(' ');
+                }
+
+                continue;
+            }
+
+            switch (next)
+            {
+                case '\\':
+                case '{':
+                case '}':
+                    output.Append(next);
+                    break;
+                case '~':
+                case '_':
+                    output.Append(' ');
+                    break;
+                    // Other RTF control symbols affect formatting only and are ignored.
+            }
+        }
+
+        return Regex.Replace(output.ToString(), @"[ \t]+", " ").Trim();
+    }
+
+    private static string RemoveNonTextGroups(string rtf)
+    {
+        var ignoredDestinations = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "headerl",
+            "headerr", "footer", "footerl", "footerr", "generator"
+        };
+        var output = new StringBuilder(rtf.Length);
+        for (var index = 0; index < rtf.Length; index++)
+        {
+            if (rtf[index] == '{' && TryGetIgnoredGroupEnd(rtf, index, ignoredDestinations, out var endIndex))
+            {
+                index = endIndex;
+                continue;
+            }
+
+            output.Append(rtf[index]);
+        }
+
+        return output.ToString();
+    }
+
+    private static bool TryGetIgnoredGroupEnd(
+        string rtf,
+        int groupStart,
+        HashSet<string> ignoredDestinations,
+        out int groupEnd)
+    {
+        groupEnd = groupStart;
+        var index = groupStart + 1;
+        if (index < rtf.Length && rtf[index] == '\\' && index + 1 < rtf.Length && rtf[index + 1] == '*')
+        {
+            index += 2;
+        }
+
+        if (index >= rtf.Length || rtf[index] != '\\')
+        {
+            return false;
+        }
+
+        index++;
+        var wordStart = index;
+        while (index < rtf.Length && char.IsLetter(rtf[index]))
+        {
+            index++;
+        }
+
+        if (!ignoredDestinations.Contains(rtf[wordStart..index]))
+        {
+            return false;
+        }
+
+        var depth = 0;
+        for (index = groupStart; index < rtf.Length; index++)
+        {
+            if (rtf[index] == '\\')
+            {
+                index++;
+                continue;
+            }
+
+            if (rtf[index] == '{')
+            {
+                depth++;
+            }
+            else if (rtf[index] == '}' && --depth == 0)
+            {
+                groupEnd = index;
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
