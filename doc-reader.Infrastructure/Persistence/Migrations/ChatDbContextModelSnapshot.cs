@@ -150,6 +150,46 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.AuditEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Changes")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("EntityId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("OccurredAtUtc", "Id");
+
+                    b.ToTable("audit_events", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AuthSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -218,6 +258,9 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("DocumentAccessTracked")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("DocumentsSearched")
                         .HasColumnType("integer");
 
@@ -249,6 +292,79 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("chat_messages", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AccessVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.HasIndex("RelativePath")
+                        .IsUnique();
+
+                    b.ToTable("documents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentGroupAccess", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DocumentId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("document_group_access", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentUserAccess", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DocumentId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("document_user_access", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.GroupMembership", b =>
                 {
                     b.Property<Guid>("GroupId")
@@ -267,6 +383,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("group_memberships", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.MessageDocumentReference", b =>
+                {
+                    b.Property<long>("MessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("MessageId", "DocumentId");
+
+                    b.HasIndex("DocumentId");
+
+                    b.ToTable("message_document_references", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AppUser", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.AppRole", null)
@@ -274,6 +405,14 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .HasForeignKey("Role")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AuditEvent", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.AuthSession", b =>
@@ -304,6 +443,45 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Navigation("Chat");
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentGroupAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany("Groups")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentUserAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany("Users")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.GroupMembership", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
@@ -319,9 +497,36 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.MessageDocumentReference", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.ChatMessage", null)
+                        .WithMany("DocumentReferences")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.Chat", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.ChatMessage", b =>
+                {
+                    b.Navigation("DocumentReferences");
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
+                {
+                    b.Navigation("Groups");
+
+                    b.Navigation("Users");
                 });
 #pragma warning restore 612, 618
         }

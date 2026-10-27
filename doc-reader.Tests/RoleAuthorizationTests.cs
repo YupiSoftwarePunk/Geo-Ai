@@ -27,6 +27,7 @@ public sealed class RoleAuthorizationTests
     public void CapabilityMatrixHasNoImplicitSuperuserOrUnknownRoleAccess(string? role, bool chat, bool management, bool knowledge, bool audit)
     {
         Assert.Equal(chat, Permissions.Allows(role, Permissions.UseOwnChats));
+        Assert.Equal(chat, Permissions.Allows(role, Permissions.ReadAssignedDocuments));
         Assert.Equal(management, Permissions.Allows(role, Permissions.ManageUsers));
         Assert.Equal(management, Permissions.Allows(role, Permissions.ManageAgents));
         Assert.Equal(management, Permissions.Allows(role, Permissions.ManageSettings));

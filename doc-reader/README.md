@@ -12,7 +12,7 @@ OpenAPI: `GET /openapi/v1.json`; [получение схемы, экспорт 
 
 PostgreSQL: [конфигурация EF, secret files и команды миграций](../doc-reader.Infrastructure/Persistence/README.md).
 
-Роли: [матрица полномочий по разделу 7 ТЗ](../doc-reader.Application/Authorization/README.md). Системный администратор не получает автоматического доступа к чужой истории. Чтение общей папки документов временно закрыто: `useDocuments=true` возвращает 403/access_denied до реализации адресного каталога/ACL. Обычный чат с `useDocuments=false` работает.
+Роли: [матрица полномочий по разделу 7 ТЗ](../doc-reader.Application/Authorization/README.md). Системный администратор не получает автоматического доступа к чужой истории или документам. `useDocuments=true` работает для явно зарегистрированных и назначенных документов; [команды регистрации, отзыва доступа и работа с историей](../doc-reader.Infrastructure/Documents/README.md). Незарегистрированная общая папка остаётся закрытой.
 
 Backend — ASP.NET Core **.NET 10**. Frontend для сборки, запуска и проверки API не требуется.
 
@@ -28,7 +28,7 @@ dotnet build doc-reader.slnx --no-restore
 dotnet test doc-reader.slnx --no-build --no-restore
 ```
 
-Обычные тесты не требуют PostgreSQL, Docker, Ollama или Qdrant. Четыре теста миграций с категорией `PostgreSQL` при этом явно пропускаются; для их запуска на одноразовой БД используйте `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1`. [Схема и сценарии проверок](../doc-reader.Infrastructure/Persistence/README.md). Отдельный smoke-тест API с настоящей временной PostgreSQL описан ниже.
+Обычные тесты не требуют PostgreSQL, Docker, Ollama или Qdrant. Одиннадцать интеграционных тестов категории `PostgreSQL` при этом явно пропускаются; `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` запускает их на одноразовых PostgreSQL/Qdrant с синтетической моделью. [Схема и сценарии проверок](../doc-reader.Infrastructure/Persistence/README.md). Отдельный smoke-тест API описан ниже.
 
 ## Запуск backend через Docker Compose
 

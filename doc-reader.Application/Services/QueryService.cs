@@ -15,7 +15,10 @@ public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary libr
         var documents = await library.LoadAsync(token);
         if (documents.Count == 0)
             throw new NoReadableDocumentsException("No readable documents were found in the documents directory.");
-        var answer = await answers.QueryDocumentsAsync(prompt, documents, token);
-        return new QueryResponse(answer, true, documents.Count, documents.Select(document => document.Source).ToArray());
+        await library.ValidateAsync(documents, token);
+        var answer = await answers.AnswerInConversationAsync(prompt, [], true, documents, cancellationToken: token);
+        await library.ValidateAsync(documents, token);
+        if (answer.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
+        return new QueryResponse(answer.Answer, true, documents.Count, answer.Sources);
     }
 }

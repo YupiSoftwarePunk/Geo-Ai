@@ -13,6 +13,10 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<AppRole> Roles => Set<AppRole>();
     public DbSet<AppGroup> Groups => Set<AppGroup>();
     public DbSet<GroupMembership> GroupMemberships => Set<GroupMembership>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentUserAccess> DocumentUserAccess => Set<DocumentUserAccess>();
+    public DbSet<DocumentGroupAccess> DocumentGroupAccess => Set<DocumentGroupAccess>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -100,6 +104,53 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.Property(message => message.Sources).HasColumnType("text[]").IsRequired();
             entity.Property(message => message.Error).HasMaxLength(2000);
             entity.HasIndex(message => new { message.ChatId, message.Id });
+            entity.HasMany(message => message.DocumentReferences).WithOne().HasForeignKey(reference => reference.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Document>(entity =>
+        {
+            entity.ToTable("documents", table =>
+            {
+                table.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
+                table.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+            });
+            entity.HasKey(document => document.Id);
+            entity.Property(document => document.RelativePath).HasColumnType("text").IsRequired();
+            entity.HasIndex(document => document.RelativePath).IsUnique();
+            entity.Property(document => document.ContentHash).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.AccessVersion).IsConcurrencyToken();
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(document => document.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(document => document.Users).WithOne().HasForeignKey(access => access.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(document => document.Groups).WithOne().HasForeignKey(access => access.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DocumentUserAccess>(entity =>
+        {
+            entity.ToTable("document_user_access");
+            entity.HasKey(access => new { access.DocumentId, access.UserId });
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(access => access.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DocumentGroupAccess>(entity =>
+        {
+            entity.ToTable("document_group_access");
+            entity.HasKey(access => new { access.DocumentId, access.GroupId });
+            entity.HasOne<AppGroup>().WithMany().HasForeignKey(access => access.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MessageDocumentReference>(entity =>
+        {
+            entity.ToTable("message_document_references");
+            entity.HasKey(reference => new { reference.MessageId, reference.DocumentId });
+            entity.HasOne<Document>().WithMany().HasForeignKey(reference => reference.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AuditEvent>(entity =>
+        {
+            entity.ToTable("audit_events");
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.Action).HasColumnType("text").IsRequired();
+            entity.Property(entry => entry.EntityType).HasColumnType("text").IsRequired();
+            entity.Property(entry => entry.EntityId).HasColumnType("text").IsRequired();
+            entity.Property(entry => entry.RequestId).HasMaxLength(64);
+            entity.Property(entry => entry.Changes).HasColumnType("jsonb");
+            entity.HasIndex(entry => new { entry.OccurredAtUtc, entry.Id });
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(entry => entry.ActorUserId).OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

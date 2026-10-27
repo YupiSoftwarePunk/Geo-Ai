@@ -9,7 +9,10 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $containerName = 'geo-ai-migration-test-' + [Guid]::NewGuid().ToString('N')
 $databaseRunning = $false
+$vectorName = 'geo-ai-document-vector-test-' + [Guid]::NewGuid().ToString('N')
+$vectorRunning = $false
 $previousConnection = [Environment]::GetEnvironmentVariable('GEO_AI_TEST_POSTGRES')
+$previousVectorPort = [Environment]::GetEnvironmentVariable('GEO_AI_TEST_QDRANT_GRPC_PORT')
 
 try {
     & docker run --detach --rm --name $containerName --publish '127.0.0.1::5432' `
@@ -28,6 +31,26 @@ try {
     }
     if (-not $ready) { throw 'Test PostgreSQL did not become ready.' }
 
+    & docker run --detach --rm --name $vectorName --publish '127.0.0.1::6333' --publish '127.0.0.1::6334' `
+        'qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not start the isolated Qdrant container.' }
+    $vectorRunning = $true
+    $published = & docker port $vectorName '6334/tcp'
+    if ($LASTEXITCODE -ne 0 -or $published -notmatch ':(\d+)$') { throw 'Could not determine Qdrant gRPC port.' }
+    $env:GEO_AI_TEST_QDRANT_GRPC_PORT = $Matches[1]
+    $published = & docker port $vectorName '6333/tcp'
+    if ($LASTEXITCODE -ne 0 -or $published -notmatch ':(\d+)$') { throw 'Could not determine Qdrant HTTP port.' }
+    $vectorHttpPort = $Matches[1]
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+        try {
+            $probe = Invoke-WebRequest "http://127.0.0.1:$vectorHttpPort/healthz" -TimeoutSec 2
+            if ($probe.StatusCode -eq 200) { $ready = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $ready) { throw 'Test Qdrant did not become ready.' }
+
     $env:GEO_AI_TEST_POSTGRES = "Host=127.0.0.1;Port=$databasePort;Database=audit;Username=audit;Password=migration-audit-only-password;Timeout=5;Command Timeout=30;Pooling=false"
     & dotnet test (Join-Path $repoRoot 'doc-reader.Tests/doc-reader.Tests.csproj') `
         --configuration $Configuration --no-restore --nologo --filter 'Category=PostgreSQL' `
@@ -38,9 +61,11 @@ try {
     if ([int]$counters.total -eq 0 -or $counters.executed -ne $counters.total -or $counters.passed -ne $counters.total) {
         throw 'All PostgreSQL tests must execute and pass; skipped or missing tests are not acceptance evidence.'
     }
-    Write-Output 'PASS: empty PostgreSQL migrated; legacy users, sessions and messages preserved; repeated migrations retain data; role/membership constraints and cascades verified; failed DDL migration rolled back and retried.'
+    Write-Output 'PASS: PostgreSQL migrations, document user/group/owner ACL, maintenance authentication, atomic audit, revoked and legacy history, protected rollback, real Qdrant cross-user isolation and revocation before/after model generation. The model is synthetic; all database/vector services are disposable.'
 }
 finally {
     [Environment]::SetEnvironmentVariable('GEO_AI_TEST_POSTGRES', $previousConnection)
+    [Environment]::SetEnvironmentVariable('GEO_AI_TEST_QDRANT_GRPC_PORT', $previousVectorPort)
+    if ($vectorRunning) { & docker stop $vectorName | Out-Null }
     if ($databaseRunning) { & docker stop $containerName | Out-Null }
 }

@@ -3,6 +3,7 @@ using doc_reader.Infrastructure.Persistence;
 using doc_reader.Domain.Entities;
 using doc_reader.Application.Contracts;
 using Microsoft.EntityFrameworkCore;
+using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Infrastructure.Persistence;
 
@@ -20,7 +21,8 @@ public sealed class EfChatStore(ChatDbContext database) : IChatStore
     public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token)
     {
         if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.UserId == ownerId, token)) return null;
-        var query = database.ChatMessages.AsNoTracking().Where(message => message.ChatId == chatId);
+        if (await LegacyTaintAsync(chatId, token)) throw new ResourceAccessDeniedException();
+        var query = database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences).Where(message => message.ChatId == chatId);
         if (beforeId.HasValue) query = query.Where(message => message.Id < beforeId.Value);
         var messages = await query.OrderByDescending(message => message.Id).Take(limit).ToListAsync(token);
         messages.Reverse();
@@ -32,7 +34,8 @@ public sealed class EfChatStore(ChatDbContext database) : IChatStore
 
     public async Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid chatId, long excludedMessageId, int limit, CancellationToken token)
     {
-        var messages = await database.ChatMessages.AsNoTracking()
+        if (await LegacyTaintAsync(chatId, token)) return [];
+        var messages = await database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences)
             .Where(message => message.ChatId == chatId && message.Id != excludedMessageId && message.Status == ChatMessageStatus.Completed)
             .OrderByDescending(message => message.Id).Take(limit).ToListAsync(token);
         messages.Reverse();
@@ -40,6 +43,8 @@ public sealed class EfChatStore(ChatDbContext database) : IChatStore
     }
 
     public void Add(Chat chat) => database.Chats.Add(chat);
+    private Task<bool> LegacyTaintAsync(Guid chatId, CancellationToken token) => database.ChatMessages.AnyAsync(message =>
+        message.ChatId == chatId && !message.DocumentAccessTracked && (message.UsedDocuments || message.Sources.Length > 0), token);
     public void AddMessages(params ChatMessage[] messages) => database.ChatMessages.AddRange(messages);
     public void Remove(Chat chat) => database.Chats.Remove(chat);
     public async Task SaveAsync(CancellationToken token) => await database.SaveChangesAsync(token);

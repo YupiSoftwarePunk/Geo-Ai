@@ -112,6 +112,13 @@ try {
     'The synthetic inspection code for the test pump is GEO-74219. Its test pressure is 17 bar.' |
         & docker exec -i $backendName sh -c 'cat > /tmp/audit-documents/audit.txt'
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare synthetic document.' }
+    # Register this test file explicitly; the administrator role alone grants no document read access.
+    'audit-only-password' | & docker exec -i $backendName sh -c 'umask 077; cat > /tmp/document-admin.secret'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the temporary maintenance credential.' }
+    $auditAccount = Invoke-AuditApi '/api/auth/me'
+    & docker exec --env DOCUMENT_ADMIN_PASSWORD_FILE=/tmp/document-admin.secret $backendName `
+        dotnet /audit/doc-reader.dll documents register --username audit --file audit.txt --owner "$($auditAccount.id)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not register the explicitly owned test document.' }
     $ragChat = Invoke-AuditApi '/api/chats' 201 POST @{ title = 'Real RAG audit' }
     $timer.Restart()
     $answer = Invoke-AuditApi "/api/chats/$($ragChat.id)/messages" 200 POST @{

@@ -204,7 +204,7 @@ public sealed class ApplicationServicesTests
         Assert.Equal("admin", state.Users.Single().Role);
     }
 
-    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default);
+    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments());
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
         new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
 
@@ -214,6 +214,9 @@ public sealed class ApplicationServicesTests
         public int Loads { get; private set; }
         public IReadOnlyList<string> SupportedExtensions => [".txt"];
         public Task<IReadOnlyList<SourceDocument>> LoadAsync(CancellationToken cancellationToken) { Loads++; return Task.FromResult(Documents); }
+        public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token) => Task.CompletedTask;
+        public Task EnsureHistoryReadableAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => Task.CompletedTask;
+        public Task<IReadOnlyList<ChatMessage>> FilterHistoryAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => Task.FromResult(messages);
     }
 
     internal sealed class FakeGenerator : IAnswerGenerator
@@ -266,6 +269,7 @@ public sealed class ApplicationServicesTests
         public Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token) { DeletionTransactions++; return Task.FromResult<IStoreTransaction>(this); }
         public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) => FindByIdAsync(id, token);
         public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => Task.FromResult(Users.Any(user => user.Id != id && user.Role == "admin"));
+        public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => Task.FromResult(false);
         public Task DeleteAsync(AppUser user, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
         public Task CommitAsync(CancellationToken token) { TransactionCommitted = true; return Task.CompletedTask; }
         public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }

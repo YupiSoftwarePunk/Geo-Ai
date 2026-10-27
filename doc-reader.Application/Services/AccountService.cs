@@ -11,7 +11,7 @@ using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AccountService(IAccountStore store, IChatStore chats, IUserPasswordHasher passwords, ICurrentUser currentUser, PaginationOptions pagination)
+public sealed class AccountService(IAccountStore store, IChatStore chats, IUserPasswordHasher passwords, ICurrentUser currentUser, PaginationOptions pagination, IDocumentLibrary library)
 {
     public static UserResponse ToResponse(AppUser user) => new(user.Id, user.Username, user.Role, user.CreatedAtUtc);
 
@@ -99,6 +99,7 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         if (userId != currentUser.UserId) return null;
         var limit = pagination.GetLimit(page.Limit);
         var messages = await chats.GetMessagesAsync(userId, chatId, page.GetBeforeId(), limit + 1, token);
+        if (messages is not null) await library.EnsureHistoryReadableAsync(messages, token);
         return messages is null ? null : PageResult.FromMessages(messages, limit, ChatService.ToResponse);
     }
     public async Task<DeleteAccountResult> DeleteAsync(Guid userId, CancellationToken token)
@@ -108,6 +109,7 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         var user = await store.FindForDeletionAsync(userId, token);
         if (user is null) return DeleteAccountResult.NotFound;
         if (user.Role == SystemRoles.SystemAdmin && !await store.OtherAdminExistsAsync(userId, token)) return DeleteAccountResult.LastAdministrator;
+        if (await store.HasOwnedDocumentsAsync(userId, token)) return DeleteAccountResult.OwnedDocuments;
         await store.DeleteAsync(user, token);
         await transaction.CommitAsync(token);
         return DeleteAccountResult.Deleted;

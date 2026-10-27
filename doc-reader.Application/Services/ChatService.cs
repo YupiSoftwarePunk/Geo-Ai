@@ -57,6 +57,7 @@ public sealed class ChatService(
     {
         var limit = pagination.GetLimit(page.Limit);
         var messages = await store.GetMessagesAsync(CurrentUserId, chatId, page.GetBeforeId(), limit + 1, cancellationToken);
+        if (messages is not null) await documentLibrary.EnsureHistoryReadableAsync(messages, cancellationToken);
         return messages is null ? null : PageResult.FromMessages(messages, limit, ToResponse);
     }
     public async Task<ChatMessageResponse?> SendMessageAsync(
@@ -85,7 +86,8 @@ public sealed class ChatService(
                 Content = prompt,
                 CreatedAtUtc = DateTime.UtcNow,
                 UsedDocuments = useDocuments,
-                Status = ChatMessageStatus.Completed
+                Status = ChatMessageStatus.Completed,
+                DocumentAccessTracked = true
             };
             var assistantMessage = new ChatMessage
             {
@@ -94,7 +96,8 @@ public sealed class ChatService(
                 Content = string.Empty,
                 CreatedAtUtc = DateTime.UtcNow,
                 UsedDocuments = useDocuments,
-                Status = ChatMessageStatus.Pending
+                Status = ChatMessageStatus.Pending,
+                DocumentAccessTracked = true
             };
 
             store.AddMessages(userMessage, assistantMessage);
@@ -108,7 +111,8 @@ public sealed class ChatService(
 
             try
             {
-                var historyEntities = await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken);
+                var historyEntities = await documentLibrary.FilterHistoryAsync(
+                    await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken), cancellationToken);
                 var history = historyEntities
                     .Select(message => new ConversationTurn(
                         message.Role == ChatMessageRole.Assistant ? "assistant" : "user",
@@ -126,6 +130,15 @@ public sealed class ChatService(
                     }
                 }
 
+                await documentLibrary.EnsureHistoryReadableAsync(historyEntities, cancellationToken);
+                if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, cancellationToken);
+                var references = historyEntities.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId).Distinct().ToArray();
+                foreach (var id in references)
+                {
+                    userMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = userMessage.Id });
+                    assistantMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = assistantMessage.Id });
+                }
+
                 var result = await rag.AnswerInConversationAsync(
                     prompt,
                     history,
@@ -133,6 +146,16 @@ public sealed class ChatService(
                     documents,
                     contextTokens,
                     cancellationToken);
+
+                await documentLibrary.EnsureHistoryReadableAsync(historyEntities, cancellationToken);
+                if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, cancellationToken);
+                if (result.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
+                foreach (var id in documents.Where(document => document.DocumentId.HasValue && result.Sources.Contains(document.Source))
+                    .Select(document => document.DocumentId!.Value).Except(references).Distinct())
+                {
+                    userMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = userMessage.Id });
+                    assistantMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = assistantMessage.Id });
+                }
 
                 assistantMessage.Content = result.Answer;
                 assistantMessage.UsedDocuments = result.UsedDocuments;

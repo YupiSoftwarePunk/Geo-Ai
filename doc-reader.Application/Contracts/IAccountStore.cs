@@ -17,5 +17,6 @@ public interface IAccountStore
     Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token);
     Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token);
     Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token);
+    Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token);
     Task DeleteAsync(AppUser user, CancellationToken token);
 }

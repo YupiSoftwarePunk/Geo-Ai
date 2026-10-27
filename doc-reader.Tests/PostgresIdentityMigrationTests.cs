@@ -23,7 +23,7 @@ public sealed class PostgreSqlFactAttribute : FactAttribute
 public sealed class PostgresIdentityMigrationTests
 {
     private const string LegacyMigration = "20261020084057_AccountsAndChatOwnership";
-    private const string CurrentMigration = "20261027105519_SpecificationRolesAndAccess";
+    private const string CurrentMigration = "20261027114526_DocumentAccessAndProvenance";
 
     [PostgreSqlFact]
     public async Task EmptyDatabaseEnforcesMembershipAndRoleConstraintsAndPersistsAcrossContexts()
@@ -87,7 +87,7 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Equal(3, await database.GroupMemberships.CountAsync());
             Assert.Equal(2, await database.Groups.CountAsync());
             Assert.Equal(2, await database.Users.CountAsync());
-            Assert.Equal(4, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(5, (await database.Database.GetAppliedMigrationsAsync()).Count());
 
             // An explicit transaction rolls back both the group and its membership.
             await using (var transaction = await database.Database.BeginTransactionAsync())
@@ -144,8 +144,13 @@ public sealed class PostgresIdentityMigrationTests
             database.Users.AddRange(admin, user);
             database.Chats.AddRange(chat, legacyChat);
             database.AuthSessions.Add(session);
-            database.ChatMessages.Add(message);
             await database.SaveChangesAsync();
+            // Seed the old schema using only columns that existed in that version.
+            await database.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO chat_messages ("Id", "ChatId", "Role", "Content", "CreatedAtUtc", "UsedDocuments", "DocumentsSearched", "Sources", "Status")
+                VALUES ({message.Id}, {message.ChatId}, {message.Role.ToString()}, {message.Content}, {message.CreatedAtUtc},
+                    {message.UsedDocuments}, {message.DocumentsSearched}, {message.Sources}, {message.Status.ToString()})
+                """);
             await database.Database.MigrateAsync();
         }
 
@@ -214,7 +219,7 @@ public sealed class PostgresIdentityMigrationTests
         }
         await database.Database.ExecuteSqlRawAsync("DROP TABLE roles");
         await database.Database.MigrateAsync();
-        Assert.Equal(4, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(5, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         Assert.Single(await database.Users.ToArrayAsync());
     }
@@ -245,6 +250,8 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Single(await database.GroupMemberships.ToArrayAsync());
             Assert.Equal("user", (await database.Users.SingleAsync(item => item.Id == user.Id)).Role);
             Assert.Equal("admin", (await database.Users.SingleAsync(item => item.Id == admin.Id)).Role);
+            // Remove only the later empty document schema before exercising the role migration's own Down.
+            await database.GetService<IMigrator>().MigrateAsync("20261027105519_SpecificationRolesAndAccess");
             var error = await Assert.ThrowsAsync<PostgresException>(() => database.GetService<IMigrator>().MigrateAsync(previous));
             Assert.Equal(PostgresErrorCodes.RestrictViolation, error.SqlState);
         }
@@ -269,7 +276,7 @@ public sealed class PostgresIdentityMigrationTests
 
     private static GroupMembership Membership(Guid userId, Guid groupId) => new() { UserId = userId, GroupId = groupId };
 
-    private sealed class IsolatedDatabase(string adminConnection, string name) : IAsyncDisposable
+    internal sealed class IsolatedDatabase(string adminConnection, string name) : IAsyncDisposable
     {
         public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(adminConnection) { Database = name, Pooling = false }.ConnectionString;
 

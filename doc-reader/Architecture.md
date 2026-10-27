@@ -87,6 +87,8 @@ flowchart LR
 
 ## Миграции и запуск
 
+Адресные документы: Domain содержит Document/назначения, MessageDocumentReference и AuditEvent; Application — порты каталога/чтения/валидации и DocumentCatalogService. Infrastructure реализует SQL-проверки, снимки файлов и фильтр Qdrant. API/Commands содержит только серверную точку входа обслуживания с аутентификацией администратора; правила и аудит не находятся в парсере аргументов. [Сценарии и ограничения](../doc-reader.Infrastructure/Documents/README.md).
+
 Модель ролей и возможностей разделена по слоям: Domain/Authorization/SystemRoles, Application/Authorization/Permissions, API/Authentication/AuthorizationConfiguration. Пять ролей раздела 7 ТЗ сохраняются новой миграцией SpecificationRolesAndAccess. Право управлять системой не означает доступ к чужой истории; ресурсные ACL будут добавлены с соответствующими сущностями. [Матрица и ограничения](../doc-reader.Application/Authorization/README.md).
 
 DbContext, factory, миграции и snapshot находятся в одной сборке Infrastructure. При переносе слоёв исходные две миграции и их SQL сохранились. BE-03 добавляет последовательные миграции: `UsersGroupsAndRoles` создаёт роли, группы и членство, связывая существующее поле роли пользователя со справочником. Domain содержит `AppRole`, `AppGroup`, `GroupMembership` без зависимости от EF; DTO и HTTP-маршруты этим шагом не меняются. `ArchitectureTests` проверяет `HasPendingModelChanges() == false` и историю миграций без подключения к БД. Подробные ограничения и проверки — [схема PostgreSQL](../doc-reader.Infrastructure/Persistence/README.md).

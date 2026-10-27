@@ -56,6 +56,7 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
     public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) =>
         database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(token);
     public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => database.Users.AnyAsync(user => user.Id != id && user.Role == SystemRoles.SystemAdmin, token);
+    public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => database.Documents.AnyAsync(document => document.OwnerId == id, token);
     public async Task DeleteAsync(AppUser user, CancellationToken token)
     {
         await database.Chats.Where(chat => chat.UserId == user.Id).ExecuteDeleteAsync(token);
