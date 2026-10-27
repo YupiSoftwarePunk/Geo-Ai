@@ -110,6 +110,7 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         if (user is null) return DeleteAccountResult.NotFound;
         if (user.Role == SystemRoles.SystemAdmin && !await store.OtherAdminExistsAsync(userId, token)) return DeleteAccountResult.LastAdministrator;
         if (await store.HasOwnedDocumentsAsync(userId, token)) return DeleteAccountResult.OwnedDocuments;
+        if (await store.HasAuthoredConfigurationAsync(userId, token)) return DeleteAccountResult.AuthoredConfiguration;
         await store.DeleteAsync(user, token);
         await transaction.CommitAsync(token);
         return DeleteAccountResult.Deleted;

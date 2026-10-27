@@ -1,0 +1,87 @@
+using System.Text.Json;
+using doc_reader.Application.Authorization;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Exceptions;
+using doc_reader.Domain.Authorization;
+using doc_reader.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace doc_reader.Infrastructure.Persistence;
+
+public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentConfigurationStore
+{
+    private static readonly string[] UserRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.UseAssignedAgents)).ToArray();
+
+    public async Task<AgentVersion> SaveAsync(Guid actorId, Guid? agentId, AgentVersion configuration, string requestId, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
+        Agent agent;
+        long number;
+        if (agentId is null)
+        {
+            agent = new Agent();
+            database.Agents.Add(agent);
+            number = 1;
+        }
+        else
+        {
+            agent = await database.Agents.FromSqlInterpolated($"SELECT * FROM agents WHERE \"Id\" = {agentId.Value} FOR UPDATE")
+                .SingleOrDefaultAsync(token) ?? throw new KeyNotFoundException("Agent not found.");
+            number = checked((await database.AgentVersions.Where(version => version.AgentId == agent.Id)
+                .MaxAsync(version => (long?)version.Number, token) ?? 0) + 1);
+            await database.AgentUserAccess.Where(access => access.AgentId == agent.Id).ExecuteDeleteAsync(token);
+            await database.AgentGroupAccess.Where(access => access.AgentId == agent.Id).ExecuteDeleteAsync(token);
+            foreach (var entry in database.ChangeTracker.Entries<AgentUserAccess>().Where(entry => entry.Entity.AgentId == agent.Id).ToArray()) entry.State = EntityState.Detached;
+            foreach (var entry in database.ChangeTracker.Entries<AgentGroupAccess>().Where(entry => entry.Entity.AgentId == agent.Id).ToArray()) entry.State = EntityState.Detached;
+            agent.Users.Clear(); agent.Groups.Clear();
+        }
+        configuration.Id = Guid.NewGuid();
+        configuration.AgentId = agent.Id;
+        configuration.Number = number;
+        configuration.UpdatedByUserId = actorId;
+        configuration.UpdatedAtUtc = DateTime.UtcNow;
+        database.AgentVersions.Add(configuration);
+        database.AgentUserAccess.AddRange(configuration.UserIds.Distinct().Select(id => new AgentUserAccess { AgentId = agent.Id, UserId = id }));
+        database.AgentGroupAccess.AddRange(configuration.GroupIds.Distinct().Select(id => new AgentGroupAccess { AgentId = agent.Id, GroupId = id }));
+        database.AuditEvents.Add(new AuditEvent
+        {
+            ActorUserId = actorId,
+            EntityType = "agent",
+            EntityId = agent.Id.ToString(),
+            Action = "agent.configuration_saved",
+            RequestId = requestId,
+            Changes = JsonSerializer.Serialize(new
+            {
+                VersionId = configuration.Id,
+                Number = number,
+                configuration.Status,
+                configuration.UserIds,
+                configuration.GroupIds,
+                KnowledgeSourceIds = configuration.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray()
+            })
+        });
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return configuration;
+    }
+
+    public async Task<IReadOnlyList<AgentVersion>> GetVersionsAsync(Guid actorId, Guid agentId, CancellationToken token)
+    {
+        if (!await database.Users.AnyAsync(user => user.Id == actorId && user.Role == SystemRoles.SystemAdmin, token))
+            throw new ResourceAccessDeniedException();
+        return await database.AgentVersions.AsNoTracking().Include(version => version.KnowledgeSources)
+            .Where(version => version.AgentId == agentId && database.Users.Any(user => user.Id == actorId && user.Role == SystemRoles.SystemAdmin))
+            .OrderBy(version => version.Number).ToArrayAsync(token);
+    }
+
+    public Task<AgentVersion?> GetAvailableAsync(Guid userId, Guid agentId, CancellationToken token) =>
+        database.AgentVersions.AsNoTracking().Include(version => version.KnowledgeSources)
+            .Where(version => version.AgentId == agentId && version.Status == AgentState.Active &&
+                !database.AgentVersions.Any(newer => newer.AgentId == agentId && newer.Number > version.Number) &&
+                database.Users.Any(user => user.Id == userId && UserRoles.Contains(user.Role)) &&
+                (database.AgentUserAccess.Any(access => access.AgentId == agentId && access.UserId == userId) ||
+                 database.AgentGroupAccess.Any(access => access.AgentId == agentId &&
+                     database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))))
+            .SingleOrDefaultAsync(token);
+}

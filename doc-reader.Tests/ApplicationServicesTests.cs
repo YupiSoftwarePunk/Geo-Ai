@@ -191,6 +191,20 @@ public sealed class ApplicationServicesTests
     }
 
     [Fact]
+    public async Task ConfigurationAuthorIsRetainedWithoutDeletingTheirAccountOrCommitting()
+    {
+        var state = new State();
+        var service = Accounts(state);
+        var author = await service.CreateAsync("author", "valid-test-password", "admin", default);
+        await service.CreateAsync("other-admin", "valid-test-password", "admin", default);
+        state.ConfigurationAuthorId = author!.Id;
+        Assert.Equal(DeleteAccountResult.AuthoredConfiguration, await service.DeleteAsync(author.Id, default));
+        Assert.Equal(2, state.Users.Count);
+        Assert.False(state.TransactionCommitted);
+        Assert.True(state.TransactionDisposed);
+    }
+
+    [Fact]
     public async Task BootstrapRequiresSafeCredentialsOnlyForEmptyStore()
     {
         var state = new State();
@@ -270,6 +284,8 @@ public sealed class ApplicationServicesTests
         public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) => FindByIdAsync(id, token);
         public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => Task.FromResult(Users.Any(user => user.Id != id && user.Role == "admin"));
         public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => Task.FromResult(false);
+        public Guid? ConfigurationAuthorId { get; set; }
+        public Task<bool> HasAuthoredConfigurationAsync(Guid id, CancellationToken token) => Task.FromResult(ConfigurationAuthorId == id);
         public Task DeleteAsync(AppUser user, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
         public Task CommitAsync(CancellationToken token) { TransactionCommitted = true; return Task.CompletedTask; }
         public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }

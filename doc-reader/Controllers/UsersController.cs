@@ -73,6 +73,7 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
             DeleteAccountResult.OwnAccount => ApiErrors.ToResult(HttpContext, ApiErrors.OwnAccountDeletion),
             DeleteAccountResult.LastAdministrator => ApiErrors.ToResult(HttpContext, ApiErrors.LastAdministrator),
             DeleteAccountResult.OwnedDocuments => ApiErrors.ToResult(HttpContext, ApiErrors.UserOwnsDocuments),
+            DeleteAccountResult.AuthoredConfiguration => ApiErrors.ToResult(HttpContext, ApiErrors.UserHasConfigurationHistory),
             _ => throw new InvalidOperationException("Unknown account deletion result.")
         };
 }

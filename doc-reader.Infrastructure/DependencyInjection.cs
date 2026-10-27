@@ -18,6 +18,8 @@ public static class DependencyInjection
         services.AddSingleton<IAnswerGenerator>(provider => new RagPipeline(options, provider.GetRequiredService<IDocumentScopeValidator>()));
         services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
         services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
+        services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
+        services.AddScoped<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddSingleton<IDocumentContentReader, DocumentContentReader>();
         services.AddSingleton<IDocumentScopeValidator, DocumentScopeValidator>();
         services.AddScoped<IChatStore, EfChatStore>();

@@ -71,6 +71,20 @@ public sealed class ApiErrorHttpTests
     }
 
     [Fact]
+    public async Task ConfigurationAuthorDeletionReturnsSafeConflictAndPreservesTheAccount()
+    {
+        await using var host = await TestHost.StartAsync();
+        await host.LoginAsync();
+        var author = new AppUser { Username = "author", NormalizedUsername = "AUTHOR", Role = "admin", PasswordHash = "not-used" };
+        host.State.Users.Add(author);
+        host.State.ConfigurationAuthorId = author.Id;
+        using var response = await host.SendAsync(HttpMethod.Delete, $"/api/users/{author.Id}");
+        await AssertErrorAsync(response, 409, "user_has_configuration_history");
+        Assert.Contains(author, host.State.Users);
+        Assert.False(host.State.TransactionCommitted);
+    }
+
+    [Fact]
     public async Task CsrfRejectionHasStableCode()
     {
         await using var host = await TestHost.StartAsync();

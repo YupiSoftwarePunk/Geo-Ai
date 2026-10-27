@@ -22,6 +22,156 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.Agent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("agents", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_agents_id", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentGroupAccess", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("agent_group_access", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentUserAccess", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("agent_user_access", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<string[]>("AllowedTools")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int?>("ContextTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<Guid[]>("GroupIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int?>("MaxOutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Number")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ResponseFormat")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SystemInstructions")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double?>("Temperature")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("UserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("AgentId", "Id");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("AgentId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("agent_versions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_agent_versions_model", "btrim(\"Model\") <> ''");
+
+                            t.HasCheckConstraint("CK_agent_versions_name", "btrim(\"Name\") <> ''");
+
+                            t.HasCheckConstraint("CK_agent_versions_number", "\"Number\" > 0");
+
+                            t.HasCheckConstraint("CK_agent_versions_parameters", "(\"ContextTokens\" IS NULL OR \"ContextTokens\" > 0) AND (\"MaxOutputTokens\" IS NULL OR \"MaxOutputTokens\" > 0) AND (\"Temperature\" IS NULL OR (\"Temperature\" >= 0 AND \"Temperature\" < 'Infinity'::float8))");
+
+                            t.HasCheckConstraint("CK_agent_versions_response_format", "btrim(\"ResponseFormat\") <> ''");
+
+                            t.HasCheckConstraint("CK_agent_versions_status", "\"Status\" IN ('Draft', 'Active', 'Disabled')");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentVersionKnowledgeSource", b =>
+                {
+                    b.Property<Guid>("AgentVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentVersionId", "KnowledgeSourceId");
+
+                    b.HasIndex("KnowledgeSourceId");
+
+                    b.ToTable("agent_version_knowledge_sources", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AppGroup", b =>
                 {
                     b.Property<Guid>("Id")
@@ -383,6 +533,80 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("group_memberships", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ChangeVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.ToTable("knowledge_sources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_knowledge_sources_id", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_knowledge_sources_name", "btrim(\"Name\") <> ''");
+
+                            t.HasCheckConstraint("CK_knowledge_sources_version", "\"ChangeVersion\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceGroupAccess", b =>
+                {
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("KnowledgeSourceId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("knowledge_source_group_access", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceUserAccess", b =>
+                {
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("KnowledgeSourceId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("knowledge_source_user_access", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.MessageDocumentReference", b =>
                 {
                     b.Property<long>("MessageId")
@@ -396,6 +620,66 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.HasIndex("DocumentId");
 
                     b.ToTable("message_document_references", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentGroupAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany("Groups")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentUserAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany("Users")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentVersion", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany("Versions")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentVersionKnowledgeSource", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AgentVersion", null)
+                        .WithMany("KnowledgeSources")
+                        .HasForeignKey("AgentVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany()
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.AppUser", b =>
@@ -497,6 +781,45 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSource", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceGroupAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany("Groups")
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceUserAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany("Users")
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.MessageDocumentReference", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Document", null)
@@ -512,6 +835,20 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.Agent", b =>
+                {
+                    b.Navigation("Groups");
+
+                    b.Navigation("Users");
+
+                    b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentVersion", b =>
+                {
+                    b.Navigation("KnowledgeSources");
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.Chat", b =>
                 {
                     b.Navigation("Messages");
@@ -523,6 +860,13 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
+                {
+                    b.Navigation("Groups");
+
+                    b.Navigation("Users");
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSource", b =>
                 {
                     b.Navigation("Groups");
 

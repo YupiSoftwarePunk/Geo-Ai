@@ -28,6 +28,7 @@ public sealed class RoleAuthorizationTests
     {
         Assert.Equal(chat, Permissions.Allows(role, Permissions.UseOwnChats));
         Assert.Equal(chat, Permissions.Allows(role, Permissions.ReadAssignedDocuments));
+        Assert.Equal(chat, Permissions.Allows(role, Permissions.UseAssignedAgents));
         Assert.Equal(management, Permissions.Allows(role, Permissions.ManageUsers));
         Assert.Equal(management, Permissions.Allows(role, Permissions.ManageAgents));
         Assert.Equal(management, Permissions.Allows(role, Permissions.ManageSettings));

@@ -57,6 +57,9 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(token);
     public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => database.Users.AnyAsync(user => user.Id != id && user.Role == SystemRoles.SystemAdmin, token);
     public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => database.Documents.AnyAsync(document => document.OwnerId == id, token);
+    public async Task<bool> HasAuthoredConfigurationAsync(Guid id, CancellationToken token) =>
+        await database.AgentVersions.AnyAsync(version => version.UpdatedByUserId == id, token) ||
+        await database.KnowledgeSources.AnyAsync(source => source.UpdatedByUserId == id, token);
     public async Task DeleteAsync(AppUser user, CancellationToken token)
     {
         await database.Chats.Where(chat => chat.UserId == user.Id).ExecuteDeleteAsync(token);

@@ -17,9 +17,17 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<DocumentUserAccess> DocumentUserAccess => Set<DocumentUserAccess>();
     public DbSet<DocumentGroupAccess> DocumentGroupAccess => Set<DocumentGroupAccess>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<AgentVersion> AgentVersions => Set<AgentVersion>();
+    public DbSet<AgentUserAccess> AgentUserAccess => Set<AgentUserAccess>();
+    public DbSet<AgentGroupAccess> AgentGroupAccess => Set<AgentGroupAccess>();
+    public DbSet<KnowledgeSource> KnowledgeSources => Set<KnowledgeSource>();
+    public DbSet<KnowledgeSourceUserAccess> KnowledgeSourceUserAccess => Set<KnowledgeSourceUserAccess>();
+    public DbSet<KnowledgeSourceGroupAccess> KnowledgeSourceGroupAccess => Set<KnowledgeSourceGroupAccess>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        AgentSchema.Configure(modelBuilder);
         var allowedRoles = "IN (" + string.Join(", ", SystemRoles.All.Select(role => "'" + role + "'")) + ")";
         modelBuilder.Entity<AppUser>(entity =>
         {
