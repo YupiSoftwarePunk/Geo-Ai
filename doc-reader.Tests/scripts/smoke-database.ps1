@@ -61,7 +61,7 @@ try {
     if ([int]$counters.total -eq 0 -or $counters.executed -ne $counters.total -or $counters.passed -ne $counters.total) {
         throw 'All PostgreSQL tests must execute and pass; skipped or missing tests are not acceptance evidence.'
     }
-    Write-Output 'PASS: PostgreSQL migrations, agent configuration versions/concurrent edits, source and agent assignments, atomic audit/rollback, document user/group/owner ACL, maintenance authentication, revoked and legacy history, protected rollback, real Qdrant cross-user isolation and revocation before/after model generation. The model is synthetic; all database/vector services are disposable.'
+    Write-Output 'PASS: PostgreSQL migrations, pinned chat-agent versions/legacy HTTP isolation/lossless message IDs, agent configuration versions/concurrent edits, source and agent assignments, atomic audit/rollback, document user/group/owner ACL, maintenance authentication, revoked and legacy history, protected rollback, real Qdrant cross-user isolation and revocation before/after model generation. The model is synthetic; all database/vector services are disposable.'
 }
 finally {
     [Environment]::SetEnvironmentVariable('GEO_AI_TEST_POSTGRES', $previousConnection)

@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentContentReader, DocumentContentReader>();
         services.AddSingleton<IDocumentScopeValidator, DocumentScopeValidator>();
         services.AddScoped<IChatStore, EfChatStore>();
+        services.AddScoped<IAgentChatStore, EfAgentChatStore>();
         services.AddScoped<IAccountStore, EfAccountStore>();
         services.AddScoped<IUserPasswordHasher, UserPasswordHasher>();
         services.AddServiceHealth(probes);

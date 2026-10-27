@@ -88,6 +88,9 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
         {
             entity.ToTable("chats");
             entity.HasKey(chat => chat.Id);
+            entity.ToTable(table => table.HasCheckConstraint("CK_chats_agent_binding", "(\"AgentId\" IS NULL) = (\"AgentVersionId\" IS NULL)"));
+            entity.HasOne<AgentVersion>().WithMany().HasForeignKey(chat => new { chat.AgentId, chat.AgentVersionId })
+                .HasPrincipalKey(version => new { version.AgentId, version.Id }).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<AppUser>().WithMany().HasForeignKey(chat => chat.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.Property(chat => chat.Title).HasMaxLength(200).IsRequired();

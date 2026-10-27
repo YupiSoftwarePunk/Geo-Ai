@@ -134,8 +134,6 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("AgentId", "Id");
-
                     b.HasIndex("UpdatedByUserId");
 
                     b.HasIndex("AgentId", "Number")
@@ -367,6 +365,12 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AgentVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -387,7 +391,12 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("chats", (string)null);
+                    b.HasIndex("AgentId", "AgentVersionId");
+
+                    b.ToTable("chats", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_chats_agent_binding", "(\"AgentId\" IS NULL) = (\"AgentVersionId\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.ChatMessage", b =>
@@ -713,6 +722,12 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.HasOne("doc_reader.Domain.Entities.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("doc_reader.Domain.Entities.AgentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId", "AgentVersionId")
+                        .HasPrincipalKey("AgentId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

@@ -23,7 +23,7 @@ public sealed class PostgreSqlFactAttribute : FactAttribute
 public sealed class PostgresIdentityMigrationTests
 {
     private const string LegacyMigration = "20261020084057_AccountsAndChatOwnership";
-    private const string CurrentMigration = "20261027125421_AgentsAndKnowledgeSources";
+    private const string CurrentMigration = "20261027131032_ChatAgentVersionBinding";
 
     [PostgreSqlFact]
     public async Task EmptyDatabaseEnforcesMembershipAndRoleConstraintsAndPersistsAcrossContexts()
@@ -87,7 +87,7 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Equal(3, await database.GroupMemberships.CountAsync());
             Assert.Equal(2, await database.Groups.CountAsync());
             Assert.Equal(2, await database.Users.CountAsync());
-            Assert.Equal(6, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(7, (await database.Database.GetAppliedMigrationsAsync()).Count());
 
             // An explicit transaction rolls back both the group and its membership.
             await using (var transaction = await database.Database.BeginTransactionAsync())
@@ -142,10 +142,11 @@ public sealed class PostgresIdentityMigrationTests
         {
             await database.GetService<IMigrator>().MigrateAsync(LegacyMigration);
             database.Users.AddRange(admin, user);
-            database.Chats.AddRange(chat, legacyChat);
             database.AuthSessions.Add(session);
             await database.SaveChangesAsync();
             // Seed the old schema using only columns that existed in that version.
+            foreach (var item in new[] { chat, legacyChat })
+                await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO chats (\"Id\", \"UserId\", \"Title\", \"CreatedAtUtc\", \"UpdatedAtUtc\") VALUES ({item.Id}, {item.UserId}, {item.Title}, {item.CreatedAtUtc}, {item.UpdatedAtUtc})");
             await database.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO chat_messages ("Id", "ChatId", "Role", "Content", "CreatedAtUtc", "UsedDocuments", "DocumentsSearched", "Sources", "Status")
                 VALUES ({message.Id}, {message.ChatId}, {message.Role.ToString()}, {message.Content}, {message.CreatedAtUtc},
@@ -219,7 +220,7 @@ public sealed class PostgresIdentityMigrationTests
         }
         await database.Database.ExecuteSqlRawAsync("DROP TABLE roles");
         await database.Database.MigrateAsync();
-        Assert.Equal(6, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(7, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         Assert.Single(await database.Users.ToArrayAsync());
     }

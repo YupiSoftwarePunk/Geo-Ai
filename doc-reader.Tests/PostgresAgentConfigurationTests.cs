@@ -64,7 +64,7 @@ public sealed class PostgresAgentConfigurationTests
         Assert.Equal("EXISTING_MESSAGE", message.Content);
         Assert.Equal("existing.txt", (await database.Documents.SingleAsync()).RelativePath);
         Assert.Equal("EXISTING_HASH", (await database.Users.SingleAsync(user => user.Id == fixture.Reader.Id)).PasswordHash);
-        Assert.Equal(6, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(7, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var audit = await database.AuditEvents.Where(entry => entry.EntityType == "agent").OrderBy(entry => entry.OccurredAtUtc).ToArrayAsync();
         Assert.Equal(2, audit.Length);
         Assert.All(audit, entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));
@@ -215,7 +215,8 @@ public sealed class PostgresAgentConfigurationTests
                 if (upgradeFromPrevious)
                 {
                     var chat = new Chat { UserId = fixture.Reader.Id, Title = "EXISTING_CHAT", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
-                    database.Chats.Add(chat);
+                    await database.SaveChangesAsync();
+                    await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO chats (\"Id\", \"UserId\", \"Title\", \"CreatedAtUtc\", \"UpdatedAtUtc\") VALUES ({chat.Id}, {chat.UserId}, {chat.Title}, {chat.CreatedAtUtc}, {chat.UpdatedAtUtc})");
                     database.ChatMessages.Add(new ChatMessage { Id = 9007199254740993, ChatId = chat.Id, Content = "EXISTING_MESSAGE", Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, CreatedAtUtc = DateTime.UtcNow });
                     database.Documents.Add(new Document { OwnerId = fixture.Reader.Id, RelativePath = "existing.txt", ContentHash = new string('a', 64) });
                 }

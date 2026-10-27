@@ -83,7 +83,7 @@ flowchart LR
 
 Термин «HTTP-контракт» в документации обозначает всю договорённость API (маршруты, DTO, статусы). Папка `Contracts` в C# содержит только интерфейсы, а не DTO.
 
-Папки `Draft`, `Examples`, `Services/Abstractions`, `Data/Entities`, `Endpoints` и прежняя вложенная Infrastructure в API удалены. API агентов, документов и заданий ещё не реализованы: их DTO лежат в обычных предметных папках, а статус операций описан в [каталоге DTO](../doc-reader.Application/DTO/README.md). Наличие DTO не объявляет endpoint работающим. Хранение агентов/версий/источников описано в [схеме](../doc-reader.Infrastructure/Persistence/Agents.md): Domain — сущности, Application — валидация/порты, Infrastructure/Persistence — mapping, SQL и транзакции. Текущие чаты пока не используют новые конфигурации.
+Папки `Draft`, `Examples`, `Services/Abstractions`, `Data/Entities`, `Endpoints` и прежняя вложенная Infrastructure в API удалены. API агентов, документов и заданий ещё не реализованы: их DTO лежат в обычных предметных папках, а статус операций описан в [каталоге DTO](../doc-reader.Application/DTO/README.md). Наличие DTO не объявляет endpoint работающим. Хранение агентов/версий/источников описано в [схеме](../doc-reader.Infrastructure/Persistence/Agents.md): Domain — сущности, Application — валидация/порты, Infrastructure/Persistence — mapping, SQL и транзакции. [AgentChatService и IAgentChatStore](../doc-reader.Infrastructure/Persistence/ChatAgentBinding.md) создают закреплённые привязки в слое хранения; текущие HTTP чаты работают с legacy-диалогами и пока не исполняют конфигурации агентов.
 
 ## Миграции и запуск
 
