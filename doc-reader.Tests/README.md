@@ -334,3 +334,26 @@ pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-models.ps1
 При проверках исправлена неточность генератора в nullable-поле failure: разрешён null, при этом warnings остаётся массивом ненулевых ProcessingIssue. Будущие request-поля фиксируются по DTO и nullability; фактические обработчики позднее должны соблюдать эти правила, включая присутствие обязательных bool/UUID. Новые SLA, размеры, сроки хранения, polling interval и численные пределы повторов не назначались. Синтетические значения не являются требованиями нагрузки/качества.
 
 Проверка будущего API доказывает контракт и потребление фикстур, а не работоспособность ещё отсутствующих контроллеров, бизнес-логики или прав доступа. Их реализация остаётся последующим карточкам. Реальные модели не вызывались; frontend, работающий контейнер, пользовательская БД и .env не менялись. Собственные ресурсы smoke очищены скриптом. Коммит не создавался. После ревью этот этап позволяет закрыть последний критерий BE-02.
+
+## BE-03: единая конфигурация EF и инструменты миграций (27.10.2026)
+
+Первая подзадача BE-03. Схема, snapshot и существующие миграции не изменены. Удалена дублирующая factory из API; единственная factory и общий загрузчик secret files находятся в Infrastructure. API и EF используют общую безопасную валидацию подключения. Добавлен локальный manifest dotnet-ef 10.0.11.
+
+| Проверка | Фактический результат |
+|---|---|
+| `dotnet tool restore` | Восстановлен dotnet-ef 10.0.11 |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | Exit 0; форматирование и анализаторы без замечаний |
+| `git diff --check` | Exit 0; ошибок whitespace нет |
+| `dotnet test doc-reader.slnx --configuration Release --no-restore --nologo --logger 'trx;LogFileName=be03-migration-tools.trx'` | 230 пройдено, 0 ошибок, 0 пропущено; все backend-проекты собираются |
+| `dotnet ef migrations list --no-connect --project doc-reader.Infrastructure --startup-project doc-reader --configuration Release --no-build` | Обнаружены обе исходные миграции через factory Infrastructure; без подключения к БД |
+| `dotnet ef migrations has-pending-model-changes --project doc-reader.Infrastructure --startup-project doc-reader --configuration Release --no-build` | Модель соответствует snapshot |
+| `dotnet ef migrations script --idempotent --project doc-reader.Infrastructure --startup-project doc-reader --configuration Release --no-build --output doc-reader.Infrastructure/obj/be03-baseline.sql` | Сформирован SQL с обеими миграциями и условным применением; без подключения к БД |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-health.ps1` | Backend собран: 0 ошибок/предупреждений. Интеграционная часть не выполнена: Docker Engine недоступен (`dockerDesktopLinuxEngine` pipe отсутствует), временная PostgreSQL не запущена |
+
+Для команд EF использовался временный файл с синтетической строкой подключения к недоступному порту, без реальных секретов. Файл удалён после проверки. SQL и TRX находятся в игнорируемых директориях сборки/тестов.
+
+Новые тесты проверяют единственность factory, общий результат runtime/design-time загрузки, приоритеты `.env`/окружения/аргументов/secret files, отсутствие записи секретов в окружение, безопасный отказ без fallback при отсутствующем/пустом/неверном файле, независимость EF от bootstrap/TLS и контролируемое завершение API при ошибках secret files.
+
+Генерация SQL и сравнение snapshot не заменяют интеграционный прогон. После запуска Docker необходимо повторить smoke-команду. Пункты приёмки BE-03 о пустой/заполненной БД и повторном применении миграций этим протоколом не закрываются. Рабочие контейнеры и БД не менялись; frontend не затрагивался.
+
+Инструкция: [PostgreSQL и инструменты миграций](../doc-reader.Infrastructure/Persistence/README.md).

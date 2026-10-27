@@ -89,7 +89,7 @@ flowchart LR
 
 DbContext, factory, миграции и snapshot находятся в одной сборке Infrastructure. Пространства имён сущностей и snapshot обновлены вместе. Идентификаторы миграций, SQL-операции, таблицы, колонки, индексы и связи не менялись; новая миграция для переноса кода не создаётся. `ArchitectureTests` проверяет `HasPendingModelChanges() == false` и наличие прежних двух миграций без подключения к БД.
 
-При использовании EF tools целевой проект миграций — `doc-reader.Infrastructure`, startup project — `doc-reader`. Factory, как и раньше, читает `.env` только из текущего рабочего каталога. Для локальной конфигурации API запускайте EF из каталога `doc-reader` с `--project ../doc-reader.Infrastructure --startup-project .`. Версия dotnet-ef должна соответствовать EF Core 10.
+При использовании EF tools целевой проект миграций — `doc-reader.Infrastructure`, startup project — `doc-reader`. Единственная factory находится в Infrastructure; дубликат из API удалён. Factory читает `.env` только из текущего рабочего каталога, переменные окружения и аргументы; общий загрузчик secret files и валидация строки подключения также находятся в Infrastructure. Для локальной конфигурации API запускайте EF из каталога `doc-reader` с `--project ../doc-reader.Infrastructure --startup-project .`. Версия dotnet-ef 10.0.11 закреплена в локальном manifest; восстановление — `dotnet tool restore`. [Приоритеты настроек и команды](../doc-reader.Infrastructure/Persistence/README.md).
 
 Команды из корня:
 

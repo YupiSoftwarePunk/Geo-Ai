@@ -9,10 +9,11 @@ public sealed class ChatDbContextFactory : IDesignTimeDbContextFactory<ChatDbCon
     public ChatDbContext CreateDbContext(string[] args)
     {
         LocalEnvironment.Load();
-        var configuration = new ConfigurationBuilder()
-            .AddEnvironmentVariables()
-            .AddCommandLine(args)
-            .Build();
+        var configuration = new ConfigurationManager();
+        configuration.AddEnvironmentVariables();
+        configuration.AddCommandLine(args);
+        // Migration tooling needs only the database secret, not bootstrap or TLS secrets.
+        SecretConfiguration.AddSecretFile(configuration, "ConnectionStrings:ChatDatabase");
         return new ChatDbContext(new DbContextOptionsBuilder<ChatDbContext>()
             .UseNpgsql(DatabaseConfiguration.GetConnectionString(configuration))
             .Options);

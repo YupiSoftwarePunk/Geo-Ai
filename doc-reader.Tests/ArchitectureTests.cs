@@ -2,12 +2,26 @@ using doc_reader.Application.Services;
 using doc_reader.Domain.Entities;
 using doc_reader.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
 using Xunit;
 
 namespace doc_reader.Tests;
 
 public sealed class ArchitectureTests
 {
+    [Fact]
+    public void DesignTimeFactoryExistsOnlyInInfrastructure()
+    {
+        var assemblies = new[]
+        {
+            typeof(Chat).Assembly, typeof(ChatService).Assembly, typeof(ChatDbContext).Assembly,
+            typeof(doc_reader.Api.Controllers.HealthController).Assembly
+        };
+        var factories = assemblies.SelectMany(assembly => assembly.GetTypes())
+            .Where(type => !type.IsAbstract && typeof(IDesignTimeDbContextFactory<ChatDbContext>).IsAssignableFrom(type));
+        Assert.Equal(typeof(ChatDbContextFactory), Assert.Single(factories));
+    }
+
     [Fact]
     public void DomainDoesNotReferenceOuterLayers()
     {

@@ -10,6 +10,8 @@ OpenAPI: `GET /openapi/v1.json`; [получение схемы, экспорт 
 
 Разделение HTTP, бизнес-логики и инфраструктуры описано в [схеме слоёв](Architecture.md).
 
+PostgreSQL: [конфигурация EF, secret files и команды миграций](../doc-reader.Infrastructure/Persistence/README.md).
+
 Backend — ASP.NET Core **.NET 10**. Frontend для сборки, запуска и проверки API не требуется.
 
 Параметры модели, Qdrant, RAG и директорий: [контракт конфигурации](../doc-reader.Infrastructure/Configuration/ModelAndStorage.md).

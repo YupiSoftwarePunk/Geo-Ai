@@ -18,7 +18,16 @@ catch (ApplicationConfigurationException exception)
     return;
 }
 var builder = WebApplication.CreateBuilder(args);
-doc_reader.SecretConfiguration.AddSecretFiles(builder.Configuration);
+try
+{
+    SecretConfiguration.AddSecretFiles(builder.Configuration);
+}
+catch (ApplicationConfigurationException exception)
+{
+    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Environment.ExitCode = 1;
+    return;
+}
 var trustedProxyNetworks = builder.Configuration["TRUSTED_PROXY_NETWORKS"];
 if (!string.IsNullOrWhiteSpace(trustedProxyNetworks))
 {
