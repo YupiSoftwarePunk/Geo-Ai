@@ -9,6 +9,9 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<AppRole> Roles => Set<AppRole>();
+    public DbSet<AppGroup> Groups => Set<AppGroup>();
+    public DbSet<GroupMembership> GroupMemberships => Set<GroupMembership>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -22,6 +25,39 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.Property(user => user.PasswordHash).IsRequired();
             entity.Property(user => user.Role).HasMaxLength(16).IsRequired();
             entity.ToTable(table => table.HasCheckConstraint("CK_users_role", "\"Role\" IN ('user', 'admin')"));
+            entity.HasOne<AppRole>().WithMany().HasForeignKey(user => user.Role)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AppRole>(entity =>
+        {
+            entity.ToTable("roles", table => table.HasCheckConstraint("CK_roles_id", "\"Id\" IN ('user', 'admin')"));
+            entity.HasKey(role => role.Id);
+            entity.Property(role => role.Id).HasMaxLength(16);
+            entity.Property(role => role.Name).HasColumnType("text").IsRequired();
+            entity.Property(role => role.Description).HasColumnType("text").IsRequired();
+            entity.HasData(
+                new AppRole { Id = "user", Name = "Пользователь", Description = "Пользователь платформы" },
+                new AppRole { Id = "admin", Name = "Администратор", Description = "Администратор платформы" });
+        });
+        modelBuilder.Entity<AppGroup>(entity =>
+        {
+            entity.ToTable("groups", table =>
+            {
+                table.HasCheckConstraint("CK_groups_id", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                table.HasCheckConstraint("CK_groups_name", "btrim(\"Name\") <> ''");
+            });
+            entity.HasKey(group => group.Id);
+            entity.Property(group => group.Name).HasColumnType("text").IsRequired();
+            entity.Property(group => group.Description).HasColumnType("text").IsRequired();
+        });
+        modelBuilder.Entity<GroupMembership>(entity =>
+        {
+            entity.ToTable("group_memberships");
+            entity.HasKey(membership => new { membership.GroupId, membership.UserId });
+            entity.HasOne<AppGroup>().WithMany().HasForeignKey(membership => membership.GroupId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(membership => membership.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AuthSession>(entity =>
         {

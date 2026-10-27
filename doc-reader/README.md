@@ -26,7 +26,7 @@ dotnet build doc-reader.slnx --no-restore
 dotnet test doc-reader.slnx --no-build --no-restore
 ```
 
-Обычные тесты не требуют PostgreSQL, Docker, Ollama или Qdrant. Отдельный smoke-тест с настоящей временной PostgreSQL описан ниже.
+Обычные тесты не требуют PostgreSQL, Docker, Ollama или Qdrant. Три теста миграций с категорией `PostgreSQL` при этом явно пропускаются; для их запуска на одноразовой БД используйте `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1`. [Схема и сценарии проверок](../doc-reader.Infrastructure/Persistence/README.md). Отдельный smoke-тест API с настоящей временной PostgreSQL описан ниже.
 
 ## Запуск backend через Docker Compose
 

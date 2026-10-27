@@ -22,6 +22,69 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.AppGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("groups", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_groups_id", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_groups_name", "btrim(\"Name\") <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AppRole", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("roles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_roles_id", "\"Id\" IN ('user', 'admin')");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = "user",
+                            Description = "Пользователь платформы",
+                            Name = "Пользователь"
+                        },
+                        new
+                        {
+                            Id = "admin",
+                            Description = "Администратор платформы",
+                            Name = "Администратор"
+                        });
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -60,6 +123,8 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("NormalizedUsername")
                         .IsUnique();
+
+                    b.HasIndex("Role");
 
                     b.ToTable("users", null, t =>
                         {
@@ -166,6 +231,33 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("chat_messages", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.GroupMembership", b =>
+                {
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("GroupId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("group_memberships", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AppUser", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AppRole", null)
+                        .WithMany()
+                        .HasForeignKey("Role")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AuthSession", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.AppUser", null)
@@ -192,6 +284,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Chat");
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.GroupMembership", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.Chat", b =>

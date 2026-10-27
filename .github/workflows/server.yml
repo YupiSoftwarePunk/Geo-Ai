@@ -55,3 +55,45 @@ jobs:
           name: backend-http-contract-v1
           path: doc-reader.Tests/bin/Release/net10.0/HttpContract/
           if-no-files-found: error
+
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        env:
+          POSTGRES_USER: audit
+          POSTGRES_DB: audit
+          # Synthetic credentials for this disposable CI service only.
+          POSTGRES_PASSWORD: migration-audit-only-password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U audit -d audit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      GEO_AI_TEST_POSTGRES: "Host=127.0.0.1;Port=${{ job.services.postgres.ports[5432] }};Database=audit;Username=audit;Password=migration-audit-only-password;Pooling=false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore backend solution
+        run: dotnet restore doc-reader.slnx
+
+      - name: Test PostgreSQL migrations and constraints
+        run: dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-restore --filter 'Category=PostgreSQL' --logger 'trx;LogFileName=postgres-migrations.trx'
+
+      - name: Upload PostgreSQL test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-migration-test-results
+          path: '**/TestResults/postgres-migrations.trx'
+          if-no-files-found: error

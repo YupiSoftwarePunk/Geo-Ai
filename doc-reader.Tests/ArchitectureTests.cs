@@ -46,12 +46,13 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
-    public void MovingEntitiesAndMigrationsDoesNotChangeTheDatabaseModel()
+    public void DatabaseModelMatchesSnapshotAndPreservesMigrationHistory()
     {
         using var database = new ChatDbContext(new DbContextOptionsBuilder<ChatDbContext>()
             .UseNpgsql("Host=127.0.0.1;Database=architecture-test;Username=test")
             .Options);
         Assert.False(database.Database.HasPendingModelChanges());
-        Assert.Equal(new[] { "20261019110116_InitialChatSchema", "20261020084057_AccountsAndChatOwnership" }, database.Database.GetMigrations());
+        Assert.Equal(new[] { "20261019110116_InitialChatSchema", "20261020084057_AccountsAndChatOwnership",
+            "20261027103712_UsersGroupsAndRoles" }, database.Database.GetMigrations());
     }
 }
