@@ -17,6 +17,20 @@ OpenAPI и экспорт независимого HTTP-контракта: [Ope
 
 ## Общий запуск проверок
 
+### BE-04, шаг 1: матрица и семантика назначений
+
+Нормативные правила и оставшиеся шаги: [Authorization/README.md](../doc-reader.Application/Authorization/README.md). Изменены документация и тесты; production-политики, HTTP-контракты и схема БД не менялись.
+
+```powershell
+dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --no-restore --filter 'FullyQualifiedName~AuthorizationPolicyTests|FullyQualifiedName~RoleAuthorizationTests' --verbosity quiet
+dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn
+git diff --check
+```
+
+28.10.2026: целевой прогон — 39 успешно, 0 пропусков. Девять новых тестовых случаев проверяют реальный ASP.NET AuthorizationService: матрицу восьми возможностей для пяти ролей/неизвестной роли/неверного регистра/отсутствующей роли, регистрацию всех объявленных возможностей и отказ неаутентифицированному principal даже с admin-claim, включая fallback-policy. Эти проверки не доказывают выполнение ещё не реализованных команд членства/смены роли/назначений или всех сочетаний нескольких групп; они остаются следующими шагами BE-04. PostgreSQL и модели для этого шага не нужны.
+
+### Базовые команды
+
 ```powershell
 dotnet restore doc-reader.slnx
 dotnet build doc-reader.slnx --no-restore
