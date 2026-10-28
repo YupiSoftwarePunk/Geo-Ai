@@ -93,7 +93,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
           </label>
           <p className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
           <label className="flex flex-col gap-1 text-sm">Роль
-            <select value={role} onChange={(event) => setRole(event.target.value as Account["role"])} disabled={busy} className="rounded border border-(--input-border) p-2">
+            <select value={role} onChange={(event) => setRole(event.target.value as Account["role"])} disabled={busy} className="app-select">
               <option value="user">Пользователь</option>
               <option value="admin">Администратор</option>
             </select>

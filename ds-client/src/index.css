@@ -36,6 +36,39 @@ input, select { min-width: 0; background: var(--surface); color: var(--ink); }
 input:not([type="checkbox"]), select { padding: 12px 14px; border: 1px solid var(--input-border); border-radius: 9px; }
 input:disabled, select:disabled, textarea:disabled { opacity: .6; }
 input:hover:not(:disabled), select:hover:not(:disabled) { border-color: #b7b7af; }
+.app-select {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 38px 10px 12px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23777771' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.app-select:hover:enabled { background-color: #fafaf8; }
+.app-select:active:enabled { background-color: var(--terracotta-soft); }
+.app-select:focus-visible { border-color: #999991; outline: 2px solid #777771; outline-offset: 2px; box-shadow: 0 0 0 3px #77777110; }
+.app-select:disabled { cursor: not-allowed; }
+@supports (appearance: base-select) {
+  .app-select, .app-select::picker(select) { appearance: base-select; }
+  .app-select::picker-icon { display: none; }
+  .app-select:open { border-color: #999991; background-color: var(--terracotta-soft); }
+  .app-select::picker(select) { margin-block: 6px; padding: 4px; max-height: min(320px, 50dvh); overflow-y: auto; border: 1px solid var(--input-border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: 0 8px 24px #29292714; }
+  .app-select option { gap: 10px; padding: 9px 10px; border-radius: 4px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; transition: background-color .16s ease, color .16s ease; }
+  .app-select option:checked { background: var(--terracotta-soft); font-weight: 600; }
+  .app-select option:hover, .app-select option:focus-visible { background: var(--pan-hover); outline: none; }
+  .app-select option:active { background: var(--pan-active); }
+  .app-select option::checkmark { order: 1; margin-inline-start: auto; color: var(--muted); }
+}
 a { color: inherit; text-decoration: none; }
 .page-text { color: var(--page-text); }
 .session-status > svg { color: #555550; margin-bottom: 12px; }

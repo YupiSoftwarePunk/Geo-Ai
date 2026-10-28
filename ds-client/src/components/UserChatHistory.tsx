@@ -99,7 +99,7 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
         {!loading && !error && chats.length > 0 && (
           <>
             <label className="flex flex-col gap-2 border-b border-(--input-border) p-5 text-sm">Диалог
-              <select value={chatId} onChange={(event) => setChatId(event.target.value)} className="min-w-0 rounded border border-(--input-border) p-2">
+              <select value={chatId} onChange={(event) => setChatId(event.target.value)} className="app-select">
                 {chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title} — {new Date(chat.updatedAtUtc).toLocaleString("ru-RU")} ({chat.messageCount})</option>)}
               </select>
             </label>
