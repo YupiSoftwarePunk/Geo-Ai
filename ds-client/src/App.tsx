@@ -96,9 +96,10 @@ function SignedInApp({
   }));
   const known = routes.some((route) => route.path === path);
   return (
-    <main className="flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-(--paper)">
+    <main className="app-shell flex h-dvh w-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <Pan pages={pages} />
+        <Pan pages={pages.slice(0, -1)} footerPage={pages.at(-1)} accountName={account.username} accountRole={account.role === "admin" ? "Администратор" : "Пользователь"} />
+        <div className="workspace-panel flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {!known && <section className="p-5">
           <EmptyState>{path.startsWith("/admin") ? "Доступ разрешён только администратору." : "Страница не найдена."}</EmptyState>
           <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
@@ -108,6 +109,7 @@ function SignedInApp({
             {route.page}
           </div>
         ))}
+        </div>
       </div>
     </main>
   );

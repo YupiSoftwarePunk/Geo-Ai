@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, FileSearchCornerIcon, Loader2, SendHorizonal, Sparkles } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BookOpen, FileSearchCornerIcon, Loader2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { chatsApi, apiErrorText, type ChatMessageResponse } from "../api";
 import { SwitchButton } from "../components/SwitchButton";
@@ -150,9 +150,8 @@ export const ChatPage = () => {
         )}
         {!loading && !error && messages.length === 0 && (
           <div className="chat-welcome">
-            <span className="welcome-icon"><Sparkles size={28} strokeWidth={1.5} aria-hidden="true" /></span>
             <span className="eyebrow">МЕСТО ДЛЯ ХОРОШИХ ВОПРОСОВ</span>
-            <h1>От вопроса —<br /><em>к пониманию.</em></h1>
+            <h1>Что исследуем сегодня?</h1>
             <p>Разберитесь в сложном, найдите главное<br className="desktop-break" /> и посмотрите на ваши документы по-новому.</p>
             <div className="prompt-suggestions">
               {[
@@ -209,7 +208,7 @@ export const ChatPage = () => {
             >
               {messageBeingSent
                 ? <Loader2 className="size-6 animate-spin" />
-                : <SendHorizonal className="size-6 group-active:text-(--white)" />}
+                : <ArrowUp className="size-5" />}
             </button>
           </div>
           <div className="context-control">

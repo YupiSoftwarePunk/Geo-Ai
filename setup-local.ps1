@@ -127,6 +127,11 @@ foreach ($networkName in @('frontend', 'egress')) {
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare persistent database storage.' }
 & docker @composeArgs up -d --wait --wait-timeout 120 postgres
 if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL could not start. Check its service status. Database data was not removed.' }
-& docker @composeArgs exec -T postgres sh -c 'PGPASSWORD="$(cat /run/secrets/postgres_password)" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-password -v ON_ERROR_STOP=1 -c "SELECT 1;"' > $null
+# Windows PowerShell 5.1 strips embedded quotes from native command arguments.
+# Send the shell program on stdin so start.cmd and PowerShell 7 execute the same
+# authenticated TCP check. exec also avoids interpreting the Windows pipe's
+# trailing CRLF as another shell command; SQL accepts it as whitespace.
+$databaseLoginCheck = 'PGCONNECT_TIMEOUT=5 PGPASSWORD="$(cat /run/secrets/postgres_password)" exec psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-password -v ON_ERROR_STOP=1 -c "SELECT 1;"'
+$databaseLoginCheck | & docker @composeArgs exec -T postgres sh -s > $null
 if ($LASTEXITCODE -ne 0) { throw 'Database login failed. Restore the original password file or follow docs/secrets.md to rotate it; changing a file does not reset PostgreSQL.' }
 Write-Host 'PostgreSQL is ready. Launch Container (Dockerfile) in Visual Studio.'
