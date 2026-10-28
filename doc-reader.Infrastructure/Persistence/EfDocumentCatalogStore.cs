@@ -6,6 +6,8 @@ using doc_reader.Domain.Entities;
 using doc_reader.Domain.Authorization;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace doc_reader.Infrastructure.Persistence;
 
@@ -47,8 +49,15 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         await AuthorizeWriterAsync(actorId, token);
         document.Users = users.Distinct().Select(id => new DocumentUserAccess { UserId = id }).ToList();
         document.Groups = groups.Distinct().Select(id => new DocumentGroupAccess { GroupId = id }).ToList();
+        AssignFragmentIds(document);
         database.Documents.Add(document);
-        AddAudit(actorId, document.Id, "document.registered", requestId, new { document.OwnerId, Users = users, Groups = groups });
+        AddAudit(actorId, document.Id, "document.registered", requestId, new
+        {
+            document.OwnerId,
+            Users = users,
+            Groups = groups,
+            SourceIds = document.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray()
+        });
         await database.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
     }
@@ -98,16 +107,53 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         return await database.Documents.AsNoTracking().SingleOrDefaultAsync(document => document.Id == documentId, token) ?? throw new ResourceAccessDeniedException();
     }
 
-    public async Task RefreshAsync(Guid actorId, Guid documentId, string contentHash, string requestId, CancellationToken token)
+    public async Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await AuthorizeWriterAsync(actorId, token);
         var document = await LockDocumentAsync(documentId, token);
-        document.ContentHash = contentHash;
+        await database.DocumentFragments.Where(fragment => fragment.DocumentId == documentId).ExecuteDeleteAsync(token);
+        foreach (var entry in database.ChangeTracker.Entries<DocumentFragment>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
+        document.Fragments.Clear();
+        content.ApplyTo(document);
+        AssignFragmentIds(document);
+        database.DocumentFragments.AddRange(document.Fragments);
         document.AccessVersion = checked(document.AccessVersion + 1);
         AddAudit(actorId, documentId, "document.content_refreshed", requestId, new { document.AccessVersion });
         await database.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+    }
+
+    public async Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await AuthorizeWriterAsync(actorId, token);
+        var document = await LockDocumentAsync(documentId, token);
+        var previous = await database.DocumentKnowledgeSources.Where(source => source.DocumentId == documentId).Select(source => source.KnowledgeSourceId).ToArrayAsync(token);
+        await database.DocumentKnowledgeSources.Where(source => source.DocumentId == documentId).ExecuteDeleteAsync(token);
+        foreach (var entry in database.ChangeTracker.Entries<DocumentKnowledgeSource>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
+        document.KnowledgeSources.Clear();
+        database.DocumentKnowledgeSources.AddRange(sourceIds.Distinct().Select(id => new DocumentKnowledgeSource { DocumentId = documentId, KnowledgeSourceId = id }));
+        document.AccessVersion = checked(document.AccessVersion + 1);
+        AddAudit(actorId, documentId, "document.sources_replaced", requestId, new { OldSourceIds = previous, SourceIds = sourceIds });
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    public async Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token)
+    {
+        if (!await Allowed(userId).AnyAsync(document => document.Id == documentId, token)) throw new ResourceAccessDeniedException();
+        return await (from document in Allowed(userId)
+                      join fragment in database.DocumentFragments.AsNoTracking() on document.Id equals fragment.DocumentId
+                      where document.Id == documentId && document.ContentHash == fragment.ContentHash && document.ExtractionKey == fragment.ExtractionKey
+                      orderby fragment.Ordinal
+                      select fragment).ToArrayAsync(token);
+    }
+
+    private static void AssignFragmentIds(Document document)
+    {
+        foreach (var fragment in document.Fragments)
+            fragment.Id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(document.Id + "\0" + fragment.ExtractionKey + "\0" + fragment.Ordinal))[..16]);
     }
 
     public async Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token)

@@ -14,6 +14,8 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<AppGroup> Groups => Set<AppGroup>();
     public DbSet<GroupMembership> GroupMemberships => Set<GroupMembership>();
     public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentFragment> DocumentFragments => Set<DocumentFragment>();
+    public DbSet<DocumentKnowledgeSource> DocumentKnowledgeSources => Set<DocumentKnowledgeSource>();
     public DbSet<DocumentUserAccess> DocumentUserAccess => Set<DocumentUserAccess>();
     public DbSet<DocumentGroupAccess> DocumentGroupAccess => Set<DocumentGroupAccess>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
@@ -123,12 +125,16 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             {
                 table.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
                 table.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+                table.HasCheckConstraint("CK_documents_size", "\"SizeBytes\" IS NULL OR \"SizeBytes\" >= 0");
+                table.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
             });
             entity.HasKey(document => document.Id);
             entity.Property(document => document.RelativePath).HasColumnType("text").IsRequired();
             entity.HasIndex(document => document.RelativePath).IsUnique();
             entity.Property(document => document.ContentHash).HasMaxLength(64).IsRequired();
             entity.Property(document => document.AccessVersion).IsConcurrencyToken();
+            entity.HasMany(document => document.Fragments).WithOne().HasForeignKey(fragment => fragment.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(document => document.KnowledgeSources).WithOne().HasForeignKey(source => source.DocumentId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<AppUser>().WithMany().HasForeignKey(document => document.OwnerId).OnDelete(DeleteBehavior.Restrict);
             entity.HasMany(document => document.Users).WithOne().HasForeignKey(access => access.DocumentId).OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(document => document.Groups).WithOne().HasForeignKey(access => access.DocumentId).OnDelete(DeleteBehavior.Cascade);
@@ -138,6 +144,27 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.ToTable("document_user_access");
             entity.HasKey(access => new { access.DocumentId, access.UserId });
             entity.HasOne<AppUser>().WithMany().HasForeignKey(access => access.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DocumentFragment>(entity =>
+        {
+            entity.ToTable("document_fragments", table =>
+            {
+                table.HasCheckConstraint("CK_document_fragments_ordinal", "\"Ordinal\" >= 0");
+                table.HasCheckConstraint("CK_document_fragments_page", "\"Page\" IS NULL OR \"Page\" > 0");
+                table.HasCheckConstraint("CK_document_fragments_text", "btrim(\"Text\") <> ''");
+                table.HasCheckConstraint("CK_document_fragments_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+            });
+            entity.HasKey(fragment => fragment.Id);
+            entity.HasIndex(fragment => new { fragment.DocumentId, fragment.Ordinal }).IsUnique();
+            entity.Property(fragment => fragment.Text).HasColumnType("text").IsRequired();
+            entity.Property(fragment => fragment.ContentHash).HasMaxLength(64).IsRequired();
+            entity.Property(fragment => fragment.ExtractionKey).HasMaxLength(64).IsRequired();
+        });
+        modelBuilder.Entity<DocumentKnowledgeSource>(entity =>
+        {
+            entity.ToTable("document_knowledge_sources");
+            entity.HasKey(source => new { source.DocumentId, source.KnowledgeSourceId });
+            entity.HasOne<KnowledgeSource>().WithMany().HasForeignKey(source => source.KnowledgeSourceId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<DocumentGroupAccess>(entity =>
         {

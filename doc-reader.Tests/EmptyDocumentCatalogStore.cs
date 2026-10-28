@@ -15,6 +15,8 @@ internal sealed class EmptyDocumentCatalogStore : IDocumentCatalogStore
     public Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task<Document> GetForAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token) => throw new ResourceAccessDeniedException();
-    public Task RefreshAsync(Guid actorId, Guid documentId, string contentHash, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
 }

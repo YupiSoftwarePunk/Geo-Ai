@@ -380,48 +380,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
     // --- CHUNKING LOGIC ---
     private List<string> ChunkText(string text, int chunkSize, int overlap)
     {
-        var chunks = new List<string>();
-        if (string.IsNullOrWhiteSpace(text)) return chunks;
-
-        int start = 0;
-        while (start < text.Length)
-        {
-            int end = (int)Math.Min((long)start + chunkSize, text.Length);
-
-            // Пытаемся найти последний пробел в пределах окна, чтобы не разрывать слова
-            if (end < text.Length)
-            {
-                int lastWhitespace = end - 1;
-                while (lastWhitespace > start && !char.IsWhiteSpace(text[lastWhitespace]))
-                {
-                    lastWhitespace--;
-                }
-
-                if (lastWhitespace > start)
-                {
-                    end = lastWhitespace;
-                }
-            }
-
-            string chunk = text.Substring(start, end - start).Trim();
-
-            if (chunk.Length > 0)
-            {
-                chunks.Add(chunk);
-            }
-
-            // Сдвигаем начало следующего чанка с учетом перекрытия
-            if (end == text.Length)
-            {
-                break;
-            }
-
-            start = Math.Max(start + 1, end - overlap);
-
-            // Защита от бесконечного цикла, если текст короче перекрытия
-            if (start >= text.Length) break;
-        }
-        return chunks;
+        return doc_reader.Infrastructure.Documents.DocumentTextSplitter.Split(text, chunkSize, overlap);
     }
 
     private sealed record DocumentChunk(string Source, string Text, string Key, string Identity, int Ordinal);

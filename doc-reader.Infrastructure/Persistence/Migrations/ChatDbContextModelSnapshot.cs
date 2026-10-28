@@ -469,8 +469,20 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ExtractionKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FileName")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("MediaType")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ModifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid");
@@ -478,6 +490,9 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<string>("RelativePath")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint");
 
                     b.HasKey("Id");
 
@@ -488,9 +503,62 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                     b.ToTable("documents", null, t =>
                         {
+                            t.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+
                             t.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
 
+                            t.HasCheckConstraint("CK_documents_size", "\"SizeBytes\" IS NULL OR \"SizeBytes\" >= 0");
+
                             t.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentFragment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExtractionKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Page")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Section")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId", "Ordinal")
+                        .IsUnique();
+
+                    b.ToTable("document_fragments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_document_fragments_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_document_fragments_ordinal", "\"Ordinal\" >= 0");
+
+                            t.HasCheckConstraint("CK_document_fragments_page", "\"Page\" IS NULL OR \"Page\" > 0");
+
+                            t.HasCheckConstraint("CK_document_fragments_text", "btrim(\"Text\") <> ''");
                         });
                 });
 
@@ -507,6 +575,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.HasIndex("GroupId");
 
                     b.ToTable("document_group_access", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentKnowledgeSource", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DocumentId", "KnowledgeSourceId");
+
+                    b.HasIndex("KnowledgeSourceId");
+
+                    b.ToTable("document_knowledge_sources", (string)null);
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.DocumentUserAccess", b =>
@@ -751,6 +834,15 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentFragment", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany("Fragments")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.DocumentGroupAccess", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Document", null)
@@ -763,6 +855,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("GroupId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentKnowledgeSource", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany("KnowledgeSources")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany()
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -876,7 +983,11 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
                 {
+                    b.Navigation("Fragments");
+
                     b.Navigation("Groups");
+
+                    b.Navigation("KnowledgeSources");
 
                     b.Navigation("Users");
                 });

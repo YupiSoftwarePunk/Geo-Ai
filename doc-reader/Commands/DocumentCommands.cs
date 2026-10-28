@@ -22,7 +22,8 @@ public static class DocumentCommands
             var operation = args[0];
             var allowed = operation switch
             {
-                "register" => new[] { "--username", "--file", "--owner", "--users", "--groups" },
+                "register" => new[] { "--username", "--file", "--owner", "--users", "--groups", "--sources" },
+                "sources" => ["--username", "--id", "--sources"],
                 "access" => ["--username", "--id", "--users", "--groups"],
                 "enable" or "disable" or "refresh" => ["--username", "--id"],
                 "owner" => ["--username", "--id", "--owner"],
@@ -66,7 +67,10 @@ public static class DocumentCommands
                 switch (operation)
                 {
                     case "register":
-                        documentId = (await service.RegisterAsync(login.User.Id, ownerId, relativePath, users, groups, requestId, CancellationToken.None)).Id;
+                        documentId = (await service.RegisterAsync(login.User.Id, ownerId, relativePath, users, groups, requestId, CancellationToken.None, Ids("--sources"))).Id;
+                        break;
+                    case "sources":
+                        await service.ReplaceSourcesAsync(login.User.Id, documentId, Ids("--sources"), requestId, CancellationToken.None);
                         break;
                     case "access":
                         await service.ReplaceAccessAsync(login.User.Id, documentId, users, groups, requestId, CancellationToken.None);
@@ -93,7 +97,7 @@ public static class DocumentCommands
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { Console.Error.WriteLine("document_already_registered"); return 2; }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
-        { Console.Error.WriteLine("document_reference_conflict: check owner, users and groups."); return 2; }
+        { Console.Error.WriteLine("document_reference_conflict: check owner, users, groups and sources."); return 2; }
         catch (Exception) { Console.Error.WriteLine("document_operation_failed: check storage, database and schema. Configuration values are omitted."); }
         return 1;
     }

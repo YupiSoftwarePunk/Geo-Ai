@@ -36,6 +36,20 @@ internal static class DocumentLoader
         return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text) : text;
     }
 
+    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token)
+    {
+        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token))];
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var pdf = PdfDocument.Open(stream);
+        var pages = new List<DocumentFragmentSnapshot>();
+        foreach (var page in pdf.GetPages())
+        {
+            token.ThrowIfCancellationRequested();
+            pages.Add(new(PdfTextExtractor.GetText(page), page.Number));
+        }
+        return pages;
+    }
+
     public static async Task<IReadOnlyList<SourceDocument>> LoadAllAsync(
         string documentRoot,
         CancellationToken cancellationToken)

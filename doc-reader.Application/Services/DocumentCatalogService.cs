@@ -7,15 +7,23 @@ namespace doc_reader.Application.Services;
 public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumentContentReader reader)
 {
     public async Task<Document> RegisterAsync(Guid actorId, Guid ownerId, string relativePath,
-        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, IReadOnlyCollection<Guid>? sourceIds = null)
     {
         await AuthorizeAsync(actorId, token);
         if (ownerId == Guid.Empty) throw new ArgumentException("Owner ID is required.");
         ValidateIds(users, groups);
+        if (sourceIds?.Any(id => id == Guid.Empty) == true) throw new ArgumentException("Source IDs must be non-empty UUIDs.");
         relativePath = relativePath.Replace('\\', '/');
         var content = await reader.ReadAsync(relativePath, token);
         if (string.IsNullOrWhiteSpace(content.Text)) throw new NoReadableDocumentsException("The document has no readable text.");
-        var document = new Document { OwnerId = ownerId, RelativePath = relativePath, ContentHash = content.ContentHash };
+        var document = new Document
+        {
+            OwnerId = ownerId,
+            RelativePath = relativePath,
+            ContentHash = content.ContentHash,
+            KnowledgeSources = (sourceIds ?? []).Distinct().Select(id => new DocumentKnowledgeSource { KnowledgeSourceId = id }).ToList()
+        };
+        content.ApplyTo(document);
         await store.RegisterAsync(actorId, document, users, groups, requestId, token);
         return document;
     }
@@ -45,7 +53,14 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         var document = await store.GetForAdministrationAsync(actorId, documentId, token);
         var content = await reader.ReadAsync(document.RelativePath, token);
         if (string.IsNullOrWhiteSpace(content.Text)) throw new NoReadableDocumentsException("The document has no readable text.");
-        await store.RefreshAsync(actorId, documentId, content.ContentHash, requestId, token);
+        await store.RefreshAsync(actorId, documentId, content, requestId, token);
+    }
+
+    public async Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
+    {
+        await AuthorizeAsync(actorId, token);
+        if (sourceIds.Any(id => id == Guid.Empty)) throw new ArgumentException("Source IDs must be non-empty UUIDs.");
+        await store.ReplaceSourcesAsync(actorId, documentId, sourceIds.Distinct().ToArray(), requestId, token);
     }
 
     public async Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token)

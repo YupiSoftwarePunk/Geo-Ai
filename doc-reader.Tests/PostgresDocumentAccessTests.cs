@@ -198,7 +198,7 @@ public sealed class PostgresDocumentAccessTests
             .MigrateAsync("20261027105519_SpecificationRolesAndAccess"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(document.Id, (await database.Documents.AsNoTracking().SingleAsync()).Id);
-        Assert.Equal(5, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(8, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var accounts = new AccountService(new EfAccountStore(database), new EfChatStore(database), new UserPasswordHasher(),
             new CurrentUser(fixture.Admin.Id), PaginationOptions.Default, fixture.Library(database, fixture.Admin.Id));
         Assert.Equal(DeleteAccountResult.OwnedDocuments, await accounts.DeleteAsync(fixture.Owner.Id, default));
@@ -223,18 +223,25 @@ public sealed class PostgresDocumentAccessTests
     public async Task MaintenanceAuthenticatesTheActorAndNeverPrintsPasswordsOrPrivateText()
     {
         await using var fixture = await Fixture.CreateAsync();
-        var result = await fixture.CommandAsync("admin-test", "MAINTENANCE_TEST_PASSWORD", "register", "--file", "shared.txt", "--owner", fixture.Owner.Id.ToString(), "--users", fixture.Reader.Id.ToString());
+        Guid sourceId;
+        await using (var setup = fixture.Database.CreateContext())
+            sourceId = (await new KnowledgeSourceService(new EfKnowledgeSourceStore(setup)).SaveAsync(fixture.Admin.Id, null, "Maintenance source", "", true, [], [], "source-setup", default)).Id;
+        var result = await fixture.CommandAsync("admin-test", "MAINTENANCE_TEST_PASSWORD", "register", "--file", "shared.txt", "--owner", fixture.Owner.Id.ToString(), "--users", fixture.Reader.Id.ToString(), "--sources", sourceId.ToString());
         Assert.Equal(0, result.ExitCode);
         using var success = JsonDocument.Parse(result.Output);
         var id = success.RootElement.GetProperty("documentId").GetGuid();
         Assert.NotEqual(Guid.Empty, id);
+        await using (var registered = fixture.Database.CreateContext())
+            Assert.Equal(sourceId, (await registered.DocumentKnowledgeSources.SingleAsync()).KnowledgeSourceId);
+        var cleared = await fixture.CommandAsync("admin-test", "MAINTENANCE_TEST_PASSWORD", "sources", "--id", id.ToString(), "--sources", "none");
+        Assert.Equal(0, cleared.ExitCode);
         var denied = await fixture.CommandAsync("reader-test", "MAINTENANCE_TEST_PASSWORD", "disable", "--id", id.ToString());
         Assert.Equal(3, denied.ExitCode);
         Assert.Contains("access_denied", denied.Output);
         var invalid = await fixture.CommandAsync("admin-test", "WRONG_SECRET_PASSWORD", "disable", "--id", id.ToString());
         Assert.Equal(3, invalid.ExitCode);
         Assert.Contains("invalid_credentials", invalid.Output);
-        foreach (var output in new[] { result.Output, denied.Output, invalid.Output })
+        foreach (var output in new[] { result.Output, cleared.Output, denied.Output, invalid.Output })
         {
             Assert.DoesNotContain("MAINTENANCE_TEST_PASSWORD", output);
             Assert.DoesNotContain("WRONG_SECRET_PASSWORD", output);
@@ -242,7 +249,8 @@ public sealed class PostgresDocumentAccessTests
             Assert.DoesNotContain("Password=", output);
         }
         await using var database = fixture.Database.CreateContext();
-        Assert.Equal(fixture.Admin.Id, (await database.AuditEvents.SingleAsync()).ActorUserId);
+        Assert.All(await database.AuditEvents.ToArrayAsync(), entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));
+        Assert.Empty(await database.DocumentKnowledgeSources.ToArrayAsync());
         Assert.Empty(await database.AuthSessions.ToArrayAsync());
     }
 
