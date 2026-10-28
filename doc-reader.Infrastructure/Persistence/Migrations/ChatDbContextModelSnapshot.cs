@@ -335,7 +335,39 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OccurredAtUtc", "Id");
 
+                    b.HasIndex("EntityType", "EntityId", "OccurredAtUtc", "Id");
+
                     b.ToTable("audit_events", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AuditGroupAccess", b =>
+                {
+                    b.Property<Guid>("AuditEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AuditEventId", "GroupId");
+
+                    b.HasIndex("GroupId");
+
+                    b.ToTable("audit_group_access", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AuditUserAccess", b =>
+                {
+                    b.Property<Guid>("AuditEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AuditEventId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("audit_user_access", (string)null);
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.AuthSession", b =>
@@ -714,6 +746,112 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("message_document_references", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.ProcessingJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ClaimToken")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DocumentAccessVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExtractionKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Failure")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("FinishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("IndexedFragments")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PreviousJobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RequestedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.PrimitiveCollection<string[]>("Warnings")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique()
+                        .HasFilter("\"Status\" IN ('Queued','Processing')");
+
+                    b.HasIndex("KnowledgeSourceId");
+
+                    b.HasIndex("PreviousJobId")
+                        .IsUnique()
+                        .HasFilter("\"PreviousJobId\" IS NOT NULL");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("DocumentId", "Attempt")
+                        .IsUnique();
+
+                    b.HasIndex("DocumentId", "PreviousJobId");
+
+                    b.HasIndex("Status", "CreatedAtUtc", "Id");
+
+                    b.ToTable("processing_jobs", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_processing_jobs_attempt", "(\"Attempt\" = 1 AND \"PreviousJobId\" IS NULL) OR (\"Attempt\" > 1 AND \"PreviousJobId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_processing_jobs_failure", "\"Failure\" IS NULL OR \"Failure\" IN ('ExtractionFailed','NoReadableText','DocumentChanged','AccessRevoked','EmbeddingUnavailable','IndexUnavailable','ProcessingFailed')");
+
+                            t.HasCheckConstraint("CK_processing_jobs_kind", "\"Kind\" = 'document_indexing'");
+
+                            t.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"DocumentAccessVersion\" > 0");
+
+                            t.HasCheckConstraint("CK_processing_jobs_state", "(\"Status\" = 'Queued' AND \"StartedAtUtc\" IS NULL AND \"FinishedAtUtc\" IS NULL AND \"ClaimToken\" IS NULL AND \"Failure\" IS NULL AND \"IndexedFragments\" IS NULL AND cardinality(\"Warnings\") = 0)\nOR (\"Status\" = 'Processing' AND \"StartedAtUtc\" IS NOT NULL AND \"FinishedAtUtc\" IS NULL AND \"ClaimToken\" IS NOT NULL AND \"Failure\" IS NULL AND \"IndexedFragments\" IS NULL AND cardinality(\"Warnings\") = 0)\nOR (\"Status\" IN ('Succeeded','SucceededWithWarnings') AND \"StartedAtUtc\" IS NOT NULL AND \"FinishedAtUtc\" IS NOT NULL AND \"ClaimToken\" IS NOT NULL AND \"Failure\" IS NULL AND \"IndexedFragments\" >= 0 AND \"IndexedFragments\" IS NOT NULL\n    AND ((\"Status\" = 'Succeeded' AND cardinality(\"Warnings\") = 0) OR (\"Status\" = 'SucceededWithWarnings' AND cardinality(\"Warnings\") > 0)))\nOR (\"Status\" = 'Failed' AND \"FinishedAtUtc\" IS NOT NULL AND \"Failure\" IS NOT NULL AND \"IndexedFragments\" IS NULL AND cardinality(\"Warnings\") = 0\n    AND ((\"StartedAtUtc\" IS NULL AND \"ClaimToken\" IS NULL) OR (\"StartedAtUtc\" IS NOT NULL AND \"ClaimToken\" IS NOT NULL)))");
+
+                            t.HasCheckConstraint("CK_processing_jobs_times", "(\"StartedAtUtc\" IS NULL OR \"StartedAtUtc\" >= \"CreatedAtUtc\") AND (\"FinishedAtUtc\" IS NULL OR \"FinishedAtUtc\" >= COALESCE(\"StartedAtUtc\", \"CreatedAtUtc\"))");
+
+                            t.HasCheckConstraint("CK_processing_jobs_warnings", "\"Warnings\" <@ ARRAY['ExtractionWarning','MissingLocationMetadata']::text[] AND array_position(\"Warnings\", NULL) IS NULL");
+                        });
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AgentGroupAccess", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Agent", null)
@@ -789,6 +927,36 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ActorUserId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AuditGroupAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AuditEvent", null)
+                        .WithMany()
+                        .HasForeignKey("AuditEventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AuditUserAccess", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.AuditEvent", null)
+                        .WithMany()
+                        .HasForeignKey("AuditEventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.AuthSession", b =>
@@ -955,6 +1123,32 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MessageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.ProcessingJob", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany()
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("doc_reader.Domain.Entities.ProcessingJob", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId", "PreviousJobId")
+                        .HasPrincipalKey("DocumentId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.Agent", b =>
