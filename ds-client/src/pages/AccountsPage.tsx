@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { MessagesSquare, Trash2, X } from "lucide-react";
 import { accountsApi, apiErrorText, type Account } from "../api";
 import { UserChatHistory } from "../components/UserChatHistory";
+import { PasswordInput } from "../components/PasswordInput";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 
@@ -88,8 +89,8 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
             <input required minLength={3} maxLength={100} pattern="[a-zA-Z0-9_.\-]{3,100}" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
           </label>
           <p className="text-xs">От 3 до 100 символов: латинские буквы, цифры, точка, дефис и подчёркивание.</p>
-          <label className="flex flex-col gap-1 text-sm">Пароль
-            <input type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+          <label htmlFor="create-account-password" className="flex flex-col gap-1 text-sm">Пароль
+            <PasswordInput id="create-account-password" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
           </label>
           <p className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
           <label className="flex flex-col gap-1 text-sm">Роль

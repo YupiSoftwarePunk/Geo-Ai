@@ -3,6 +3,7 @@ import { accountsApi, apiErrorText, type Account } from "../api";
 
 import { ErrorState } from "../components/AsyncState";
 import { BookSearch } from "lucide-react";
+import { PasswordInput } from "../components/PasswordInput";
 
 export const LoginPage = ({
   onLogin,
@@ -54,11 +55,11 @@ export const LoginPage = ({
             className="rounded border border-(--input-border) p-2"
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label htmlFor="login-password" className="flex flex-col gap-1 text-sm">
           Пароль
-          <input
+          <PasswordInput
+            id="login-password"
             name="password"
-            type="password"
             autoComplete="current-password"
             required
             maxLength={128}

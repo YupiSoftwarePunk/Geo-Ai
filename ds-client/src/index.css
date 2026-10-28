@@ -58,6 +58,13 @@ input:hover:not(:disabled), select:hover:not(:disabled) { border-color: #b7b7af;
 .app-select:active:enabled { background-color: var(--terracotta-soft); }
 .app-select:focus-visible { border-color: #999991; outline: 2px solid #777771; outline-offset: 2px; box-shadow: 0 0 0 3px #77777110; }
 .app-select:disabled { cursor: not-allowed; }
+.password-field { position: relative; display: block; min-width: 0; }
+.password-field input { width: 100%; padding-inline-end: 48px; }
+.password-field input::-ms-reveal { display: none; }
+.password-field .password-toggle { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--muted); transform: translateY(-50%); transition: background-color .16s ease, color .16s ease; }
+.password-toggle svg { width: 18px; height: 18px; stroke-width: 1.75; }
+.password-field .password-toggle:hover:enabled { background: var(--pan-hover); color: var(--ink); }
+.password-field .password-toggle:active:enabled { background: var(--pan-active); }
 @supports (appearance: base-select) {
   .app-select, .app-select::picker(select) { appearance: base-select; }
   .app-select::picker-icon { display: none; }
