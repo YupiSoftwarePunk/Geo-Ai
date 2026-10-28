@@ -13,6 +13,7 @@ public enum AgentStatus
 }
 
 public sealed record AgentResponse(Guid Id, string Name, string Description, AgentStatus Status);
+public sealed record AgentVersionResponse(Guid Id, AgentConfigurationResponse Configuration);
 
 public sealed record AgentModelSettings(
     string Model,

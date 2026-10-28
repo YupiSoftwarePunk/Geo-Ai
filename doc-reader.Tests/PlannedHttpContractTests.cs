@@ -21,7 +21,7 @@ public sealed class PlannedHttpContractTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true, Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 
     [Fact]
-    public async Task Planned_contract_and_fixtures_are_complete_typed_and_not_registered_as_routes()
+    public async Task Planned_contract_and_fixtures_are_complete_typed_and_registered_as_stubs()
     {
         await using var host = await TestHost.StartAsync(configureServices: PlannedApiContract.AddDocument);
         var provider = host.Services.GetRequiredKeyedService<IOpenApiDocumentProvider>(PlannedApiContract.DocumentName);
@@ -36,7 +36,7 @@ public sealed class PlannedHttpContractTests
             .Select(endpoint => "/" + endpoint.RoutePattern.RawText!.Trim('/')).ToArray();
         foreach (var item in PlannedApiContract.Operations)
         {
-            Assert.DoesNotContain(item.Path, routes);
+            Assert.Contains(item.Path, routes);
             Assert.Null(current["paths"]![item.Path]);
             var operation = document["paths"]![item.Path]![item.Method.ToLowerInvariant()]!;
             Assert.Equal(item.Id, operation["operationId"]!.GetValue<string>());
@@ -198,7 +198,9 @@ public sealed class PlannedHttpContractTests
             var root = new DirectoryInfo(AppContext.BaseDirectory);
             while (root is not null && !File.Exists(Path.Combine(root.FullName, "doc-reader.slnx"))) root = root.Parent;
             Assert.NotNull(root);
-            path = Path.Combine(root.FullName, "doc-reader.Tests", "Fixtures", "HTTP", name);
+            path = name == "planned-api.json"
+                ? Path.Combine(root.FullName, "doc-reader", "Fixtures", name)
+                : Path.Combine(root.FullName, "doc-reader.Tests", "Fixtures", "HTTP", name);
             File.WriteAllText(path, generated.ToJsonString(Json) + Environment.NewLine);
         }
         Assert.True(File.Exists(path), "Generate the planned contract using the documented explicit update command.");

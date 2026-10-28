@@ -136,7 +136,7 @@ public sealed class HttpFixtureTests
             Assert.True(JsonNode.DeepEquals(stored, scenario), $"HTTP fixture {scenario!["id"]} drifted. Review the HTTP change before regenerating fixtures.");
         }
         Assert.True(JsonNode.DeepEquals(expected, recording), "HTTP fixture envelope metadata drifted.");
-        Export(document, expected);
+        await Export(host, document, expected);
 
         async Task<JsonNode?> Capture(TestHost current, string id, string precondition, HttpMethod method, string path, string? route,
             string? body = null, bool csrf = true, bool rawBody = false, string contentType = "application/json", string? assignedId = null)
@@ -298,7 +298,7 @@ public sealed class HttpFixtureTests
         }
     }
 
-    private static void Export(JsonNode document, JsonNode fixtures)
+    private static async Task Export(TestHost host, JsonNode document, JsonNode fixtures)
     {
         var destination = Path.Combine(AppContext.BaseDirectory, "HttpContract");
         Directory.CreateDirectory(destination);
@@ -312,6 +312,9 @@ public sealed class HttpFixtureTests
             .Replace("../../doc-reader.Tests/Fixtures/HTTP/README.md", "README.md", StringComparison.Ordinal));
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "planned-openapi.v1.json"), Path.Combine(destination, "planned-openapi.v1.json"), overwrite: true);
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "planned-api.json"), Path.Combine(destination, "planned-http-fixtures.json"), overwrite: true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "management-api.json"), Path.Combine(destination, "management-http-fixtures.json"), overwrite: true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "Api.md"), Path.Combine(destination, "Api.md"), overwrite: true);
+        await File.WriteAllTextAsync(Path.Combine(destination, "fixtures-openapi.v1.json"), await host.Client.GetStringAsync("/openapi/fixtures.json"));
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(destination, "manifest.json")))!;
         Assert.Equal(fixtures["apiVersion"]!.GetValue<string>(), manifest["apiVersion"]!.GetValue<string>());
         Assert.Equal("planned", manifest["files"]!["planned-openapi.v1.json"]!["availability"]!.GetValue<string>());

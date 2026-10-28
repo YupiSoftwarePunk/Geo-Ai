@@ -1,5 +1,7 @@
 namespace doc_reader.Application.DTO.Administration;
 
+public sealed record SetAuditAccessRequest([System.ComponentModel.DataAnnotations.Required] doc_reader.Application.DTO.Agents.AccessPolicy Access);
+
 // Role IDs are defined by SystemRoles; resource assignments are separate from role membership.
 public sealed record RoleResponse(string Id, string Name, string Description);
 public sealed record SetUserRoleRequest(string RoleId);

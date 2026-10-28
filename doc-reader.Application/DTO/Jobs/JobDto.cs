@@ -24,3 +24,4 @@ public sealed record ProcessingJobResponse(
     ProcessingIssue? Failure);
 
 public sealed record RetryProcessingJobRequest([NotEmptyGuid] Guid JobId);
+public sealed record CreateProcessingJobRequest([NotEmptyGuid] Guid DocumentId);

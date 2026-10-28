@@ -29,6 +29,8 @@ public static class DependencyInjection
         builder.Services.AddSingleton(backendOptions.Pagination);
         builder.Services.AddControllers(options => options.Filters.Add<PaginationValidationFilter>()).AddApiErrors();
         builder.Services.AddBackendOpenApi();
+        builder.Services.AddSingleton(new doc_reader.Api.Fixtures.ApiFixtureOptions(builder.Configuration.GetValue<bool>("API_FIXTURES_ENABLED")));
+        builder.Services.AddSingleton<doc_reader.Api.Fixtures.ApiFixtureResponses>();
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();

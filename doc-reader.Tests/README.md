@@ -2,11 +2,20 @@
 
 OpenAPI и экспорт независимого HTTP-контракта: [OpenApi/README.md](../doc-reader/OpenApi/README.md). Протокол этой подзадачи приведён в конце файла.
 
-[HTTP-фикстуры и передаваемый комплект](Fixtures/HTTP/README.md): 47 сценариев для 19 действующих операций; экспорт проверяется HttpFixtureTests без внешних сервисов.
+[HTTP-фикстуры и передаваемый комплект](Fixtures/HTTP/README.md): 51 сценарий для 19 действующих операций; экспорт проверяется HttpFixtureTests без внешних сервисов.
 
-Будущие операции также имеют отдельный HTTP-контракт: [26 операций и решения](../doc-reader/OpenApi/PlannedApi.md), 201 синтетический сценарий в Fixtures/HTTP/planned-api.json; проверки PlannedHttpContractTests не требуют реализации endpoint.
+51 контроллерная операция-заглушка описана в [справочнике API](../doc-reader/OpenApi/Api.md). FixtureEndpointHttpTests проверяет реальные маршруты и все 247 сценариев, их JSON Schema, аутентификацию/роли, CSRF, выключенный режим и сохранение реального чата. PlannedHttpContractTests продолжает проверять исходный контракт BE-02 (26 операций, 219 сценариев).
 
 Требуется .NET 10 SDK. Из корня репозитория:
+
+## Регистрация HTTP-заглушек: проверка 28.10.2026
+
+- `dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --no-restore --logger 'trx;LogFileName=api-fixture-endpoints.trx'` — 295 успешно, 31 PostgreSQL-тест пропущен без выделенного окружения. TestServer проверил все 247 сценариев по JSON Schema, все 51 маршрута в выключенном режиме, роли, CSRF, корреляцию и совместимость реального API.
+- `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` — exit 0.
+- `docker compose config --quiet`, синтаксический разбор `setup-local.ps1`, `git diff --check` — exit 0.
+- 219 исходных HTTP-сценариев перенесены в API без изменения данных; тесты и runtime используют один источник. Сборка backend успешна. Контейнер приложения не пересобирался, реальные модели и новая бизнес-логика заглушек не проверялись. Схема БД и миграции не менялись.
+
+## Общий запуск проверок
 
 ```powershell
 dotnet restore doc-reader.slnx

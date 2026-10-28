@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using doc_reader.Api.Fixtures;
 
 namespace doc_reader.Api.OpenApi;
 
@@ -41,12 +42,31 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         if (policies.Length > 0)
         {
             var allowed = doc_reader.Domain.Authorization.SystemRoles.All.Where(role => policies.All(policy =>
-                doc_reader.Application.Authorization.Permissions.Allows(role, policy!)));
+                doc_reader.Application.Authorization.Permissions.Allows(role, policy!)) &&
+                roles.All(requirement => requirement!.Split(',').Contains(role)));
             operation.Description = $"Требуется разрешение: {string.Join(", ", policies)}; роли: {string.Join(", ", allowed)}. Роль не предоставляет автоматический доступ к чужим ресурсам.";
         }
 
         operation.Responses ??= new OpenApiResponses();
         var errors = new HashSet<int> { 500 };
+        var fixture = metadata.OfType<FixtureEndpointAttribute>().SingleOrDefault();
+        if (fixture is not null)
+        {
+            operation.OperationId = fixture.OperationId;
+            operation.Description += " ЗАГЛУШКА: бизнес-логика НЕ РЕАЛИЗОВАНА. При API_FIXTURES_ENABLED=true возвращает статические фикстуры без сохранения данных; иначе 501/not_implemented. Назначения отдельных ресурсов не моделируются. ";
+            operation.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+            operation.Extensions["x-implementation"] = new JsonNodeExtension(JsonValue.Create("fixture")!);
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "X-Fixture-Scenario",
+                In = ParameterLocation.Header,
+                Description = "Необязательный ID сценария этой операции, например Agents_List.empty. Неизвестный или чужой сценарий — 400.",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+            });
+            errors.Add(501);
+            errors.UnionWith(ApiFixtureResponses.StatusCodes(fixture.OperationId).Where(status => status >= 400));
+        }
         if (unsafeRequest || context.Description.ParameterDescriptions.Any(parameter => parameter.Source != BindingSource.Services)) errors.Add(400);
         if (authorized) errors.Add(401);
         if (roles.Length > 0 || policies.Length > 0) errors.Add(403);
@@ -162,6 +182,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         413 => "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
         415 => "Неподдерживаемый Content-Type: unsupported_media_type.",
         429 => "Лимит попыток входа: rate_limit_exceeded.",
+        501 => "Маршрут зарегистрирован, бизнес-логика не реализована и режим фикстур выключен: not_implemented.",
         503 => "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
         _ => "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются."
     };

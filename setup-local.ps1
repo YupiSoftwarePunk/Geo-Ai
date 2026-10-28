@@ -80,7 +80,7 @@ if (-not (Test-Path -LiteralPath $adminPath)) {
 $containerContents += "INITIAL_ADMIN_USERNAME=$($config.services.app.environment.INITIAL_ADMIN_USERNAME)`nINITIAL_ADMIN_PASSWORD=$($config.services.app.environment.INITIAL_ADMIN_PASSWORD)`n"
 foreach ($settingName in @('OLLAMA_MODEL', 'OLLAMA_EMBEDDING_MODEL', 'OLLAMA_CONTEXT_LENGTH', 'OLLAMA_KEEP_ALIVE',
     'OLLAMA_GPU_LAYERS', 'OLLAMA_REQUEST_TIMEOUT_SECONDS', 'OLLAMA_FLASH_ATTENTION', 'QDRANT_COLLECTION',
-    'EMBEDDING_DIMENSIONS', 'EMBEDDING_BATCH_SIZE', 'RAG_CHUNK_SIZE', 'RAG_CHUNK_OVERLAP', 'RAG_SEARCH_LIMIT', 'CHAT_HISTORY_MESSAGES', 'API_DEFAULT_PAGE_SIZE', 'API_MAX_PAGE_SIZE')) {
+    'EMBEDDING_DIMENSIONS', 'EMBEDDING_BATCH_SIZE', 'RAG_CHUNK_SIZE', 'RAG_CHUNK_OVERLAP', 'RAG_SEARCH_LIMIT', 'CHAT_HISTORY_MESSAGES', 'API_DEFAULT_PAGE_SIZE', 'API_MAX_PAGE_SIZE', 'API_FIXTURES_ENABLED')) {
     $settingValue = [string]$config.services.app.environment.$settingName
     if ($settingValue -match '[\r\n]') { throw "$settingName cannot contain line breaks." }
     $containerContents += "$settingName=$settingValue`n"

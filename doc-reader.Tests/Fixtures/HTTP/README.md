@@ -1,13 +1,13 @@
 # BE-02: HTTP-фикстуры
 
-Набор запросов и ответов для разработки и проверки потребителя без PostgreSQL, Ollama и Qdrant. Данные синтетические. `current-api.json` содержит 51 нормализованную запись действующего API; `planned-api.json` — 219 примеров для 26 будущих операций. Их схемы находятся в отдельных документах. Mock-адаптер и UI остаются ответственностью потребителя.
+Данные синтетические. `current-api.json` содержит 51 запись действующего API. Общие для сервера и тестов `doc-reader/Fixtures/planned-api.json` и `management-api.json` содержат 247 сценариев для 51 зарегистрированной заглушки. Backend выдаёт их при `API_FIXTURES_ENABLED=true`; отдельный mock-сервер не требуется. Настройка, URL и тела запросов — [в справочнике API](../../../doc-reader/OpenApi/Api.md). Для запуска приложения по-прежнему нужны его конфигурация и PostgreSQL; тесты фикстур используют изолированный TestServer.
 
 ## Получить готовый комплект
 
 Из корня репозитория:
 
 ```powershell
-dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --filter "FullyQualifiedName~HttpFixtureTests|FullyQualifiedName~PlannedHttpContractTests"
+dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --filter "FullyQualifiedName~HttpFixtureTests|FullyQualifiedName~PlannedHttpContractTests|FullyQualifiedName~FixtureEndpointHttpTests"
 ```
 
 Результат — `doc-reader.Tests/bin/Release/net10.0/HttpContract/`:
@@ -16,10 +16,13 @@ dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --filter "FullyQ
 |---|---|
 | `openapi.v1.json` | Схема действующего HTTP API |
 | `http-fixtures.json` | Полные обмены запрос/ответ действующих операций, включая отказы |
-| `planned-openapi.v1.json` | 26 будущих HTTP-операций, везде x-availability=planned; контроллеров ещё нет |
+| `planned-openapi.v1.json` | Базовый контракт 26 операций BE-02; бизнес-логика ещё не реализована |
 | `planned-http-fixtures.json` | 219 синтетических HTTP-примеров будущих операций, включая ошибки и состояния обработки |
 | `planned-dto.json` | Отдельные примеры payload; транспортный контракт определяется planned-openapi.v1.json |
 | `PlannedApi.md` | Таблица 26 будущих операций, права, ошибки, пагинация и решения для ревью |
+| `fixtures-openapi.v1.json` | Фактические схемы 51 зарегистрированной заглушки |
+| `management-http-fixtures.json` | Дополнительные 28 сценариев заглушек; используются вместе с planned-http-fixtures.json |
+| `Api.md` | Все 70 операций, статусы реализации и JSON-тела запросов |
 | `manifest.json` | Версия комплекта и явный статус каждого файла |
 | `README.md` | Эта инструкция |
 
@@ -47,9 +50,9 @@ CI публикует каталог артефактом `backend-http-contract
 
 Токены и значения cookie заменены `fixture-csrf-token`, `fixture-csrf-cookie`, `fixture-session-cookie`. Они **не действуют на настоящем сервере**. Указанный fixture-only-password — синтетическое тестовое значение. Для живого API получают настоящую пару CSRF/cookie и сессию штатными auth-операциями. Не переносите нормализованные заголовки из фикстур в рабочий запрос и не используйте их как секреты окружения.
 
-Будущие URL, методы, DTO, статусы, права, ошибки и пагинация теперь зафиксированы в planned-openapi.v1.json. [Описание решений и таблица операций](../../../doc-reader/OpenApi/PlannedApi.md). Все они не реализованы, не включены в действующий /openapi/v1.json и не добавлены в маршрутизацию сервера. Имена моделей/файлов, fixture.* коды обработки и размеры в примерах синтетические, не требования ТЗ. Дополнительные SLA, OCR, AD и новые агенты не реализуются.
+Бизнес-логика заглушек не реализована. Они зарегистрированы в серверной маршрутизации и опубликованы отдельно в /openapi/fixtures.json. Текущие роли и формат запросов — в [справочнике](../../../doc-reader/OpenApi/Api.md); старый planned-openapi.v1.json остаётся snapshot исходного BE-02. Имена моделей/файлов, fixture.* коды обработки и размеры в примерах синтетические, не требования ТЗ. Дополнительные SLA, OCR, AD и новые агенты не реализуются.
 
-Для будущего сценария потребитель берёт method/path/headers/body из request и status/headers/body из response, обслуживая ответ своим mock-адаптером. Действующие auth-операции доступны в http-fixtures.json. Планируемые цепочки проверены серверным HttpClient через транспорт, который сверяет запрос с фикстурой и возвращает её ответ без сетевого обращения: выбор агента → создание диалога → ответ → история; failed-задание → 202 retry → polling по Location нового задания. Вёрстка и клиентский mock-сервер в репозитории не менялись.
+Потребитель может использовать файлы самостоятельно или включить режим фикстур backend и обращаться к зарегистрированным URL. Все 247 сценариев проверяются также настоящими контроллерами в TestServer, по фактическому OpenAPI; запросы требуют настоящих cookie/CSRF. Фикстуры не образуют изменяемую базу и не выполняют задания. Вёрстка и frontend не менялись.
 
 ## Изменение фикстур
 

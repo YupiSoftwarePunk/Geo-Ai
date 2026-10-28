@@ -32,7 +32,7 @@ public sealed class OpenApiContractTests
         Assert.Equal("/", document["servers"]![0]!["url"]!.GetValue<string>());
 
         var actual = host.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>().ApiDescriptionGroups.Items
-            .SelectMany(group => group.Items).Where(api => api.ActionDescriptor is ControllerActionDescriptor)
+            .SelectMany(group => group.Items).Where(api => api.ActionDescriptor is ControllerActionDescriptor && api.GroupName != "fixtures")
             .Select(api => api.HttpMethod!.ToLowerInvariant() + " /" + api.RelativePath).Order().ToArray();
         var published = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key + " " + path.Key)).Order().ToArray();
         Assert.Equal(actual, published);

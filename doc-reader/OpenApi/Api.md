@@ -1,0 +1,122 @@
+# HTTP API: зарегистрированные маршруты
+
+70 операций: 19 с бизнес-логикой и 51 заглушка. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+
+## Подключение
+
+Базовый адрес — адрес вашего backend; в локальном Compose это обычно https://localhost:3443 через сайт или http://localhost:5080 напрямую. Учитывайте AUTH_REQUIRE_HTTPS: для реального входа используйте согласованный HTTPS-адрес.
+
+- GET /api/auth/csrf выдаёт token и cookie; POST /api/auth/login принимает логин/пароль. После входа получите новый CSRF-token.
+- Отправляйте настоящую сессионную cookie (в браузере credentials: include). POST/PUT/PATCH/DELETE требуют X-CSRF-TOKEN и соответствующую cookie. Значения токенов из JSON-фикстур для входа не подходят.
+- JSON-тело: Content-Type: application/json. UUID не пустые; ID сообщений и курсор — строки. head в таблице означает роль department_head.
+- Списки: limit/offset; история сообщений: limit/beforeMessageId. Читайте X-Page-Limit, X-Has-More, X-Next-Offset или X-Next-Cursor.
+- Ошибка: application/problem+json с code и requestId, совпадающим с X-Request-ID. Неизвестный путь — 404/not_found после проверок сессии/CSRF.
+- Оба чата возвращают один полный JSON; streaming/SSE не используется.
+
+## Режим фикстур
+
+API_FIXTURES_ENABLED=false по умолчанию: заглушка отвечает 501/not_implemented после авторизации и валидации. Для разработки потребителя включите true в окружении backend. В Compose параметр передаётся только сервису app:
+
+```powershell
+$env:API_FIXTURES_ENABLED = 'true'
+docker compose up -d --build --no-deps app
+```
+
+Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
+
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Всего 247 сценариев.
+
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. Реальные 19 операций работают как раньше.
+
+## Схемы
+
+- GET /openapi/v1.json — реализованные операции.
+- GET /openapi/fixtures.json — зарегистрированные заглушки с x-implementation: fixture, DTO, заголовками и ошибками, включая 501.
+- planned-openapi.v1.json в тестовом комплекте — исходный контракт 26 операций BE-02; статус planned относится к бизнес-логике.
+- Артефакт CI backend-http-contract-v1 содержит обе схемы, примеры и этот справочник.
+
+В таблицах приведены JSON-примеры, а не реальные учётные данные. Точная обязательность/nullable-поля — в OpenAPI. null в настройках означает отсутствие согласованного/заданного значения; новые численные лимиты и SLA не назначены.
+
+## Реализовано
+
+| Метод | URL | JSON-тело | Успешный ответ |
+|---|---|---|---|
+| GET | `/api/auth/csrf` | — | 200 CsrfTokenResponse |
+| POST | `/api/auth/login` | `{"username":"<username>","password":"<password>"}` | 200 UserResponse |
+| GET | `/api/auth/me` | — | 200 UserResponse |
+| POST | `/api/auth/logout` | — | 204 JSON |
+| POST | `/api/chats` | `{"title":"Диалог из HTTP-фикстуры"}` | 201 ChatSummaryResponse |
+| GET | `/api/chats` | — | 200 ChatSummaryResponse[] |
+| GET | `/api/chats/{chatId}` | — | 200 ChatDetailResponse |
+| DELETE | `/api/chats/{chatId}` | — | 204 JSON |
+| GET | `/api/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
+| POST | `/api/chats/{chatId}/messages` | `{"prompt":"Привет","useDocuments":false,"contextTokens":1024}` | 200 ChatMessageResponse |
+| GET | `/health/live` | — | 200 HealthResponse |
+| GET | `/health/ready` | — | 200 HealthResponse |
+| POST | `/query` | `{"prompt":"Привет","useDocuments":false}` | 200 QueryResponse |
+| GET | `/` | — | 200 ServiceInfoResponse |
+| GET | `/api/users` | — | 200 UserResponse[] |
+| POST | `/api/users` | `{"username":"new-user","password":"<password-12-or-more-characters>","role":"user"}` | 201 UserResponse |
+| GET | `/api/users/{userId}/chats` | — | 200 ChatSummaryResponse[] |
+| GET | `/api/users/{userId}/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
+| DELETE | `/api/users/{userId}` | — | 204 JSON |
+
+## Заглушки — бизнес-логика ещё не реализована
+
+Роли ниже дают доступ только к синтетическим ответам. При реализации обязательна отдельная проверка назначений каждого объекта. Активация/отключение агента задаётся полем status в PUT конфигурации; права задаются access. Источник знаний — логический каталог, не путь NAS. DELETE документа /index относится только к индексу, не к исходному файлу. Создание/повтор/refresh возвращают 202 с Location задания.
+
+| Метод | URL | Роли | JSON-тело | Успешный ответ |
+|---|---|---|---|---|
+| GET | `/api/admin/agents` | admin | — | 200 AgentConfigurationResponse[] |
+| POST | `/api/admin/agents` | admin | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 201 AgentConfigurationResponse |
+| GET | `/api/admin/agents/{agentId}` | admin | — | 200 AgentConfigurationResponse |
+| PUT | `/api/admin/agents/{agentId}` | admin | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 200 AgentConfigurationResponse |
+| DELETE | `/api/admin/agents/{agentId}` | admin | — | 204 JSON |
+| GET | `/api/admin/agents/{agentId}/versions` | admin | — | 200 AgentVersionResponse[] |
+| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | admin | — | 200 AgentVersionResponse |
+| GET | `/api/admin/documents` | knowledge_admin/admin | — | 200 DocumentAdministrationResponse[] |
+| POST | `/api/admin/documents` | knowledge_admin/admin | `{"sourceFileId":"fixture-source-file","knowledgeSourceIds":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]}}` | 201 DocumentAdministrationResponse |
+| GET | `/api/admin/documents/{documentId}` | knowledge_admin/admin | — | 200 DocumentAdministrationResponse |
+| PUT | `/api/admin/documents/{documentId}/enabled` | knowledge_admin/admin | `{"isEnabled":false}` | 200 DocumentAdministrationResponse |
+| PUT | `/api/admin/documents/{documentId}/access` | knowledge_admin/admin | `{"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]}}` | 200 DocumentAdministrationResponse |
+| PUT | `/api/admin/documents/{documentId}/sources` | knowledge_admin/admin | `{"knowledgeSourceIds":["70000000-0000-0000-0000-000000000001"]}` | 200 DocumentAdministrationResponse |
+| POST | `/api/admin/documents/{documentId}/refresh` | knowledge_admin/admin | — | 202 ProcessingJobResponse |
+| DELETE | `/api/admin/documents/{documentId}/index` | knowledge_admin/admin | — | 204 JSON |
+| GET | `/api/admin/groups` | admin | — | 200 GroupResponse[] |
+| POST | `/api/admin/groups` | admin | `{"name":"Тестовая группа"}` | 201 GroupResponse |
+| GET | `/api/admin/groups/{groupId}` | admin | — | 200 GroupResponse |
+| PUT | `/api/admin/groups/{groupId}` | admin | `{"name":"Тестовая группа"}` | 200 GroupResponse |
+| DELETE | `/api/admin/groups/{groupId}` | admin | — | 204 JSON |
+| PUT | `/api/admin/groups/{groupId}/members` | admin | `{"userIds":[]}` | 200 GroupResponse |
+| POST | `/api/admin/jobs/retry` | knowledge_admin/admin | `{"jobId":"50000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
+| POST | `/api/admin/jobs` | knowledge_admin/admin | `{"documentId":"40000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
+| GET | `/api/admin/knowledge-sources` | knowledge_admin/admin | — | 200 KnowledgeSourceResponse[] |
+| POST | `/api/admin/knowledge-sources` | admin | `{"name":"Тестовый источник","description":"Синтетические данные, без подключения к NAS","isEnabled":true,"access":{"userIds":[],"groupIds":[]}}` | 201 KnowledgeSourceResponse |
+| GET | `/api/admin/knowledge-sources/{sourceId}` | knowledge_admin/admin | — | 200 KnowledgeSourceResponse |
+| PUT | `/api/admin/knowledge-sources/{sourceId}` | knowledge_admin/admin | `{"name":"Тестовый источник","description":"Синтетические данные, без подключения к NAS","isEnabled":true,"access":{"userIds":[],"groupIds":[]}}` | 200 KnowledgeSourceResponse |
+| DELETE | `/api/admin/knowledge-sources/{sourceId}` | admin | — | 204 JSON |
+| GET | `/api/admin/roles` | admin | — | 200 RoleResponse[] |
+| GET | `/api/admin/settings` | admin | — | 200 SystemSettingsResponse |
+| PUT | `/api/admin/settings` | admin | `{"maxFileSizeBytes":null,"modelTimeoutSeconds":null,"maxConcurrentJobs":null}` | 200 SystemSettingsResponse |
+| GET | `/api/admin/status` | admin | — | 200 SystemStatusResponse |
+| PUT | `/api/admin/users/{userId}/role` | admin | `{"roleId":"auditor"}` | 200 UserResponse |
+| GET | `/api/agent-chats` | user/head/knowledge_admin/admin | — | 200 AgentChatResponse[] |
+| POST | `/api/agent-chats` | user/head/knowledge_admin/admin | `{"agentId":"30000000-0000-0000-0000-000000000001","title":"Диалог с агентом"}` | 201 AgentChatResponse |
+| GET | `/api/agent-chats/{chatId}` | user/head/knowledge_admin/admin | — | 200 AgentChatResponse |
+| PATCH | `/api/agent-chats/{chatId}` | user/head/knowledge_admin/admin | `{"title":"Новое название"}` | 200 AgentChatResponse |
+| DELETE | `/api/agent-chats/{chatId}` | user/head/knowledge_admin/admin | — | 204 JSON |
+| GET | `/api/agent-chats/{chatId}/export` | user/head/knowledge_admin/admin | — | 200 string |
+| GET | `/api/agent-chats/{chatId}/messages` | user/head/knowledge_admin/admin | — | 200 ChatMessageResponse[] |
+| POST | `/api/agent-chats/{chatId}/messages` | user/head/knowledge_admin/admin | `{"prompt":"Привет","useDocuments":false}` | 200 ChatMessageResponse |
+| GET | `/api/agents` | user/head/knowledge_admin/admin | — | 200 AgentResponse[] |
+| GET | `/api/agents/{agentId}` | user/head/knowledge_admin/admin | — | 200 AgentResponse |
+| GET | `/api/admin/audit-events` | auditor/admin | — | 200 AuditEventResponse[] |
+| GET | `/api/admin/audit-events/{eventId}` | auditor/admin | — | 200 AuditEventResponse |
+| PUT | `/api/admin/audit-events/{eventId}/access` | admin | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AuditEventResponse |
+| GET | `/api/documents` | user/head/knowledge_admin/admin | — | 200 DocumentResponse[] |
+| GET | `/api/documents/{documentId}` | user/head/knowledge_admin/admin | — | 200 DocumentResponse |
+| GET | `/api/documents/{documentId}/download` | user/head/knowledge_admin/admin | — | 200 string |
+| GET | `/api/jobs` | knowledge_admin/admin | — | 200 ProcessingJobResponse[] |
+| GET | `/api/jobs/{jobId}` | knowledge_admin/admin | — | 200 ProcessingJobResponse |
+
+Без тела в таблице означает отсутствие JSON-тела. Заглушки удаления возвращают 204 без содержимого. Бизнес-реализация каждого контроллера остаётся соответствующей backend-карточкой; эта регистрация не закрывает её приёмку.

@@ -13,7 +13,7 @@ using Microsoft.OpenApi;
 
 namespace doc_reader.Api.OpenApi;
 
-// Contract metadata only. Program does not register this document or map any of these routes.
+// Baseline BE-02 business contract used by snapshot tests. Stub controllers are published separately as fixtures.
 internal static class PlannedApiContract
 {
     internal const string DocumentName = "planned-v1";

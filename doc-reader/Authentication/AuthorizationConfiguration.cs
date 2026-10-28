@@ -11,7 +11,9 @@ public static class AuthorizationConfiguration
         services.AddAuthorization(options =>
         {
             options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
-            foreach (var permission in new[] { Permissions.UseOwnChats, Permissions.ManageUsers })
+            foreach (var permission in new[] { Permissions.UseOwnChats, Permissions.ManageUsers, Permissions.UseAssignedAgents,
+                Permissions.ReadAssignedDocuments, Permissions.ManageAgents, Permissions.ManageSettings,
+                Permissions.ManageAssignedKnowledge, Permissions.ReadAssignedAudit })
                 options.AddPolicy(permission, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
                     Permissions.Allows(context.User.FindFirstValue(ClaimTypes.Role), permission)));
         });

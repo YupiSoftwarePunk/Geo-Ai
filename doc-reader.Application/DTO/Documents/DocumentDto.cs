@@ -28,4 +28,5 @@ public sealed record RegisterDocumentRequest(
 
 public sealed record SetDocumentEnabledRequest(bool IsEnabled);
 public sealed record SetDocumentAccessRequest(AccessPolicy Access);
+public sealed record SetDocumentSourcesRequest([System.ComponentModel.DataAnnotations.Required] IReadOnlyList<Guid> KnowledgeSourceIds);
 
