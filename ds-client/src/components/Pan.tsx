@@ -1,4 +1,4 @@
-import { PanelLeft, SquareTerminal } from "lucide-react";
+import { BookSearch, PanelLeft } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PanPage, type IPanPage } from "./PanPage";
 import { PanButton, type IPanButton } from "./PanButton";
@@ -21,7 +21,9 @@ export const Pan: React.FC<IPan> = ({
   accountName,
   accountRole,
 }) => {
-  const [isDetailed, setIsDetailed] = useState(() => !window.matchMedia("(max-width: 760px)").matches);
+  const [isDetailed, setIsDetailed] = useState(
+    () => !window.matchMedia("(max-width: 760px)").matches,
+  );
   const activatePage = (page: IPanPage) => {
     page.onClick();
     selectedPage?.(page.id);
@@ -31,15 +33,24 @@ export const Pan: React.FC<IPan> = ({
   return (
     <>
       {isDetailed && (
-        <button type="button" className="sidebar-backdrop" aria-label="Закрыть меню" onClick={() => setIsDetailed(false)} />
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Закрыть меню"
+          onClick={() => setIsDetailed(false)}
+        />
       )}
       <nav
         aria-label="Основная навигация"
-        onKeyDown={(event) => { if (event.key === "Escape") setIsDetailed(false); }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setIsDetailed(false);
+        }}
         className={`app-sidebar ${isDetailed ? "is-expanded" : "is-collapsed"}`}
       >
         <div className="sidebar-brand">
-          <span className="brand-mark"><SquareTerminal size={23} strokeWidth={1.7} aria-hidden="true" /></span>
+          <span className="brand-mark">
+            <BookSearch size={23} strokeWidth={1.7} aria-hidden="true" />
+          </span>
           {isDetailed && <span className="brand-name">Doc Reader</span>}
           <button
             onClick={() => setIsDetailed((previous) => !previous)}
@@ -52,24 +63,39 @@ export const Pan: React.FC<IPan> = ({
             <PanelLeft size={17} aria-hidden="true" />
           </button>
         </div>
-        <div className="sidebar-section-label" aria-hidden="true">{isDetailed ? "Рабочее пространство" : ""}</div>
+        <div className="sidebar-section-label" aria-hidden="true">
+          {isDetailed ? "Рабочее пространство" : ""}
+        </div>
         {pages.map((page) => (
-          <PanPage {...page} key={page.id} isDetailed={isDetailed} onClick={() => activatePage(page)} />
+          <PanPage
+            {...page}
+            key={page.id}
+            isDetailed={isDetailed}
+            onClick={() => activatePage(page)}
+          />
         ))}
         {buttons.map((button) => (
           <PanButton {...button} key={button.title} isDetailed={isDetailed} />
         ))}
         <div className="sidebar-footer">
-          {isDetailed && <div className="sidebar-workspace-note"><span className="workspace-dot" />Работа с документами</div>}
           {footerPage && (
             <PanPage
               {...footerPage}
               isDetailed={isDetailed}
-              icon={<span className="account-avatar" aria-hidden="true">{accountName?.slice(0, 1).toLocaleUpperCase() || "U"}</span>}
+              icon={
+                <span className="account-avatar" aria-hidden="true">
+                  {accountName?.slice(0, 1).toLocaleUpperCase() || "U"}
+                </span>
+              }
               onClick={() => activatePage(footerPage)}
             />
           )}
-          {isDetailed && <div className="sidebar-account-meta"><span title={accountName}>{accountName}</span><small>{accountRole}</small></div>}
+          {isDetailed && (
+            <div className="sidebar-account-meta">
+              <span title={accountName}>{accountName}</span>
+              <small>{accountRole}</small>
+            </div>
+          )}
         </div>
       </nav>
     </>

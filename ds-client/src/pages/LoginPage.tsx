@@ -2,9 +2,13 @@ import { useState, type FormEvent } from "react";
 import { accountsApi, apiErrorText, type Account } from "../api";
 
 import { ErrorState } from "../components/AsyncState";
-import { SquareTerminal } from "lucide-react";
+import { BookSearch } from "lucide-react";
 
-export const LoginPage = ({ onLogin }: { onLogin: (account: Account) => void }) => {
+export const LoginPage = ({
+  onLogin,
+}: {
+  onLogin: (account: Account) => void;
+}) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,22 +25,58 @@ export const LoginPage = ({ onLogin }: { onLogin: (account: Account) => void }) 
       onLogin(account);
     } catch (error) {
       setError(apiErrorText(error));
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <main className="login-page page-text">
-      <form onSubmit={login} aria-label="Вход в приложение" className="login-form">
-        <div className="login-heading"><SquareTerminal size={30} strokeWidth={1.5} aria-hidden="true" /><h1>Doc Reader</h1><p>Ваше пространство для работы с документами</p></div>
-        <label className="flex flex-col gap-1 text-sm">Логин
-          <input name="username" autoComplete="username" required maxLength={100} value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+      <form
+        onSubmit={login}
+        aria-label="Вход в приложение"
+        className="login-form"
+      >
+        <div className="login-heading">
+          <BookSearch size={30} strokeWidth={1.5} aria-hidden="true" />
+          <h1>Doc Reader</h1>
+        </div>
+        <label className="flex flex-col gap-1 text-sm">
+          Логин
+          <input
+            name="username"
+            autoComplete="username"
+            required
+            maxLength={100}
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            disabled={busy}
+            className="rounded border border-(--input-border) p-2"
+          />
         </label>
-        <label className="flex flex-col gap-1 text-sm">Пароль
-          <input name="password" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+        <label className="flex flex-col gap-1 text-sm">
+          Пароль
+          <input
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            maxLength={128}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            disabled={busy}
+            className="rounded border border-(--input-border) p-2"
+          />
         </label>
         {error && <ErrorState message={error} />}
-        <button disabled={busy} type="submit" className="primary-button">{busy ? "Вход…" : "Войти"}</button>
-        <p className="login-help">Нужен доступ?<br />Обратитесь к администратору, чтобы получить аккаунт.</p>
+        <button disabled={busy} type="submit" className="primary-button">
+          {busy ? "Вход…" : "Войти"}
+        </button>
+        <p className="login-help">
+          Нужен доступ?
+          <br />
+          Обратитесь к администратору, чтобы получить аккаунт.
+        </p>
       </form>
     </main>
   );
