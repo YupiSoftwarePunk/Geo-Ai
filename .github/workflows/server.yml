@@ -106,10 +106,24 @@ jobs:
       - name: Test PostgreSQL migrations and document access
         run: dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-restore --filter 'Category=PostgreSQL' --logger 'trx;LogFileName=postgres-migrations.trx'
 
+      - name: Verify full schema across PostgreSQL restart and recreation
+        shell: pwsh
+        run: ./doc-reader.Tests/scripts/smoke-schema.ps1 -Configuration Release
+
       - name: Upload PostgreSQL test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: postgres-migration-test-results
           path: '**/TestResults/postgres-migrations.trx'
+          if-no-files-found: error
+
+      - name: Upload schema acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-schema-acceptance
+          path: |
+            **/TestResults/schema-*.trx
+            **/TestResults/be03-schema-*.json
           if-no-files-found: error
