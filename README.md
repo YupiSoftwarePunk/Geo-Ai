@@ -200,9 +200,13 @@ legacy passwords out of `.env` while preserving their values. See
 | `TLS_DIRECTORY` | `./.secrets/tls`; complete protected certificate lineage |
 | `INITIAL_ADMIN_USERNAME` | `admin`, used only to bootstrap the first account |
 | `FRONTEND_BACKEND_ADDRESS` | `app:8080`; the full-stack launcher enforces this value during startup |
+| `FRONTEND_BIND_ADDRESS` | `127.0.0.1`; set the server's LAN IP or `0.0.0.0` to share HTTPS on the local network; see [LAN setup](docs/https.md#local-network-access) |
 | `AUTH_REQUIRE_HTTPS` | Enforced as `true` by Compose |
 | `OLLAMA_CONTEXT_LENGTH` | Default `4096` tokens for the model's live context window; a positive override is no longer silently capped at `4096` |
 | `OLLAMA_THINK` | Optional `true`/`false` override. Empty uses `false` for Qwen3.5 (direct answer generation); other model families keep their own default. Thinking output is separate from answer text. |
+| `OLLAMA_NUM_PARALLEL` | `4`; maximum simultaneous generations per worker for model architectures supporting parallel slots |
+| `OLLAMA_WORKERS` | Empty: two independent workers for managed Qwen3.5, one for other models. Explicit override: `1`–`16`. Each worker loads a model copy. |
+| `OLLAMA_MAX_QUEUE` | `64`; additional requests queued per worker while slots are occupied; further requests fail with the existing generation error |
 | `OLLAMA_KEEP_ALIVE` | `-1m`; disable idle unloading of the model after a reply. Use `30m` for timed unloading or `0` to unload immediately |
 | `OLLAMA_FLASH_ATTENTION` | `1`; enable Flash Attention to reduce context memory use on supported GPUs |
 
@@ -214,6 +218,24 @@ model switches, memory pressure, or a restart can replace it. Full GPU residency
 requires enough free VRAM for model weights, context, and working memory. Reduce
 `OLLAMA_CONTEXT_LENGTH` if necessary. History remains saved in PostgreSQL; the
 backend supplies the latest completed messages with each chat prompt (default 12, configurable with `CHAT_HISTORY_MESSAGES`).
+
+Separate chats/users can stream responses concurrently. The bundled Qwen3.5
+runner does not support parallel slots, so the managed backend starts two
+independent Ollama workers on private loopback ports and routes each generation
+to the least-busy worker. Each has one generation slot and its own model copy.
+Other model architectures use one worker with `OLLAMA_NUM_PARALLEL` slots.
+Only sends within the
+same chat are serialized to keep its history ordered. Document indexing and
+retrieval capture a consistent prompt/source snapshot, then release their shared
+lock before generation, so another document-backed chat can proceed. Parallel
+generation shares model compute and needs more context-cache memory; individual
+tokens can arrive more slowly. Set `OLLAMA_WORKERS=1` to conserve model memory
+with Qwen3.5 (serial generation), reduce `OLLAMA_NUM_PARALLEL` for compatible
+models, or lower the
+context size if memory is tight. Requests beyond the active slots wait in the
+bounded queue. A separately managed Ollama server must have these settings set
+on that server; backend settings cannot reconfigure a remote process. See
+[Ollama concurrent requests](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests).
 
 On the chat page, the context slider selects 1,024–4,096 tokens in steps of
 1,024 (initially 4,096). Its value overrides `OLLAMA_CONTEXT_LENGTH` for that

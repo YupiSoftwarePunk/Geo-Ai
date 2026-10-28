@@ -28,6 +28,9 @@ public sealed record ServiceEndpoints(Uri Ollama, string QdrantHost, int QdrantH
 public sealed record ModelOptions(string ChatModel, string EmbeddingModel, int ContextLength, string KeepAlive, int GpuLayers, TimeSpan RequestTimeout)
 {
     public bool? Think { get; init; }
+    public int NumParallel { get; init; } = 4;
+    public int MaxQueue { get; init; } = 64;
+    public int Workers { get; init; } = 1;
 }
 public sealed record VectorOptions(string Collection, int Dimensions);
 public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages);
@@ -67,6 +70,8 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
+    public IReadOnlyList<Uri> OllamaWorkerEndpoints => Enumerable.Range(0, Model.Workers)
+        .Select(index => new UriBuilder(Endpoints.Ollama) { Port = Endpoints.Ollama.Port + index }.Uri).ToArray();
 
     public static BackendOptions Read(IConfiguration configuration, string contentRoot)
     {
@@ -84,6 +89,11 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
         if (overlap >= chunkSize)
             throw ConfigurationValue.Error("RAG_CHUNK_OVERLAP", "must be less than RAG_CHUNK_SIZE");
         var startLocal = ConfigurationValue.Boolean(configuration, "START_LOCAL_SERVICES", false);
+        var workers = string.IsNullOrWhiteSpace(configuration["OLLAMA_WORKERS"])
+            ? startLocal && model.StartsWith("qwen3.5:", StringComparison.OrdinalIgnoreCase) ? 2 : 1
+            : ConfigurationValue.Integer(configuration, "OLLAMA_WORKERS", 1, 1, 16);
+        if (workers > 1 && (!startLocal || endpoints.Ollama.Port + workers - 1 > 65535))
+            throw ConfigurationValue.Error("OLLAMA_WORKERS", "requires managed local services and available consecutive loopback ports");
         // The bundled supervisor starts services in this container, not on a remote host.
         if (startLocal && (!endpoints.Ollama.IsLoopback || endpoints.Ollama.Scheme != "http" || endpoints.Ollama.AbsolutePath != "/" ||
             !(endpoints.QdrantHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
@@ -97,7 +107,10 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                 // answers by default; deployments can explicitly opt back in.
                 Think = string.IsNullOrWhiteSpace(configuration["OLLAMA_THINK"])
                     ? model.StartsWith("qwen3.5:", StringComparison.OrdinalIgnoreCase) ? false : null
-                    : ConfigurationValue.Boolean(configuration, "OLLAMA_THINK", false)
+                    : ConfigurationValue.Boolean(configuration, "OLLAMA_THINK", false),
+                NumParallel = ConfigurationValue.Integer(configuration, "OLLAMA_NUM_PARALLEL", 4, 1),
+                MaxQueue = ConfigurationValue.Integer(configuration, "OLLAMA_MAX_QUEUE", 64, 1),
+                Workers = workers
             },
             new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
                 ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),

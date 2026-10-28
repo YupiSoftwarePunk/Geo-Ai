@@ -20,7 +20,7 @@ public static class DependencyInjection
         services.AddScoped<IChatStore, EfChatStore>();
         services.AddScoped<IAccountStore, EfAccountStore>();
         services.AddScoped<IUserPasswordHasher, UserPasswordHasher>();
-        services.AddServiceHealth(probes);
+        services.AddServiceHealth(probes, options);
         return services;
     }
 }

@@ -49,6 +49,8 @@ public sealed class StartupConfigurationTests
 
     [Theory]
     [InlineData("OLLAMA_MODEL", "SYNTHETIC_SECRET --flag")]
+    [InlineData("OLLAMA_NUM_PARALLEL", "0")]
+    [InlineData("OLLAMA_MAX_QUEUE", "0")]
     [InlineData("QDRANT_GRPC_PORT", "SYNTHETIC_SECRET")]
     [InlineData("RAG_CHUNK_OVERLAP", "99999")]
     [InlineData("START_LOCAL_SERVICES", "SYNTHETIC_SECRET")]

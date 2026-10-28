@@ -12,7 +12,7 @@ public sealed class LocalDependencyManager : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly BackendOptions _options;
     private readonly ConcurrentQueue<string> _qdrantOutput = new();
-    private Process? _ollamaProcess;
+    private readonly List<Process> _ollamaProcesses = [];
     private Process? _qdrantProcess;
 
     private LocalDependencyManager(BackendOptions options, ILogger logger)
@@ -34,9 +34,12 @@ public sealed class LocalDependencyManager : IAsyncDisposable
         var manager = new LocalDependencyManager(options, logger);
         try
         {
-            manager._logger.LogInformation("Starting the Ollama service...");
-            manager._ollamaProcess = StartProcess("Ollama", "ollama", ["serve"], "/app", manager._logger,
-                environment: manager.OllamaEnvironment());
+            for (var worker = 0; worker < options.Model.Workers; worker++)
+            {
+                manager._logger.LogInformation("Starting Ollama worker {Worker} of {Workers}...", worker + 1, options.Model.Workers);
+                manager._ollamaProcesses.Add(StartProcess("Ollama worker " + (worker + 1), "ollama", ["serve"], "/app", manager._logger,
+                    environment: CreateOllamaEnvironment(options, worker)));
+            }
 
             manager._logger.LogInformation("Starting the Qdrant service...");
             manager._qdrantProcess = StartProcess(
@@ -53,7 +56,10 @@ public sealed class LocalDependencyManager : IAsyncDisposable
                     ["QDRANT__SERVICE__GRPC_PORT"] = options.Endpoints.QdrantGrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 });
 
-            await manager.WaitForServiceAsync("Ollama", options.Endpoints.OllamaHealth.AbsoluteUri, cancellationToken);
+            for (var worker = 0; worker < options.Model.Workers; worker++)
+                await manager.WaitForServiceAsync("Ollama worker " + (worker + 1),
+                    new Uri(options.OllamaWorkerEndpoints[worker], "api/tags").AbsoluteUri,
+                    cancellationToken, manager._ollamaProcesses[worker]);
             await manager.WaitForServiceAsync("Qdrant", options.Endpoints.QdrantHealth.AbsoluteUri, cancellationToken);
 
             foreach (var model in new[] { options.Model.ChatModel, options.Model.EmbeddingModel }.Distinct())
@@ -70,11 +76,12 @@ public sealed class LocalDependencyManager : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await StopProcessAsync(_ollamaProcess);
+        foreach (var process in _ollamaProcesses) await StopProcessAsync(process);
+        _ollamaProcesses.Clear();
         await StopProcessAsync(_qdrantProcess);
     }
 
-    private async Task WaitForServiceAsync(string serviceName, string healthUrl, CancellationToken cancellationToken)
+    private async Task WaitForServiceAsync(string serviceName, string healthUrl, CancellationToken cancellationToken, Process? serviceProcess = null)
     {
         using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
         string? lastFailure = null;
@@ -82,7 +89,7 @@ public sealed class LocalDependencyManager : IAsyncDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var serviceProcess = serviceName == "Qdrant" ? _qdrantProcess : _ollamaProcess;
+            serviceProcess ??= _qdrantProcess;
             if (serviceProcess?.HasExited == true)
             {
                 // Drain asynchronous stdout/stderr callbacks before capturing the crash details.
@@ -138,7 +145,7 @@ public sealed class LocalDependencyManager : IAsyncDisposable
     {
         _logger.LogInformation("Ensuring Ollama model {ModelName} is available.", modelName);
         using var process = StartProcess("Ollama model pull", "ollama", ["pull", modelName], "/app", _logger,
-            environment: OllamaEnvironment());
+            environment: CreateOllamaEnvironment(_options));
         try
         {
             await process.WaitForExitAsync(cancellationToken);
@@ -155,9 +162,12 @@ public sealed class LocalDependencyManager : IAsyncDisposable
         }
     }
 
-    private Dictionary<string, string> OllamaEnvironment() => new()
+    internal static Dictionary<string, string> CreateOllamaEnvironment(BackendOptions options, int worker = 0) => new()
     {
-        ["OLLAMA_HOST"] = _options.Endpoints.Ollama.GetLeftPart(UriPartial.Authority)
+        ["OLLAMA_HOST"] = options.OllamaWorkerEndpoints[worker].GetLeftPart(UriPartial.Authority),
+        ["OLLAMA_NUM_PARALLEL"] = (options.Model.Workers > 1 && options.Model.ChatModel.StartsWith("qwen3.5:", StringComparison.OrdinalIgnoreCase)
+            ? 1 : options.Model.NumParallel).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["OLLAMA_MAX_QUEUE"] = options.Model.MaxQueue.ToString(System.Globalization.CultureInfo.InvariantCulture)
     };
 
     private static Process StartProcess(

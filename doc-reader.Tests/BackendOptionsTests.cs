@@ -22,6 +22,8 @@ public sealed class BackendOptionsTests
         var options = BackendOptions.Read(Config(), Root);
         Assert.Equal("qwen3.5:4b", options.Model.ChatModel);
         Assert.False(options.Model.Think);
+        Assert.Equal(4, options.Model.NumParallel);
+        Assert.Equal(64, options.Model.MaxQueue);
         Assert.Equal("nomic-embed-text", options.Model.EmbeddingModel);
         Assert.Equal(4096, options.Model.ContextLength);
         Assert.Equal("-1m", options.Model.KeepAlive);
@@ -224,6 +226,56 @@ public sealed class BackendOptionsTests
         Assert.True(BackendOptions.Read(Config(("OLLAMA_THINK", "true")), Root).Model.Think);
         Assert.Null(BackendOptions.Read(Config(("OLLAMA_MODEL", "other:latest")), Root).Model.Think);
         Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(Config(("OLLAMA_THINK", "invalid")), Root));
+    }
+
+    [Fact]
+    public void ParallelSettingsReachManagedOllamaProcess()
+    {
+        var options = BackendOptions.Read(Config(("OLLAMA_NUM_PARALLEL", "6"), ("OLLAMA_MAX_QUEUE", "20")), Root);
+        var environment = doc_reader.Infrastructure.Hosting.LocalDependencyManager.CreateOllamaEnvironment(options);
+        Assert.Equal(6, options.Model.NumParallel);
+        Assert.Equal(20, options.Model.MaxQueue);
+        Assert.Equal("6", environment["OLLAMA_NUM_PARALLEL"]);
+        Assert.Equal("20", environment["OLLAMA_MAX_QUEUE"]);
+        Assert.Equal("http://localhost:11434", environment["OLLAMA_HOST"]);
+    }
+
+    [Fact]
+    public void ManagedQwenUsesIndependentWorkersAndSupportedModelsUseParallelSlots()
+    {
+        var qwen = BackendOptions.Read(Config(("START_LOCAL_SERVICES", "true")), Root);
+        Assert.Equal(2, qwen.Model.Workers);
+        Assert.Equal("http://localhost:11435", doc_reader.Infrastructure.Hosting.LocalDependencyManager.CreateOllamaEnvironment(qwen, 1)["OLLAMA_HOST"]);
+        Assert.Equal("1", doc_reader.Infrastructure.Hosting.LocalDependencyManager.CreateOllamaEnvironment(qwen)["OLLAMA_NUM_PARALLEL"]);
+        var other = BackendOptions.Read(Config(("START_LOCAL_SERVICES", "true"), ("OLLAMA_MODEL", "other:latest")), Root);
+        Assert.Equal(1, other.Model.Workers);
+        Assert.Equal("4", doc_reader.Infrastructure.Hosting.LocalDependencyManager.CreateOllamaEnvironment(other)["OLLAMA_NUM_PARALLEL"]);
+        Assert.Equal(1, BackendOptions.Read(Config(("START_LOCAL_SERVICES", "true"), ("OLLAMA_WORKERS", "1")), Root).Model.Workers);
+    }
+
+    [Theory]
+    [InlineData("0", "true", "http://localhost:11434")]
+    [InlineData("17", "true", "http://localhost:11434")]
+    [InlineData("2", "false", "http://localhost:11434")]
+    [InlineData("2", "true", "http://localhost:65535")]
+    public void InvalidInferenceWorkerConfigurationIsRejected(string workers, string managed, string url)
+    {
+        var error = Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(
+            Config(("OLLAMA_WORKERS", workers), ("START_LOCAL_SERVICES", managed), ("OLLAMA_URL", url)), Root));
+        Assert.Contains("OLLAMA_WORKERS", error.Message);
+    }
+
+    [Theory]
+    [InlineData("OLLAMA_NUM_PARALLEL", "0")]
+    [InlineData("OLLAMA_NUM_PARALLEL", "-1")]
+    [InlineData("OLLAMA_NUM_PARALLEL", "invalid")]
+    [InlineData("OLLAMA_MAX_QUEUE", "0")]
+    [InlineData("OLLAMA_MAX_QUEUE", "-1")]
+    [InlineData("OLLAMA_MAX_QUEUE", "invalid")]
+    public void InvalidParallelSettingsAreRejected(string key, string value)
+    {
+        var error = Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(Config((key, value)), Root));
+        Assert.Contains(key, error.Message);
     }
 
     [Theory]

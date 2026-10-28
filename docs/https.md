@@ -1,7 +1,8 @@
 # HTTPS ingress and network boundaries
 
-Nginx is the application entry point. The base stack binds HTTP/HTTPS to
-loopback ports 3000/3443; the public overlay publishes only ports 80 and 443.
+Nginx is the application entry point. The base stack defaults to HTTP/HTTPS on
+loopback ports 3000/3443; `FRONTEND_BIND_ADDRESS` selects a LAN bind address.
+The public overlay publishes only ports 80 and 443.
 HTTP application requests receive a 308 redirect to the configured canonical
 HTTPS host. The sole HTTP exception serves ACME domain-validation tokens.
 No certificate or key is embedded in either image.
@@ -75,10 +76,43 @@ environment files and the public overlay:
 docker compose --env-file .env --env-file deploy/.env -f compose.yaml -f deploy/compose.public.yaml ps
 ```
 
-The base configuration remains a loopback-only HTTPS deployment; it requires a
+By default, the base configuration binds HTTPS to loopback and requires a
 locally trusted certificate covering `localhost` in the same lineage layout.
 It does not silently generate an untrusted certificate or modify OS trust stores.
 `start.cmd` selects this local mode. Use PowerShell with `-Public` for public hosting.
+
+## Local network access
+
+To share the app with several people on a LAN, set these values in the root
+`.env`, using a hostname that resolves to this server on each client:
+
+```dotenv
+FRONTEND_BIND_ADDRESS=0.0.0.0
+PUBLIC_HOST=doc-reader.lan
+FRONTEND_HTTPS_PORT=3443
+OLLAMA_NUM_PARALLEL=4
+OLLAMA_WORKERS=
+OLLAMA_MAX_QUEUE=64
+```
+
+`doc-reader.lan` is an example; use your actual LAN DNS name. You can bind to the
+server's specific LAN IP instead of all interfaces. Install a certificate and
+key covering that hostname at
+`TLS_DIRECTORY/live/PUBLIC_HOST/{fullchain.pem,privkey.pem}` and ensure the
+clients trust its issuing authority. The existing `localhost` certificate does
+not cover another hostname. Allow the HTTPS port through the server's firewall
+for the intended LAN clients, rerun `start.cmd`, then open
+`https://doc-reader.lan:3443` from those clients. Each person signs in with their
+own account; an administrator can create accounts in the web app.
+
+This uses the existing authenticated HTTPS ingress. Database, Ollama and Qdrant
+ports stay private. Application setup does not change firewall rules, DNS or OS
+certificate trust. Requests within one chat remain ordered, while separate
+chats use separate inference workers or the configured parallel model slots.
+Managed Qwen3.5 defaults to two workers because its bundled runner cannot use
+parallel slots. Each worker loads a model copy; more workers/slots require more
+memory and share token-generation throughput. Set `OLLAMA_WORKERS=1` for serial
+generation on a memory-constrained host.
 
 ## Network and endpoint contract
 
@@ -121,8 +155,8 @@ Development Vite/Visual Studio configurations must not be deployed as public acc
 
 ## Request and chat limits
 
-The current client waits for one JSON reply and does not automatically retry
-message submission. The previous proxy allowed 600 seconds; this remains the
+The current client renders streamed answer fragments and does not automatically
+retry message submission. The previous proxy allowed 600 seconds; this remains the
 baseline until BE-02 supplies different requirements.
 
 | Setting | Default | Meaning |
@@ -135,7 +169,7 @@ baseline until BE-02 supplies different requirements.
 
 These are idle timeouts, not an overall generation deadline. Buffering/caching
 of API responses and proxy retries are disabled, preventing replay of chat POSTs
-and accommodating delayed/future streaming replies. The body cap is below the
+and supporting concurrent streamed replies. The body cap is below the
 existing Kestrel default; it does not change application validation or model
 context limits. Any public gateway/load balancer must permit at least the same
 body size and idle response period; otherwise it becomes the effective limit.

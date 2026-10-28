@@ -79,6 +79,28 @@ public sealed class DependencyHealthTests
         Assert.DoesNotContain("SYNTHETIC_SECRET", error.ToString());
     }
 
+    [Fact]
+    public async Task AdditionalInferenceWorkerFailureMakesReadinessUnhealthy()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["START_LOCAL_SERVICES"] = "true"
+        }).Build();
+        var options = BackendOptions.Read(configuration, Path.GetTempPath());
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddServiceHealth(HealthProbeOptions.FromConfiguration(configuration, options.Endpoints), options);
+        services.AddHttpClient("health-probes").ConfigurePrimaryHttpMessageHandler(() => new StubHandler((request, _) =>
+            Task.FromResult(new HttpResponseMessage(request.RequestUri!.Port == 11435 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK))));
+        using var provider = services.BuildServiceProvider();
+        var health = provider.GetRequiredService<HealthCheckService>();
+        var report = await health.CheckHealthAsync(registration => registration.Name.StartsWith("ollama"));
+        Assert.Equal(HealthStatus.Unhealthy, report.Status);
+        Assert.Equal(2, report.Entries.Count);
+        Assert.Equal(HealthStatus.Healthy, report.Entries["ollama"].Status);
+        Assert.Equal(HealthStatus.Unhealthy, report.Entries["ollama-worker-11435"].Status);
+    }
+
     private sealed class ClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

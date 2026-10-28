@@ -14,6 +14,9 @@ namespace doc_reader.Infrastructure.AI;
 public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
 {
     private readonly OllamaApiClient _ollama;
+    private readonly OllamaApiClient[] _generationWorkers;
+    private readonly int[] _activeGenerations;
+    private readonly object _workerGate = new();
     private readonly QdrantClient _qdrant;
     private readonly int _contextLength;
     private readonly string _keepAlive;
@@ -23,18 +26,20 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, new OllamaErrorHandler()) { }
 
-    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler)
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, QdrantClient? vectorClient = null)
     {
         _options = options;
         _contextLength = options.Model.ContextLength;
         _keepAlive = options.Model.KeepAlive;
-        var ollamaHttpClient = new HttpClient(modelHandler)
-        {
-            BaseAddress = options.Endpoints.Ollama,
-            Timeout = options.Model.RequestTimeout
-        };
-        _ollama = new OllamaApiClient(ollamaHttpClient);
-        _qdrant = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
+        _generationWorkers = options.OllamaWorkerEndpoints.Select(endpoint =>
+            new OllamaApiClient(new HttpClient(modelHandler, disposeHandler: false)
+            {
+                BaseAddress = endpoint,
+                Timeout = options.Model.RequestTimeout
+            })).ToArray();
+        _activeGenerations = new int[_generationWorkers.Length];
+        _ollama = _generationWorkers[0];
+        _qdrant = vectorClient ?? new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
     }
 
     public async Task RecreateCollectionAsync(CancellationToken cancellationToken = default)
@@ -55,6 +60,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default)
     {
+        string prompt;
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
@@ -66,12 +72,13 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 _indexedCorpusHash = corpusHash;
             }
 
-            return await QueryIndexedAsync(userQuestion, cancellationToken);
+            prompt = await BuildIndexedPromptAsync(userQuestion, cancellationToken);
         }
         finally
         {
             _indexGate.Release();
         }
+        return await GenerateAnswerAsync(prompt, cancellationToken);
     }
 
     public Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default)
@@ -111,6 +118,8 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             throw new InvalidOperationException("The documents folder contains no readable text.");
         }
 
+        string systemPrompt;
+        string[] sources;
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
@@ -150,7 +159,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 return (Source: source, Text: text);
             }).ToArray();
             var context = string.Join("\n\n", retrieved.Select(item => $"Source: {item.Source}\n{item.Text}"));
-            var systemPrompt = $"""
+            systemPrompt = $"""
                 Answer using only the retrieved context from the documents folder. Use prior chat turns only to understand the current question.
                 If the answer is not supported by the retrieved context, say you do not know. Cite the source filename for relevant facts.
                 Keep titles and names in their original languages. Explain clearly in Russian.
@@ -159,23 +168,20 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 {context}
                 """;
 
-            var answer = await GenerateConversationAnswerAsync(
-                userQuestion,
-                history,
-                systemPrompt,
-                contextTokens,
-                cancellationToken,
-                onDelta);
-            var sources = retrieved.Select(item => item.Source)
+            sources = retrieved.Select(item => item.Source)
                 .Where(source => !string.IsNullOrWhiteSpace(source))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
-            return new ChatAnswer(answer, true, documents.Count, sources);
         }
         finally
         {
             _indexGate.Release();
         }
+        // The prompt and source list are now a private snapshot. Another user
+        // may retrieve/reindex while this request streams its model answer.
+        var answer = await GenerateConversationAnswerAsync(
+            userQuestion, history, systemPrompt, contextTokens, cancellationToken, onDelta);
+        return new ChatAnswer(answer, true, documents.Count, sources);
     }
 
     internal async Task IngestDocumentsAsync(
@@ -238,7 +244,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
     }
 
     // --- QUERY PHASE ---
-    private async Task<string> QueryIndexedAsync(string userQuestion, CancellationToken cancellationToken)
+    private async Task<string> BuildIndexedPromptAsync(string userQuestion, CancellationToken cancellationToken)
     {
         var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
@@ -279,13 +285,13 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             Question: {userQuestion}
             """;
 
-        return await GenerateAnswerAsync(prompt, cancellationToken);
+        return prompt;
     }
 
-    private async Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken)
+    private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken) => WithGenerationWorkerAsync(async ollama =>
     {
         var responseBuilder = new System.Text.StringBuilder();
-        await foreach (var stream in _ollama.GenerateAsync(new OllamaSharp.Models.GenerateRequest
+        await foreach (var stream in ollama.GenerateAsync(new OllamaSharp.Models.GenerateRequest
         {
             Model = _options.Model.ChatModel,
             Prompt = prompt,
@@ -302,7 +308,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         }
 
         return RequireAnswer(responseBuilder.ToString());
-    }
+    });
 
     private async Task<string> GenerateConversationAnswerAsync(
         string userQuestion,
@@ -323,28 +329,43 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             new OllamaSharp.Models.Chat.ChatRole("user"),
             userQuestion));
 
-        var responseBuilder = new System.Text.StringBuilder();
-        var completed = false;
-        await foreach (var stream in _ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
+        return await WithGenerationWorkerAsync(async ollama =>
         {
-            Model = _options.Model.ChatModel,
-            Messages = messages,
-            Stream = true,
-            Think = _options.Model.Think,
-            KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = contextTokens ?? _contextLength }
-        }, cancellationToken))
-        {
-            if (stream?.Done == true) completed = true;
-            if (!string.IsNullOrEmpty(stream?.Message?.Content))
+            var responseBuilder = new System.Text.StringBuilder();
+            var completed = false;
+            await foreach (var stream in ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
             {
-                responseBuilder.Append(stream.Message.Content);
-                if (onDelta is not null) await onDelta(stream.Message.Content, cancellationToken);
+                Model = _options.Model.ChatModel,
+                Messages = messages,
+                Stream = true,
+                Think = _options.Model.Think,
+                KeepAlive = _keepAlive,
+                Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = contextTokens ?? _contextLength }
+            }, cancellationToken))
+            {
+                if (stream?.Done == true) completed = true;
+                if (!string.IsNullOrEmpty(stream?.Message?.Content))
+                {
+                    responseBuilder.Append(stream.Message.Content);
+                    if (onDelta is not null) await onDelta(stream.Message.Content, cancellationToken);
+                }
             }
-        }
 
-        if (!completed) throw new InvalidOperationException("The model stream ended before completion.");
-        return RequireAnswer(responseBuilder.ToString());
+            if (!completed) throw new InvalidOperationException("The model stream ended before completion.");
+            return RequireAnswer(responseBuilder.ToString());
+        });
+    }
+
+    private async Task<string> WithGenerationWorkerAsync(Func<OllamaApiClient, Task<string>> generate)
+    {
+        int worker;
+        lock (_workerGate)
+        {
+            worker = Array.IndexOf(_activeGenerations, _activeGenerations.Min());
+            _activeGenerations[worker]++;
+        }
+        try { return await generate(_generationWorkers[worker]); }
+        finally { lock (_workerGate) _activeGenerations[worker]--; }
     }
 
     private static string RequireAnswer(string answer) => !string.IsNullOrWhiteSpace(answer)
