@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { MessagesSquare, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { MessagesSquare, Trash2, X } from "lucide-react";
 import { accountsApi, apiErrorText, type Account } from "../api";
 import { UserChatHistory } from "../components/UserChatHistory";
 
@@ -18,6 +18,15 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
   const [deleting, setDeleting] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState<string>();
   const [historyAccount, setHistoryAccount] = useState<Account>();
+  const createDialog = useRef<HTMLDialogElement>(null);
+  const [createError, setCreateError] = useState("");
+
+  const resetCreateForm = () => {
+    setUsername("");
+    setPassword("");
+    setRole("user");
+    setCreateError("");
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -31,7 +40,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
     event.preventDefault();
     if (busy || deleting) return;
     setBusy(true);
-    setError("");
+    setCreateError("");
     setSuccess("");
     try {
       const account = await accountsApi.create({ username, password, role });
@@ -40,8 +49,9 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
       setUsername("");
       setRole("user");
       setSuccess(`Аккаунт «${account.username}» создан.`);
+      createDialog.current?.close();
     } catch (error) {
-      setError(apiErrorText(error));
+      setCreateError(apiErrorText(error));
     } finally { setBusy(false); }
   };
 
@@ -61,12 +71,19 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
   };
 
   return (
-    <section className="settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
+    <section className="accounts-page settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
       <div className="settings-card mx-auto flex max-w-3xl flex-col gap-4">
         <span className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</span>
         <h2 className="text-2xl font-bold">Аккаунты</h2>
         <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать и удалять аккаунты и просматривать историю чатов всех пользователей. Последнего администратора удалить нельзя.</p>
-        <form onSubmit={create} className="flex flex-col gap-3">
+        <button type="button" disabled={!!deleting} onClick={() => createDialog.current?.showModal()} className="self-start rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">Создать аккаунт</button>
+        <dialog ref={createDialog} className="create-account-dialog page-text" aria-labelledby="create-account-title"
+          onClose={resetCreateForm} onCancel={(event) => { if (busy) event.preventDefault(); }}>
+          <header className="flex items-center justify-between gap-3 border-b border-(--input-border) p-5">
+            <h2 id="create-account-title" className="text-xl font-bold">Новый аккаунт</h2>
+            <button type="button" disabled={busy} onClick={() => createDialog.current?.close()} aria-label="Закрыть создание аккаунта" className="shrink-0 rounded-md p-2"><X aria-hidden="true" /></button>
+          </header>
+        <form onSubmit={create} className="flex flex-col gap-3 p-5" aria-busy={busy}>
           <label className="flex flex-col gap-1 text-sm">Логин
             <input required minLength={3} maxLength={100} pattern="[a-zA-Z0-9_.\-]{3,100}" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
           </label>
@@ -81,8 +98,13 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
               <option value="admin">Администратор</option>
             </select>
           </label>
-          <button type="submit" disabled={busy || !!deleting} className="self-start rounded bg-(--pan-surface) px-4 py-2 button-contrast">{busy ? "Создание…" : "Создать аккаунт"}</button>
+          {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
+          <div className="mt-2 flex flex-wrap justify-end gap-3">
+            <button type="button" disabled={busy} onClick={() => createDialog.current?.close()} className="rounded-md border border-(--input-border) px-4 py-2">Отмена</button>
+            <button type="submit" disabled={busy || !!deleting} className="rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">{busy ? "Создание…" : "Создать аккаунт"}</button>
+          </div>
         </form>
+        </dialog>
         {error && <ErrorState message={error} onRetry={() => { setError(""); setLoading(true); setReload((value) => value + 1); }} />}
         {loading && <LoadingState>Загрузка аккаунтов…</LoadingState>}
         {!loading && !error && accounts.length === 0 && <EmptyState>Аккаунты не найдены.</EmptyState>}
@@ -104,8 +126,8 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
                 <th scope="row" className="max-w-48 font-medium [overflow-wrap:anywhere]">{account.username}{account.id === currentAccountId ? " (вы)" : ""}</th>
                 <td className="text-(--muted)">{account.role === "admin" ? "Администратор" : "Пользователь"}</td>
                 <td><div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>
-                <button type="button" disabled={busy || !!deleting || account.id === currentAccountId} title={account.id === currentAccountId ? "Нельзя удалить собственный аккаунт" : undefined} onClick={() => setConfirmDelete(account.id)} aria-label={`Удалить аккаунт ${account.username}`} className="flex items-center gap-1 rounded border border-red-700 px-2 py-1 text-sm text-red-700"><Trash2 className="size-4" aria-hidden="true" />Удалить</button>
+                <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded-md border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>
+                <button type="button" disabled={busy || !!deleting || account.id === currentAccountId} title={account.id === currentAccountId ? "Нельзя удалить собственный аккаунт" : undefined} onClick={() => setConfirmDelete(account.id)} aria-label={`Удалить аккаунт ${account.username}`} className="admin-button-danger flex items-center gap-1 rounded-md border border-red-700 px-2 py-1 text-sm text-red-700"><Trash2 className="size-4" aria-hidden="true" />Удалить</button>
                 </div></td>
               </tr>
               {confirmDelete === account.id && account.id !== currentAccountId && (
@@ -113,7 +135,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
                 <div className="rounded border border-red-700 p-3 text-sm">
                   <p>Удалить аккаунт «{account.username}»? Все его чаты и сообщения будут удалены без возможности восстановления, а сеансы завершатся.</p>
                   <div className="mt-2 flex flex-wrap gap-3">
-                    <button type="button" disabled={busy || !!deleting} onClick={() => deleteAccount(account)} className="rounded bg-red-700 px-3 py-1 button-contrast">{deleting === account.id ? "Удаление…" : "Да, удалить аккаунт"}</button>
+                    <button type="button" disabled={busy || !!deleting} onClick={() => deleteAccount(account)} className="admin-button-danger rounded-md bg-red-700 px-3 py-1 button-contrast">{deleting === account.id ? "Удаление…" : "Да, удалить аккаунт"}</button>
                     <button type="button" disabled={!!deleting} onClick={() => setConfirmDelete(undefined)}>Отмена</button>
                   </div>
                 </div>

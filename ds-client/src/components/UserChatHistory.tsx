@@ -91,7 +91,7 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
       <div className="flex h-full min-h-0 flex-col">
         <header className="flex items-center justify-between gap-3 border-b border-(--input-border) p-5">
           <h2 id="user-chat-history-title" className="text-xl font-bold">История чатов: {account.username}</h2>
-          <button type="button" autoFocus onClick={onClose} aria-label="Закрыть историю чатов" className="shrink-0 rounded p-2"><X aria-hidden="true" /></button>
+          <button type="button" autoFocus onClick={onClose} aria-label="Закрыть историю чатов" className="shrink-0 rounded-md p-2"><X aria-hidden="true" /></button>
         </header>
         {loading && <LoadingState>Загрузка чатов…</LoadingState>}
         {error && <ErrorState message={error} onRetry={() => { setLoading(true); setError(""); setAttempt((value) => value + 1); }} />}

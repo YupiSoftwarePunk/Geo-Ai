@@ -95,7 +95,11 @@ p { line-height: 1.65; }
 .context-control { display: flex; align-items: center; width: 100%; gap: 8px; padding: 0 8px; color: var(--muted); font-size: 11px; }
 .context-control label { color: var(--ink); font-weight: 500; white-space: nowrap; }
 .context-control output { order: 2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.context-control input { order: 1; flex: 1; min-width: 0; height: 20px; accent-color: var(--pan-surface); cursor: pointer; }
+.context-control input[type="range"] { appearance: none; order: 1; flex: 1; min-width: 0; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; cursor: pointer; }
+.context-control input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: var(--input-border); }
+.context-control input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 50%; background: var(--muted); }
+.context-control input[type="range"]::-moz-range-track { height: 4px; border-radius: 999px; background: var(--input-border); }
+.context-control input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--muted); }
 .context-control input:disabled { cursor: default; opacity: .5; }
 .context-control input:focus-visible { outline: 2px solid #777771; outline-offset: 3px; border-radius: 4px; }
 .chat-composer button[aria-pressed] { padding: 8px 10px; border-radius: 8px; }
@@ -160,6 +164,21 @@ p { line-height: 1.65; }
 .accounts-table th, .accounts-table td { padding: 14px 16px; vertical-align: middle; }
 .accounts-table thead { background: var(--paper); color: var(--muted); font-size: 12px; }
 .accounts-table tbody tr { border-top: 1px solid var(--line); }
+.accounts-page button { transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .12s ease; }
+.accounts-page button, .accounts-page button.button-contrast { border-radius: var(--radius-md); }
+.accounts-page button:not(.button-contrast):not(.admin-button-danger):hover:enabled { background-color: var(--pan-hover); border-color: #b7b7af; color: var(--ink); }
+.accounts-page button:not(.button-contrast):not(.admin-button-danger):active:enabled { background-color: var(--pan-active); }
+.accounts-page button.button-contrast:hover:enabled { background-color: #50504a; filter: none; }
+.accounts-page button.button-contrast:active:enabled { background-color: #242422; }
+.accounts-page button.admin-button-danger:not(.button-contrast):hover:enabled { background-color: #fef2f2; border-color: #991b1b; color: #991b1b; }
+.accounts-page button.admin-button-danger:not(.button-contrast):active:enabled { background-color: #fee2e2; }
+.accounts-page button.admin-button-danger.button-contrast:hover:enabled { background-color: #991b1b; }
+.accounts-page button.admin-button-danger.button-contrast:active:enabled { background-color: #7f1d1d; }
+.accounts-page button:active:enabled { box-shadow: inset 0 1px 3px #00000018; }
+.create-account-dialog { margin: auto; width: min(460px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 80px #22222240; }
+.create-account-dialog::backdrop { background: #22222280; }
+.create-account-dialog h2 { margin: 0; font-size: 20px; }
+.create-account-dialog form { padding: 20px; }
 .tutorial-content { padding: 36px; }
 .tutorial-content ol { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .tutorial-content ol li { padding: 24px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
@@ -190,7 +209,6 @@ p { line-height: 1.65; }
 .chat-composer button[aria-pressed] svg { width: 16px; height: 16px; }
 .chat-composer button[aria-pressed="false"]:hover:enabled { background: var(--terracotta-soft); }
 .context-control { font-size: 10px; padding-top: 5px; }
-.context-control input { accent-color: #777771; height: 16px; }
 .login-page { background: var(--sidebar); }
 .login-heading { margin-bottom: 8px; }
 .login-heading h1 { font-size: 25px; letter-spacing: -.7px; margin: 14px 0 6px; }

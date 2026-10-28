@@ -1,5 +1,17 @@
-import { ArrowUp, ArrowUpRight, BookOpen, FileSearchCornerIcon, Loader2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  BookOpen,
+  FileSearchCornerIcon,
+  Loader2,
+} from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { chatsApi, apiErrorText, type ChatMessageResponse } from "../api";
 import { SwitchButton } from "../components/SwitchButton";
 import { Message } from "../components/Message";
@@ -38,7 +50,11 @@ export const ChatPage = () => {
         const chats = await chatsApi.list(controller.signal);
         const latestChat = chats[0];
         const history = latestChat
-          ? await chatsApi.getMessages(latestChat.id, { limit: historyLimit }, controller.signal)
+          ? await chatsApi.getMessages(
+              latestChat.id,
+              { limit: historyLimit },
+              controller.signal,
+            )
           : [];
         if (controller.signal.aborted) return;
         setChatId(latestChat?.id);
@@ -113,8 +129,12 @@ export const ChatPage = () => {
         activeChatId = chat.id;
         setChatId(chat.id);
       }
-      reply = await chatsApi.sendMessage(activeChatId, { prompt: content, useDocuments, contextTokens }, controller.signal,
-        (delta) => setStreamingReply((current) => current + delta));
+      reply = await chatsApi.sendMessage(
+        activeChatId,
+        { prompt: content, useDocuments, contextTokens },
+        controller.signal,
+        (delta) => setStreamingReply((current) => current + delta),
+      );
       setPrompt("");
     } catch (error) {
       setError(apiErrorText(error));
@@ -123,14 +143,27 @@ export const ChatPage = () => {
     // Failed generation can still save a user message and a failed assistant reply.
     try {
       if (activeChatId && !controller.signal.aborted) {
-        const history = await chatsApi.getMessages(activeChatId, { limit: historyLimit }, controller.signal);
+        const history = await chatsApi.getMessages(
+          activeChatId,
+          { limit: historyLimit },
+          controller.signal,
+        );
         historyRefreshed = true;
         setMessages((current) => {
-          const merged = new Map(current.map((message) => [message.id, message]));
+          const merged = new Map(
+            current.map((message) => [message.id, message]),
+          );
           history.forEach((message) => merged.set(message.id, message));
-          return [...merged.values()].sort((a, b) => BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0);
+          return [...merged.values()].sort((a, b) =>
+            BigInt(a.id) < BigInt(b.id)
+              ? -1
+              : BigInt(a.id) > BigInt(b.id)
+                ? 1
+                : 0,
+          );
         });
-        if (messages.length === 0) setHasOlderMessages(history.length === historyLimit);
+        if (messages.length === 0)
+          setHasOlderMessages(history.length === historyLimit);
       }
     } catch (error) {
       // Keep a successful reply visible if refreshing history fails.
@@ -153,13 +186,28 @@ export const ChatPage = () => {
   return (
     <section aria-labelledby="chat-title" className="chat-page page-text">
       <header className="workspace-header">
-        <div><span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h2 id="chat-title">Ваш диалог</h2></div>
-        <span className="mode-badge"><BookOpen size={14} aria-hidden="true" />{useDocuments ? "Поиск в библиотеке" : "Свободный диалог"}</span>
+        <div>
+          <span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span>
+          <h2 id="chat-title">Ваш диалог</h2>
+        </div>
+        <span className="mode-badge">
+          <BookOpen size={14} aria-hidden="true" />
+          {useDocuments ? "Поиск в библиотеке" : "Свободный диалог"}
+        </span>
       </header>
-      <div ref={messageList} aria-busy={loading || messageBeingSent} className="message-list">
+      <div
+        ref={messageList}
+        aria-busy={loading || messageBeingSent}
+        className="message-list"
+      >
         {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
         {hasOlderMessages && (
-          <button type="button" onClick={loadOlderMessages} disabled={busy} className="self-center text-sm underline disabled:opacity-50">
+          <button
+            type="button"
+            onClick={loadOlderMessages}
+            disabled={busy}
+            className="self-center text-sm underline disabled:opacity-50"
+          >
             {loadingOlder ? "Загрузка…" : "Загрузить предыдущие сообщения"}
           </button>
         )}
@@ -167,14 +215,36 @@ export const ChatPage = () => {
           <div className="chat-welcome">
             <span className="eyebrow">МЕСТО ДЛЯ ХОРОШИХ ВОПРОСОВ</span>
             <h1>Что исследуем сегодня?</h1>
-            <p>Разберитесь в сложном, найдите главное<br className="desktop-break" /> и посмотрите на ваши документы по-новому.</p>
+            <p>
+              Разберитесь в сложном, найдите главное
+              <br className="desktop-break" /> и посмотрите на ваши документы
+              по-новому.
+            </p>
             <div className="prompt-suggestions">
               {[
-                ["Найти главное", "Помоги выделить ключевые идеи по интересующей меня теме."],
-                ["Объяснить проще", "Помоги разобраться в сложной теме. С чего начать?"],
-                ["Исследовать вопрос", "Помоги рассмотреть мой вопрос с разных точек зрения."],
+                [
+                  "Найти главное",
+                  "Помоги выделить ключевые идеи по интересующей меня теме.",
+                ],
+                [
+                  "Объяснить проще",
+                  "Помоги разобраться в сложной теме. С чего начать?",
+                ],
+                [
+                  "Исследовать вопрос",
+                  "Помоги рассмотреть мой вопрос с разных точек зрения.",
+                ],
               ].map(([title, suggestion]) => (
-                <button key={title} type="button" disabled={busy} onClick={() => setPrompt(suggestion)}><span>{title}</span><ArrowUpRight size={17} aria-hidden="true" /><small>{suggestion}</small></button>
+                <button
+                  key={title}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setPrompt(suggestion)}
+                >
+                  <span>{title}</span>
+                  <ArrowUpRight size={17} aria-hidden="true" />
+                  <small>{suggestion}</small>
+                </button>
               ))}
             </div>
           </div>
@@ -183,23 +253,62 @@ export const ChatPage = () => {
           <Message
             key={message.id}
             source={message.role === "assistant" ? "AI" : "user"}
-            content={message.status === "failed"
-              ? [message.content, message.error || "Не удалось получить ответ."].filter(Boolean).join("\n\n")
-              : message.status === "pending" ? "Ответ готовится…"
-                : message.role === "assistant" && !message.content.trim()
-                  ? "Модель вернула пустой ответ. Повторите запрос." : message.content}
-            usedDocuments={message.role === "assistant" && message.usedDocuments}
+            content={
+              message.status === "failed"
+                ? [
+                    message.content,
+                    message.error || "Не удалось получить ответ.",
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n")
+                : message.status === "pending"
+                  ? "Ответ готовится…"
+                  : message.role === "assistant" && !message.content.trim()
+                    ? "Модель вернула пустой ответ. Повторите запрос."
+                    : message.content
+            }
+            usedDocuments={
+              message.role === "assistant" && message.usedDocuments
+            }
             sources={message.sources}
             documentsSearched={message.documentsSearched}
           />
         ))}
-        {messageBeingSent && <Message source="user" content={sendingPrompt} usedDocuments={false} sources={[]} documentsSearched={0} />}
-        {streamingReply && <Message source="AI" content={streamingReply} usedDocuments={false} sources={[]} documentsSearched={0} isStreaming={messageBeingSent} />}
-        {messageBeingSent && <>
-          <p role="status" className="stream-status text-sm"><Loader2 size={13} className="animate-spin" aria-hidden="true" />{streamingReply ? "Бот пишет ответ…" : "Бот готовит ответ…"}</p>
-        </>}
+        {messageBeingSent && (
+          <Message
+            source="user"
+            content={sendingPrompt}
+            usedDocuments={false}
+            sources={[]}
+            documentsSearched={0}
+          />
+        )}
+        {streamingReply && (
+          <Message
+            source="AI"
+            content={streamingReply}
+            usedDocuments={false}
+            sources={[]}
+            documentsSearched={0}
+            isStreaming={messageBeingSent}
+          />
+        )}
+        {messageBeingSent && (
+          <>
+            <p role="status" className="stream-status text-sm">
+              <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              {streamingReply ? "Бот пишет ответ…" : "Бот готовит ответ…"}
+            </p>
+          </>
+        )}
       </div>
-      {error && <ErrorState message={error} disabled={busy} onRetry={() => setLoadAttempt((attempt) => attempt + 1)} />}
+      {error && (
+        <ErrorState
+          message={error}
+          disabled={busy}
+          onRetry={() => setLoadAttempt((attempt) => attempt + 1)}
+        />
+      )}
       <form onSubmit={sendMessage} className="chat-composer">
         <div className="flex flex-col p-2 flex-1 transition-all gap-1 w-full">
           <textarea
@@ -227,14 +336,18 @@ export const ChatPage = () => {
               aria-label="Отправить сообщение"
               className="send-button group"
             >
-              {messageBeingSent
-                ? <Loader2 className="size-6 animate-spin" />
-                : <ArrowUp className="size-5" />}
+              {messageBeingSent ? (
+                <Loader2 className="size-6 animate-spin" />
+              ) : (
+                <ArrowUp className="size-5" />
+              )}
             </button>
           </div>
-          <div className="context-control">
+          <div className="context-control" hidden>
             <label htmlFor="context-tokens">Контекст</label>
-            <output htmlFor="context-tokens">{contextTokens.toLocaleString("ru-RU")} токенов</output>
+            <output htmlFor="context-tokens">
+              {contextTokens.toLocaleString("ru-RU")} токенов
+            </output>
             <input
               id="context-tokens"
               type="range"
@@ -247,11 +360,16 @@ export const ChatPage = () => {
               aria-describedby="context-tokens-help"
               aria-valuetext={`${contextTokens.toLocaleString("ru-RU")} токенов`}
             />
-            <p id="context-tokens-help" className="sr-only">История, документы и ответ. Больше контекст — больше памяти видеокарты.</p>
+            <p id="context-tokens-help" className="sr-only">
+              История, документы и ответ. Больше контекст — больше памяти
+              видеокарты.
+            </p>
           </div>
         </div>
       </form>
-      <p className="composer-note">Ответы ИИ могут быть неточными. Проверяйте важную информацию.</p>
+      <p className="composer-note">
+        Ответы ИИ могут быть неточными. Проверяйте важную информацию.
+      </p>
     </section>
   );
 };

@@ -37,9 +37,9 @@ export const LoginPage = ({
         aria-label="Вход в приложение"
         className="login-form"
       >
-        <div className="login-heading">
+        <div className="login-heading flex gap-2 items-center">
           <BookSearch size={30} strokeWidth={1.5} aria-hidden="true" />
-          <h1>Doc Reader</h1>
+          <h1 className="self-center">Doc Reader</h1>
         </div>
         <label className="flex flex-col gap-1 text-sm">
           Логин
