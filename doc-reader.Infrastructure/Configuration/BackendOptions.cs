@@ -25,7 +25,10 @@ public sealed record ServiceEndpoints(Uri Ollama, string QdrantHost, int QdrantH
     }
 }
 
-public sealed record ModelOptions(string ChatModel, string EmbeddingModel, int ContextLength, string KeepAlive, int GpuLayers, TimeSpan RequestTimeout);
+public sealed record ModelOptions(string ChatModel, string EmbeddingModel, int ContextLength, string KeepAlive, int GpuLayers, TimeSpan RequestTimeout)
+{
+    public bool? Think { get; init; }
+}
 public sealed record VectorOptions(string Collection, int Dimensions);
 public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages);
 
@@ -88,7 +91,14 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             throw ConfigurationValue.Error("START_LOCAL_SERVICES", "requires loopback OLLAMA_URL (HTTP, no path prefix) and QDRANT_HOST; disable it for external services");
         return new(endpoints,
             new(model, embedding, ConfigurationValue.Integer(configuration, "OLLAMA_CONTEXT_LENGTH", 4096, 1), keepAlive,
-                ConfigurationValue.Integer(configuration, "OLLAMA_GPU_LAYERS", 999, 0), timeout),
+                ConfigurationValue.Integer(configuration, "OLLAMA_GPU_LAYERS", 999, 0), timeout)
+            {
+                // Qwen3.5 separates thinking from answer text. Use direct
+                // answers by default; deployments can explicitly opt back in.
+                Think = string.IsNullOrWhiteSpace(configuration["OLLAMA_THINK"])
+                    ? model.StartsWith("qwen3.5:", StringComparison.OrdinalIgnoreCase) ? false : null
+                    : ConfigurationValue.Boolean(configuration, "OLLAMA_THINK", false)
+            },
             new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
                 ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),
             new(chunkSize, overlap, ConfigurationValue.Integer(configuration, "EMBEDDING_BATCH_SIZE", 24, 1),

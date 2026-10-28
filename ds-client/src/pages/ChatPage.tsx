@@ -15,14 +15,19 @@ export const ChatPage = () => {
   const [useDocuments, setUseDocuments] = useState(false);
   const [contextTokens, setContextTokens] = useState(4096);
   const [messageBeingSent, setMessageBeingSent] = useState(false);
+  const [streamingReply, setStreamingReply] = useState("");
+  const [sendingPrompt, setSendingPrompt] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [error, setError] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const sending = useRef(false);
+  const sendController = useRef<AbortController | null>(null);
   const messageList = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.at(-1)?.id;
+
+  useEffect(() => () => sendController.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,7 +57,7 @@ export const ChatPage = () => {
   useLayoutEffect(() => {
     const list = messageList.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [lastMessageId, loading, messageBeingSent]);
+  }, [lastMessageId, loading, messageBeingSent, streamingReply]);
 
   useLayoutEffect(() => {
     const list = messageList.current;
@@ -92,18 +97,24 @@ export const ChatPage = () => {
     const content = prompt.trim();
     if (!content || sending.current || loading || loadingOlder) return;
     sending.current = true;
+    const controller = new AbortController();
+    sendController.current = controller;
     setMessageBeingSent(true);
+    setSendingPrompt(content);
+    setStreamingReply("");
     setError(undefined);
     let activeChatId = chatId;
     let reply: ChatMessageResponse | undefined;
+    let historyRefreshed = false;
 
     try {
       if (!activeChatId) {
-        const chat = await chatsApi.create();
+        const chat = await chatsApi.create({}, controller.signal);
         activeChatId = chat.id;
         setChatId(chat.id);
       }
-      reply = await chatsApi.sendMessage(activeChatId, { prompt: content, useDocuments, contextTokens });
+      reply = await chatsApi.sendMessage(activeChatId, { prompt: content, useDocuments, contextTokens }, controller.signal,
+        (delta) => setStreamingReply((current) => current + delta));
       setPrompt("");
     } catch (error) {
       setError(apiErrorText(error));
@@ -111,8 +122,9 @@ export const ChatPage = () => {
 
     // Failed generation can still save a user message and a failed assistant reply.
     try {
-      if (activeChatId) {
-        const history = await chatsApi.getMessages(activeChatId, { limit: historyLimit });
+      if (activeChatId && !controller.signal.aborted) {
+        const history = await chatsApi.getMessages(activeChatId, { limit: historyLimit }, controller.signal);
+        historyRefreshed = true;
         setMessages((current) => {
           const merged = new Map(current.map((message) => [message.id, message]));
           history.forEach((message) => merged.set(message.id, message));
@@ -130,6 +142,9 @@ export const ChatPage = () => {
     } finally {
       sending.current = false;
       setMessageBeingSent(false);
+      setSendingPrompt("");
+      if (historyRefreshed || reply) setStreamingReply("");
+      sendController.current = null;
     }
   };
 
@@ -148,7 +163,7 @@ export const ChatPage = () => {
             {loadingOlder ? "Загрузка…" : "Загрузить предыдущие сообщения"}
           </button>
         )}
-        {!loading && !error && messages.length === 0 && (
+        {!loading && !error && !messageBeingSent && messages.length === 0 && (
           <div className="chat-welcome">
             <span className="eyebrow">МЕСТО ДЛЯ ХОРОШИХ ВОПРОСОВ</span>
             <h1>Что исследуем сегодня?</h1>
@@ -169,14 +184,20 @@ export const ChatPage = () => {
             key={message.id}
             source={message.role === "assistant" ? "AI" : "user"}
             content={message.status === "failed"
-              ? message.error || "Не удалось получить ответ."
-              : message.status === "pending" ? "Ответ готовится…" : message.content}
+              ? [message.content, message.error || "Не удалось получить ответ."].filter(Boolean).join("\n\n")
+              : message.status === "pending" ? "Ответ готовится…"
+                : message.role === "assistant" && !message.content.trim()
+                  ? "Модель вернула пустой ответ. Повторите запрос." : message.content}
             usedDocuments={message.role === "assistant" && message.usedDocuments}
             sources={message.sources}
             documentsSearched={message.documentsSearched}
           />
         ))}
-        {messageBeingSent && <p role="status" className="text-sm">Бот готовит ответ…</p>}
+        {messageBeingSent && <Message source="user" content={sendingPrompt} usedDocuments={false} sources={[]} documentsSearched={0} />}
+        {streamingReply && <Message source="AI" content={streamingReply} usedDocuments={false} sources={[]} documentsSearched={0} isStreaming={messageBeingSent} />}
+        {messageBeingSent && <>
+          <p role="status" className="stream-status text-sm"><Loader2 size={13} className="animate-spin" aria-hidden="true" />{streamingReply ? "Бот пишет ответ…" : "Бот готовит ответ…"}</p>
+        </>}
       </div>
       {error && <ErrorState message={error} disabled={busy} onRetry={() => setLoadAttempt((attempt) => attempt + 1)} />}
       <form onSubmit={sendMessage} className="chat-composer">

@@ -109,3 +109,143 @@ test('expired_session_returns_to_login', async ({ page }) => {
   await page.getByRole('button', { name: 'Аккаунты', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
 });
+
+test('streaming_reply_is_visible_before_completion', async ({ page }) => {
+  let sends = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/messages')) {
+      sends++;
+      expect(request.headers()['accept']).toBe('application/x-ndjson');
+      expect(request.headers()['x-csrf-token']).toBe('fixture-csrf-token');
+      expect(request.headers()['x-request-id']).toMatch(/^[A-Za-z0-9_.-]{1,64}$/);
+    }
+  });
+  await page.goto('/__fixtures/streaming');
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill('Покажи ответ постепенно');
+  await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
+  const content = body('messages.completed').content as string;
+  const partial = content.slice(0, Math.max(1, Math.floor(content.length / 2)));
+  const streaming = page.locator('article.is-streaming');
+  await expect(streaming.locator('.message-markdown')).toHaveText(partial);
+  await expect(input).toBeDisabled();
+  await expect(page.locator('article.message-user').getByText('Покажи ответ постепенно', { exact: true })).toBeVisible();
+  await expect(streaming).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByText(content, { exact: true })).toBeVisible();
+  await expect(page.locator('article.is-streaming')).toHaveCount(0);
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('');
+  await expect(page.getByText(content, { exact: true })).toHaveCount(1);
+  expect(sends).toBe(1);
+});
+
+test('streaming_failure_does_not_retry_post', async ({ page }) => {
+  let sends = 0;
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/messages')) sends++; });
+  await page.goto('/__fixtures/stream-error');
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill('Проверка потока');
+  await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
+  await expect(page.locator('article.is-streaming')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText(body('messages.generation-failed').title);
+  await expect(page.getByRole('alert')).toContainText(body('messages.generation-failed').requestId);
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('Проверка потока');
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(input).toBeEnabled();
+  expect(sends).toBe(1);
+});
+
+test('interrupted_stream_requires_history_refresh', async ({ page }) => {
+  let sends = 0;
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/messages')) sends++; });
+  await page.goto('/__fixtures/stream-interrupted');
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill('Проверка прерывания');
+  await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
+  await expect(page.locator('article.is-streaming')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Соединение прервано до завершения ответа.');
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('Проверка прерывания');
+  expect(sends).toBe(1);
+});
+
+test('frontend_renders_live_delta_while_backend_generation_is_paused', async ({ page }) => {
+  let postFinished = false;
+  let historyReads = 0;
+  page.on('requestfinished', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/messages')) postFinished = true;
+  });
+  page.on('request', request => {
+    if (request.method() === 'GET' && request.url().includes('/messages')) historyReads++;
+  });
+  await page.goto('/__fixtures/stream-gated');
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await expect(input).toBeEnabled();
+  const initialHistoryReads = historyReads;
+  const requestPromise = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/messages'));
+  await input.fill('Покажи реальный поток');
+  await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
+  const request = await requestPromise;
+  const content = body('messages.completed').content as string;
+  const partial = content.slice(0, Math.max(1, Math.floor(content.length / 2)));
+  try {
+    await expect(page.locator('article.is-streaming .message-markdown')).toHaveText(partial);
+    await expect(input).toBeDisabled();
+    expect(postFinished).toBe(false);
+    expect(historyReads).toBe(initialHistoryReads);
+    // Time passing cannot create text: the backend has not produced the rest.
+    await page.clock.install();
+    await page.clock.fastForward(30_000);
+    await expect(page.locator('article.is-streaming .message-markdown')).toHaveText(partial);
+    expect(postFinished).toBe(false);
+  } finally {
+    const released = await page.request.get('/__fixtures/release-stream?requestId=' + encodeURIComponent(request.headers()['x-request-id']));
+    expect(released.status()).toBe(204);
+  }
+  await expect(page.getByText(content, { exact: true })).toBeVisible();
+  await expect(input).toBeEnabled();
+  await expect(page.locator('article.is-streaming')).toHaveCount(0);
+  // The reader cancels after completed, so browser requestfinished ordering
+  // is not part of the protocol. Visible completion and enabled input are.
+});
+
+test('streaming_request_rejects_buffered_json_response', async ({ page }) => {
+  let sends = 0;
+  await page.route('**/backend/api/chats/*/messages', async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    sends++;
+    await route.fulfill({ json: body('messages.completed') });
+  });
+  await page.goto('/__fixtures/success');
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill('Проверка старого backend');
+  await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Сервер не поддерживает потоковый ответ.');
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('Проверка старого backend');
+  await expect(page.getByText(body('messages.completed').content, { exact: true })).toHaveCount(0);
+  expect(sends).toBe(1);
+});
+
+test('empty_completed_reply_is_shown_as_error_and_draft_is_preserved', async ({ page }) => {
+  await page.route('**/backend/api/chats/*/messages', async route => {
+    if (route.request().method() === 'POST') {
+      await route.fulfill({ contentType: 'application/x-ndjson',
+        body: JSON.stringify({ type: 'completed', message: { ...body('messages.completed'), content: '  ' } }) + '\n' });
+    } else await route.continue();
+  });
+  await page.goto('/__fixtures/success');
+  const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await expect(input).toBeEnabled();
+  await input.fill('Не возвращай пустой ответ');
+  await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Модель вернула пустой ответ.');
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('Не возвращай пустой ответ');
+  await expect(page.locator('article.is-streaming')).toHaveCount(0);
+});

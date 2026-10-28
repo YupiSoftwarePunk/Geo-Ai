@@ -1404,8 +1404,8 @@
         "tags": [
           "Chats"
         ],
-        "summary": "Отправить сообщение и дождаться полного ответа",
-        "description": "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed.",
+        "summary": "Отправить сообщение и получить ответ, в том числе потоком",
+        "description": "По умолчанию дождитесь одного application/json после генерации: сохранённое сообщение assistant со status=completed. Accept: application/x-ndjson включает поток JSON-строк: delta (content), затем completed (message). После начала потока ошибка передаётся событием error (error с requestId), HTTP-статус остаётся 200. До начала потока ошибки возвращаются как application/problem+json. Незавершённый поток без completed означает прерывание; POST автоматически не повторять. История содержит также pending/failed; при прерывании сохраняется полученная часть ответа.",
         "operationId": "Chats_SendMessage",
         "parameters": [
           {
@@ -1428,6 +1428,18 @@
             "in": "header",
             "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept",
+            "in": "header",
+            "description": "application/x-ndjson для потоковой выдачи; application/json для полного ответа.",
+            "schema": {
+              "enum": [
+                "application/json",
+                "application/x-ndjson"
+              ],
               "type": "string"
             }
           }
@@ -1522,6 +1534,129 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatMessageResponse"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "required": [
+                        "type",
+                        "content"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "delta"
+                          ],
+                          "type": "string"
+                        },
+                        "content": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "type",
+                        "message"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "completed"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "required": [
+                            "id",
+                            "role",
+                            "content",
+                            "createdAtUtc",
+                            "usedDocuments",
+                            "documentsSearched",
+                            "sources",
+                            "status",
+                            "error"
+                          ],
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "maxLength": 19,
+                              "minLength": 1,
+                              "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+                              "type": "string",
+                              "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+                            },
+                            "role": {
+                              "enum": [
+                                "user",
+                                "assistant"
+                              ],
+                              "type": "string"
+                            },
+                            "content": {
+                              "type": "string"
+                            },
+                            "createdAtUtc": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "usedDocuments": {
+                              "type": "boolean"
+                            },
+                            "documentsSearched": {
+                              "type": "integer",
+                              "format": "int32"
+                            },
+                            "sources": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Имена файлов источников; это не идентификаторы документов."
+                            },
+                            "status": {
+                              "enum": [
+                                "pending",
+                                "completed",
+                                "failed"
+                              ],
+                              "type": "string"
+                            },
+                            "error": {
+                              "type": [
+                                "null",
+                                "string"
+                              ],
+                              "description": "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP."
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "type",
+                        "error"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "error"
+                          ],
+                          "type": "string"
+                        },
+                        "error": {
+                          "$ref": "#/components/schemas/ApiErrorResponse"
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }

@@ -34,6 +34,23 @@ chronological order. Sending a chat message saves the user message and assistant
 reply, but returns only the assistant reply. API roles are `user` and `assistant`;
 the current Message component calls the latter `AI`.
 
+Pass a fourth argument to `chatsApi.sendMessage(chatId, request, signal, onDelta)`
+to receive text as it is generated. It requests `application/x-ndjson` through
+the shared Axios client using its fetch adapter, preserving cookies, CSRF,
+request IDs and session expiry. Each callback receives only the next text
+fragment. The promise resolves on the `completed` frame with the saved reply,
+including sources; it rejects on an error frame or an incomplete stream.
+Network chunks may divide JSON lines or UTF-8 characters, so the client decodes
+and buffers them before parsing. HTTP and in-stream errors retain the common
+error presentation. The chat shows the user prompt immediately, updates an
+assistant message as fragments arrive, and reconciles saved history on finish.
+The chat renders actual backend deltas immediately, without a typing animation
+or artificial pacing. A complete JSON response to a streaming request is treated
+as a deployment error, so an outdated backend cannot silently fall back to
+buffering the whole answer. Leaving the chat session cancels the request.
+Interrupted sends are never automatically retried. Without a callback, the API
+retains the existing complete-JSON behavior.
+
 The development server proxies `/backend` to `http://localhost:5080`.
 For production, configure the same reverse proxy. `VITE_API_BASE_URL` accepts
 only a same-origin path (default `/backend`). Absolute URLs and other `VITE_*`

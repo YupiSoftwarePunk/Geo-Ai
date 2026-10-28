@@ -2,6 +2,7 @@ using doc_reader.Infrastructure.AI;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.IO.Pipelines;
 using doc_reader.Infrastructure.Configuration;
 using doc_reader.Infrastructure.Health;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +21,7 @@ public sealed class BackendOptionsTests
     {
         var options = BackendOptions.Read(Config(), Root);
         Assert.Equal("qwen3.5:4b", options.Model.ChatModel);
+        Assert.False(options.Model.Think);
         Assert.Equal("nomic-embed-text", options.Model.EmbeddingModel);
         Assert.Equal(4096, options.Model.ContextLength);
         Assert.Equal("-1m", options.Model.KeepAlive);
@@ -149,6 +151,93 @@ public sealed class BackendOptionsTests
         });
         var pipeline = new RagPipeline(options, handler);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.QueryModelAsync("test").WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task ConversationStreamsModelContentBeforeCompletion()
+    {
+        var options = BackendOptions.Read(Config(), Root);
+        var upstream = new Pipe();
+        var handler = new StubHandler(async (request, token) =>
+        {
+            Assert.Equal("/api/chat", request.RequestUri!.AbsolutePath);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+            Assert.False(body.RootElement.GetProperty("think").GetBoolean());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(upstream.Reader.AsStream())
+            };
+        });
+        var pipeline = new RagPipeline(options, handler);
+        var chunks = new List<string>();
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var answer = pipeline.AnswerInConversationAsync("hello", [], false, [], 2048, timeout.Token, (delta, token) =>
+        {
+            chunks.Add(delta);
+            received.TrySetResult();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await upstream.Writer.WriteAsync(Encoding.UTF8.GetBytes(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"При\"},\"done\":false}\n"));
+            // The upstream model response is still open and the second token
+            // has not been generated. Buffering the HTTP body would deadlock.
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(answer.IsCompleted);
+            Assert.Equal(new[] { "При" }, chunks);
+            await upstream.Writer.WriteAsync(Encoding.UTF8.GetBytes(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"вет\"},\"done\":true}\n"));
+        }
+        finally { await upstream.Writer.CompleteAsync(); }
+        var result = await answer.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { "При", "вет" }, chunks);
+        Assert.Equal("Привет", result.Answer);
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("whitespace")]
+    [InlineData("thinking-only")]
+    [InlineData("truncated")]
+    public async Task ConversationRejectsEmptyOrUnfinishedModelOutput(string scenario)
+    {
+        var content = scenario switch { "whitespace" => " \t\n", "truncated" => "partial", _ => "" };
+        var payload = JsonSerializer.Serialize(new
+        {
+            message = new { role = "assistant", content, thinking = scenario == "thinking-only" ? "SYNTHETIC_REASONING" : "" },
+            done = scenario != "truncated"
+        });
+        var handler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(payload + "\n", Encoding.UTF8, "application/x-ndjson")
+        }));
+        var pipeline = new RagPipeline(BackendOptions.Read(Config(), Root), handler);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("hello", [], false, []));
+    }
+
+    [Fact]
+    public void ThinkingCanBeExplicitlyEnabledAndOtherModelsKeepTheirDefault()
+    {
+        Assert.True(BackendOptions.Read(Config(("OLLAMA_THINK", "true")), Root).Model.Think);
+        Assert.Null(BackendOptions.Read(Config(("OLLAMA_MODEL", "other:latest")), Root).Model.Think);
+        Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(Config(("OLLAMA_THINK", "invalid")), Root));
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("whitespace")]
+    public async Task QueryRejectsBlankModelOutput(string scenario)
+    {
+        var payload = JsonSerializer.Serialize(new { response = scenario == "empty" ? "" : " \t\n", done = true });
+        var handler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+        }));
+        var pipeline = new RagPipeline(BackendOptions.Read(Config(), Root), handler);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.QueryModelAsync("hello"));
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

@@ -35,7 +35,16 @@ dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --filter FullyQu
 
 ## Выдача ответа чата
 
-POST `/api/chats/{chatId}/messages` ждёт завершения генерации и возвращает одно сохранённое сообщение assistant с `status=completed` как `application/json`. Это не SSE, не поток токенов и не фоновое задание с 202. История может содержать pending/failed. При сбое генерации HTTP-ответ — 503 `chat_generation_failed`, а в истории сохраняется failed-сообщение. POST `/query` также возвращает один полный JSON, но не сохраняет диалог; при сбое — 503 `query_failed`. Численный SLA этим решением не назначается.
+POST `/api/chats/{chatId}/messages` по умолчанию ждёт завершения генерации и возвращает одно сохранённое сообщение assistant с `status=completed` как `application/json`. Для постепенного отображения ответа передайте `Accept: application/x-ndjson`. Сервер выдаёт JSON-строки и сразу сбрасывает буфер после каждой строки:
+
+```json
+{"type":"delta","content":"Часть ответа"}
+{"type":"completed","message":{"id":"6","role":"assistant","content":"Полный ответ","createdAtUtc":"2026-10-26T08:00:00Z","usedDocuments":false,"documentsSearched":0,"sources":[],"status":"completed","error":null}}
+```
+
+`delta.content` — очередная часть текста, а не весь накопленный ответ. Только `completed` подтверждает успешное сохранение полного ответа и содержит источники. Ошибки до начала потока используют обычные HTTP-статусы и `application/problem+json`; после начала — строку `{"type":"error","error":{...}}` с тем же `ApiErrorResponse` и `requestId`, при HTTP 200. Отсутствие `completed` означает прерывание. Клиент обновляет историю и не повторяет POST автоматически. Полученная часть ответа сохраняется как failed при сбое или отмене запроса. История также может содержать pending. Nginx передаёт поток без буферизации.
+
+POST `/query` возвращает один полный JSON, но не сохраняет диалог; при сбое — 503 `query_failed`. Численный SLA этим решением не назначается.
 
 ## Где находится код
 

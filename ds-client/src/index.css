@@ -107,6 +107,9 @@ p { line-height: 1.65; }
 .chat-message { padding: 18px 20px; border-radius: 15px; font-size: 14px; line-height: 1.8; }
 .message-user { background: #f1f1ee; border: 1px solid #eaeae5; }
 .message-assistant { max-width: 100%; width: 100%; background: transparent; padding-inline: 0; }
+.stream-status { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+.is-streaming .message-markdown::after { content: ""; display: inline-block; width: 6px; height: 13px; margin-left: 3px; border-radius: 2px; background: var(--muted); animation: streaming-caret 1s steps(2, start) infinite; }
+@keyframes streaming-caret { to { visibility: hidden; } }
 .message-markdown { line-height: 1.65; }
 .message-markdown > * + * { margin-top: .75em; }
 .message-markdown :is(h1, h2, h3, h4, h5, h6) { font-family: inherit; font-weight: 650; letter-spacing: normal; line-height: 1.35; margin: 1em 0 .5em; }

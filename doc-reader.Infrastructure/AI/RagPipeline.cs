@@ -91,7 +91,8 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         bool useDocuments,
         IReadOnlyList<SourceDocument> documents,
         int? contextTokens = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         if (!useDocuments)
         {
@@ -100,7 +101,8 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 history,
                 "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.",
                 contextTokens,
-                cancellationToken);
+                cancellationToken,
+                onDelta);
             return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
         }
 
@@ -162,7 +164,8 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 history,
                 systemPrompt,
                 contextTokens,
-                cancellationToken);
+                cancellationToken,
+                onDelta);
             var sources = retrieved.Select(item => item.Source)
                 .Where(source => !string.IsNullOrWhiteSpace(source))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -287,6 +290,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             Model = _options.Model.ChatModel,
             Prompt = prompt,
             Stream = false,
+            Think = _options.Model.Think,
             KeepAlive = _keepAlive,
             Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = _contextLength }
         }, cancellationToken))
@@ -297,7 +301,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             }
         }
 
-        return responseBuilder.ToString();
+        return RequireAnswer(responseBuilder.ToString());
     }
 
     private async Task<string> GenerateConversationAnswerAsync(
@@ -305,7 +309,8 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         IReadOnlyList<ConversationTurn> history,
         string systemPrompt,
         int? contextTokens,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onDelta)
     {
         var messages = new List<OllamaSharp.Models.Chat.Message>
         {
@@ -319,23 +324,31 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             userQuestion));
 
         var responseBuilder = new System.Text.StringBuilder();
+        var completed = false;
         await foreach (var stream in _ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
         {
             Model = _options.Model.ChatModel,
             Messages = messages,
-            Stream = false,
+            Stream = true,
+            Think = _options.Model.Think,
             KeepAlive = _keepAlive,
             Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = contextTokens ?? _contextLength }
         }, cancellationToken))
         {
+            if (stream?.Done == true) completed = true;
             if (!string.IsNullOrEmpty(stream?.Message?.Content))
             {
                 responseBuilder.Append(stream.Message.Content);
+                if (onDelta is not null) await onDelta(stream.Message.Content, cancellationToken);
             }
         }
 
-        return responseBuilder.ToString();
+        if (!completed) throw new InvalidOperationException("The model stream ended before completion.");
+        return RequireAnswer(responseBuilder.ToString());
     }
+
+    private static string RequireAnswer(string answer) => !string.IsNullOrWhiteSpace(answer)
+        ? answer : throw new InvalidOperationException("The model completed without an answer.");
 
     // --- CHUNKING LOGIC ---
     private List<string> ChunkText(string text, int chunkSize, int overlap)

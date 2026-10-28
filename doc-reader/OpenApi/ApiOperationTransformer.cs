@@ -98,11 +98,37 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });
 
-        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))
+        if (action.ControllerName == "Query" && action.ActionName == "Query")
             operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
                 (action.ControllerName == "Chats"
                     ? "При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed."
                     : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.");
+        if (action.ControllerName == "Chats" && action.ActionName == "SendMessage")
+        {
+            operation.Description = "По умолчанию дождитесь одного application/json после генерации: сохранённое сообщение assistant со status=completed. " +
+                "Accept: application/x-ndjson включает поток JSON-строк: delta (content), затем completed (message). " +
+                "После начала потока ошибка передаётся событием error (error с requestId), HTTP-статус остаётся 200. " +
+                "До начала потока ошибки возвращаются как application/problem+json. Незавершённый поток без completed означает прерывание; POST автоматически не повторять. " +
+                "История содержит также pending/failed; при прерывании сохраняется полученная часть ответа.";
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "Accept", In = ParameterLocation.Header,
+                Description = "application/x-ndjson для потоковой выдачи; application/json для полного ответа.",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = [JsonValue.Create("application/json")!, JsonValue.Create("application/x-ndjson")!] }
+            });
+            operation.Responses["200"].Content!["application/x-ndjson"] = new OpenApiMediaType
+            {
+                Schema = new OpenApiSchema
+                {
+                    OneOf =
+                    [
+                        StreamEvent("delta", "content", new OpenApiSchema { Type = JsonSchemaType.String }),
+                        StreamEvent("completed", "message", await context.GetOrCreateSchemaAsync(typeof(doc_reader.Application.DTO.Chats.ChatMessageResponse), cancellationToken: cancellationToken)),
+                        StreamEvent("error", "error", new OpenApiSchemaReference(nameof(ApiErrorResponse), document))
+                    ]
+                }
+            };
+        }
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
     }
@@ -142,6 +168,17 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
     }
 
     private static OpenApiHeader Header(string description, OpenApiSchema schema) => new() { Description = description, Schema = schema };
+
+    private static OpenApiSchema StreamEvent(string type, string property, IOpenApiSchema schema) => new()
+    {
+        Type = JsonSchemaType.Object,
+        Required = new HashSet<string> { "type", property },
+        Properties = new Dictionary<string, IOpenApiSchema>
+        {
+            ["type"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = [JsonValue.Create(type)!] },
+            [property] = schema
+        }
+    };
 
     private static string ErrorDescription(int status) => status switch
     {

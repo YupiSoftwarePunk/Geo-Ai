@@ -124,6 +124,34 @@ public sealed class ApplicationServicesTests
         Assert.Equal(CancellationToken.None, state.LastSaveToken);
     }
 
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("whitespace")]
+    public async Task BlankAnswerIsSavedAsFailure(string scenario)
+    {
+        var state = new State();
+        var generator = new FakeGenerator { Answer = scenario == "empty" ? "" : " \t\n" };
+        var service = ChatService(state, generator);
+        var chat = await service.CreateAsync(null, default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SendMessageAsync(chat.Id, "hello", false, null, default));
+        var message = state.Messages.Last();
+        Assert.Equal(ChatMessageStatus.Failed, message.Status);
+        Assert.False(string.IsNullOrWhiteSpace(message.Error));
+        Assert.Equal(1, generator.Calls);
+    }
+
+    [Fact]
+    public async Task EmptyLegacyAnswersAreExcludedFromModelHistory()
+    {
+        var state = new State();
+        var generator = new FakeGenerator();
+        var service = ChatService(state, generator);
+        var chat = await service.CreateAsync(null, default);
+        state.AddMessages(new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Content = " \t", Status = ChatMessageStatus.Completed });
+        await service.SendMessageAsync(chat.Id, "hello", false, null, default);
+        Assert.Empty(generator.History);
+    }
+
     [Fact]
     public async Task MissingDocumentsFailMessageBeforeGeneration()
     {
@@ -219,8 +247,10 @@ public sealed class ApplicationServicesTests
     internal sealed class FakeGenerator : IAnswerGenerator
     {
         public int Calls { get; private set; }
+        public string Answer { get; set; } = "answer";
         public Exception? Error { get; init; }
         public Action? OnGenerate { get; init; }
+        public Func<Func<string, CancellationToken, Task>, CancellationToken, Task>? OnStream { get; set; }
         public IReadOnlyList<SourceDocument> Documents { get; private set; } = [];
         public IReadOnlyList<ConversationTurn> History { get; private set; } = [];
         public int? ContextTokens { get; private set; }
@@ -228,12 +258,18 @@ public sealed class ApplicationServicesTests
         public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default) { Calls++; return Error is null ? Task.FromResult("answer") : Task.FromException<string>(Error); }
         public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default)
         { Documents = documents; return QueryModelAsync(prompt, cancellationToken); }
-        public Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default)
+        public async Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default,
+            Func<string, CancellationToken, Task>? onDelta = null)
         {
             Calls++; History = history; Documents = documents; ContextTokens = contextTokens; Token = cancellationToken;
             OnGenerate?.Invoke();
-            if (Error is not null) return Task.FromException<ChatAnswer>(Error);
-            return Task.FromResult(new ChatAnswer("answer", useDocuments, documents.Count, documents.Select(document => document.Source).ToArray()));
+            if (Error is not null) throw Error;
+            if (onDelta is not null)
+            {
+                if (OnStream is not null) await OnStream(onDelta, cancellationToken);
+                else if (Answer.Length > 0) await onDelta(Answer, cancellationToken);
+            }
+            return new ChatAnswer(Answer, useDocuments, documents.Count, documents.Select(document => document.Source).ToArray());
         }
     }
 

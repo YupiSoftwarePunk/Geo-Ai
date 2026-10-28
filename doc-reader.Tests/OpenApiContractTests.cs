@@ -87,6 +87,11 @@ public sealed class OpenApiContractTests
         Assert.False(IsValid(BuildSchema(document, chatId), JsonValue.Create(Guid.Empty.ToString())));
         AssertValid(BuildSchema(document, chatId), JsonValue.Create(Guid.NewGuid().ToString()));
         Assert.Contains("одного application/json", Operation(document, "/api/chats/{chatId}/messages", "post")["description"]!.GetValue<string>());
+        var streamSchema = Operation(document, "/api/chats/{chatId}/messages", "post")["responses"]!["200"]!["content"]!["application/x-ndjson"]!["schema"]!;
+        var streamValidator = BuildSchema(document, streamSchema);
+        AssertValid(streamValidator, JsonNode.Parse("""{"type":"delta","content":"Привет"}"""));
+        Assert.False(IsValid(streamValidator, JsonNode.Parse("""{"type":"delta"}""")));
+        Assert.False(IsValid(streamValidator, JsonNode.Parse("""{"type":"unknown","content":"text"}""")));
     }
 
     [Fact]

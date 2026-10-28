@@ -8,6 +8,7 @@ using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using System.Text.Json;
 
 namespace doc_reader.Api.Controllers;
 
@@ -16,6 +17,20 @@ namespace doc_reader.Api.Controllers;
 [Route("api/chats")]
 public sealed class ChatsController(ChatService chats, ILogger<ChatsController> logger) : ControllerBase
 {
+    private static readonly JsonSerializerOptions StreamJson = new(JsonSerializerDefaults.Web);
+
+    private async Task WriteStreamEventAsync(object value, CancellationToken cancellationToken)
+    {
+        if (!Response.HasStarted)
+        {
+            HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
+            Response.ContentType = "application/x-ndjson";
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers["X-Accel-Buffering"] = "no";
+        }
+        await Response.WriteAsync(JsonSerializer.Serialize(value, StreamJson) + "\n", cancellationToken);
+        await Response.Body.FlushAsync(cancellationToken);
+    }
     [HttpPost]
     [EndpointSummary("Создать диалог текущего пользователя")]
     [ProducesResponseType<ChatSummaryResponse>(StatusCodes.Status201Created)]
@@ -60,7 +75,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         return Ok(result.Items);
     }
     [HttpPost("{chatId}/messages")]
-    [EndpointSummary("Отправить сообщение и дождаться полного ответа")]
+    [EndpointSummary("Отправить сообщение и получить ответ, в том числе потоком")]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ChatMessageResponse>(StatusCodes.Status200OK)]
@@ -69,6 +84,8 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         SendChatMessageRequest request,
         CancellationToken cancellationToken)
     {
+        var streaming = Request.GetTypedHeaders().Accept?.Any(value =>
+            value.MediaType.Value == "application/x-ndjson" && value.Quality != 0) == true;
         try
         {
             var response = await chats.SendMessageAsync(
@@ -76,11 +93,22 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
                 request.Prompt!,
                 request.UseDocuments,
                 request.ContextTokens,
-                cancellationToken);
+                cancellationToken,
+                streaming ? (delta, token) => WriteStreamEventAsync(new { type = "delta", content = delta }, token) : null);
+            if (streaming && response is not null)
+            {
+                await WriteStreamEventAsync(new { type = "completed", message = response }, cancellationToken);
+                return new EmptyResult();
+            }
             return response is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(response);
         }
         catch (NoReadableDocumentsException)
         {
+            if (Response.HasStarted)
+            {
+                await WriteStreamEventAsync(new { type = "error", error = ApiErrors.Create(HttpContext, ApiErrors.NoReadableDocuments, supportedExtensions: chats.SupportedExtensions) }, cancellationToken);
+                return new EmptyResult();
+            }
             return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments, supportedExtensions: chats.SupportedExtensions);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -90,6 +118,11 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         catch (Exception exception)
         {
             logger.LogError("Chat message generation failed with {ExceptionType} for chat {ChatId}.", exception.GetType().Name, chatId);
+            if (Response.HasStarted)
+            {
+                await WriteStreamEventAsync(new { type = "error", error = ApiErrors.Create(HttpContext, ApiErrors.ChatGenerationFailed) }, cancellationToken);
+                return new EmptyResult();
+            }
             return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
         }
     }

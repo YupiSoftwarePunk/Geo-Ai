@@ -20,11 +20,20 @@ export function fixtureBackend(): Plugin {
   return {
     name: 'be-02-fixture-backend',
     configureServer(server) {
+      const pausedStreams = new Map<string, () => void>();
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://fixture.local');
+        if (url.pathname === '/__fixtures/release-stream') {
+          const key = url.searchParams.get('requestId') ?? '';
+          const release = pausedStreams.get(key);
+          if (!release) { res.writeHead(404).end(); return; }
+          pausedStreams.delete(key);
+          release();
+          res.writeHead(204).end(); return;
+        }
         if (url.pathname.startsWith('/__fixtures/')) {
           const scenario = url.pathname.slice('/__fixtures/'.length);
-          if (!['success', 'api-error', 'empty', 'user', 'login', 'session-error'].includes(scenario)) {
+          if (!['success', 'api-error', 'empty', 'user', 'login', 'session-error', 'streaming', 'stream-gated', 'stream-error', 'stream-interrupted'].includes(scenario)) {
             res.writeHead(404).end(); return;
           }
           res.setHeader('Set-Cookie', [
@@ -86,6 +95,41 @@ export function fixtureBackend(): Plugin {
         for (const [key, value] of Object.entries(response.headers)) {
           // Normalized backend cookies are examples, not live browser credentials.
           if (key.toLowerCase() !== 'set-cookie') res.setHeader(key, value);
+        }
+        if (id === 'messages.completed' && req.headers.accept?.includes('application/x-ndjson')) {
+          res.setHeader('Content-Type', 'application/x-ndjson');
+          res.setHeader('Cache-Control', 'no-store');
+          res.statusCode = 200;
+          const message = response.body as { content: string };
+          const text = message.content;
+          const split = Math.max(1, Math.floor(text.length / 2));
+          if (mode === 'stream-error') {
+            res.setHeader('X-Request-ID', (find('messages.generation-failed').response.body as { requestId: string }).requestId);
+          }
+          // Deliberately split the first JSON event across network writes.
+          const first = Buffer.from(JSON.stringify({ type: 'delta', content: text.slice(0, split) }) + '\n');
+          res.write(first.subarray(0, first.length - 3));
+          await new Promise(resolve => setTimeout(resolve, 30));
+          if (res.destroyed) return;
+          res.write(first.subarray(first.length - 3));
+          if (mode === 'stream-gated') {
+            const key = String(req.headers['x-request-id']);
+            try {
+              await new Promise<void>(resolve => {
+                pausedStreams.set(key, resolve);
+                res.once('close', resolve);
+              });
+            } finally { pausedStreams.delete(key); }
+          } else await new Promise(resolve => setTimeout(resolve, 700));
+          if (res.destroyed) return;
+          if (mode === 'stream-interrupted') { res.end(); return; }
+          if (mode === 'stream-error') {
+            res.end(JSON.stringify({ type: 'error', error: find('messages.generation-failed').response.body }) + '\n');
+            return;
+          }
+          res.write(JSON.stringify({ type: 'delta', content: text.slice(split) }) + '\n');
+          res.end(JSON.stringify({ type: 'completed', message }) + '\n');
+          return;
         }
         res.statusCode = response.status;
         res.end(response.status === 204 ? undefined : JSON.stringify(response.body));

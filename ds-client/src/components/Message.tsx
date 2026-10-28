@@ -11,6 +11,7 @@ export interface IMessage {
   sources: string[];
   documentsSearched: number;
   userLabel?: string;
+  isStreaming?: boolean;
 }
 
 export const Message: React.FC<IMessage> = ({
@@ -20,6 +21,7 @@ export const Message: React.FC<IMessage> = ({
   sources,
   documentsSearched,
   userLabel = "Вы",
+  isStreaming = false,
 }) => {
   const [copyStatus, setCopyStatus] = useState("");
 
@@ -34,7 +36,8 @@ export const Message: React.FC<IMessage> = ({
 
   return (
     <article
-      className={`chat-message relative flex min-w-0 max-w-[85%] flex-col gap-2 rounded-md p-3 [overflow-wrap:anywhere] ${
+      aria-busy={isStreaming}
+      className={`chat-message ${isStreaming ? "is-streaming" : ""} relative flex min-w-0 max-w-[85%] flex-col gap-2 rounded-md p-3 [overflow-wrap:anywhere] ${
         source === "user"
           ? "message-user self-end"
           : "message-assistant self-start"
@@ -47,7 +50,7 @@ export const Message: React.FC<IMessage> = ({
         <button
           type="button"
           onClick={copyContent}
-          disabled={!content}
+          disabled={!content || isStreaming}
           aria-label="Копировать сообщение"
           title="Копировать сообщение"
           className="select-none rounded p-1 hover:bg-(--terracotta-soft) disabled:opacity-50"

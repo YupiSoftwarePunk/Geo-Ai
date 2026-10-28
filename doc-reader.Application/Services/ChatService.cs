@@ -64,7 +64,8 @@ public sealed class ChatService(
         string prompt,
         bool useDocuments,
         int? contextTokens,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         var chatLock = ChatLocks.GetOrAdd(chatId, static _ => new SemaphoreSlim(1, 1));
         await chatLock.WaitAsync(cancellationToken);
@@ -106,10 +107,12 @@ public sealed class ChatService(
             chat.UpdatedAtUtc = DateTime.UtcNow;
             await store.SaveAsync(cancellationToken);
 
+            var partialAnswer = new System.Text.StringBuilder();
             try
             {
                 var historyEntities = await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken);
                 var history = historyEntities
+                    .Where(message => !string.IsNullOrWhiteSpace(message.Content))
                     .Select(message => new ConversationTurn(
                         message.Role == ChatMessageRole.Assistant ? "assistant" : "user",
                         message.Content))
@@ -132,7 +135,15 @@ public sealed class ChatService(
                     useDocuments,
                     documents,
                     contextTokens,
-                    cancellationToken);
+                    cancellationToken,
+                    onDelta is null ? null : async (delta, token) =>
+                    {
+                        partialAnswer.Append(delta);
+                        await onDelta(delta, token);
+                    });
+
+                if (string.IsNullOrWhiteSpace(result.Answer))
+                    throw new InvalidOperationException("The model returned an empty answer.");
 
                 assistantMessage.Content = result.Answer;
                 assistantMessage.UsedDocuments = result.UsedDocuments;
@@ -147,6 +158,7 @@ public sealed class ChatService(
             }
             catch (Exception)
             {
+                assistantMessage.Content = partialAnswer.ToString();
                 assistantMessage.Status = ChatMessageStatus.Failed;
                 assistantMessage.Error = "Не удалось получить ответ. Повторите запрос позже.";
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;

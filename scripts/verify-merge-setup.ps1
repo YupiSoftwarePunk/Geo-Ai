@@ -13,7 +13,7 @@ foreach ($name in @('private-files.ps1', 'deployment-settings.ps1')) {
 $private = Join-Path $fixtureRoot '.secrets'
 $settings = @{
     INITIAL_ADMIN_USERNAME = 'merge-admin'; AUTH_REQUIRE_HTTPS = 'true'; TRUSTED_PROXY_NETWORKS = '172.29.244.0/24'
-    OLLAMA_MODEL = 'merge-model:latest'; OLLAMA_EMBEDDING_MODEL = 'merge-embedding'; OLLAMA_CONTEXT_LENGTH = '8192'
+    OLLAMA_MODEL = 'merge-model:latest'; OLLAMA_EMBEDDING_MODEL = 'merge-embedding'; OLLAMA_CONTEXT_LENGTH = '8192'; OLLAMA_THINK = 'true'
     OLLAMA_KEEP_ALIVE = '-1m'; OLLAMA_GPU_LAYERS = '0'; OLLAMA_REQUEST_TIMEOUT_SECONDS = 'infinite'; OLLAMA_FLASH_ATTENTION = '1'
     QDRANT_COLLECTION = 'merge-documents'; EMBEDDING_DIMENSIONS = '768'; EMBEDDING_BATCH_SIZE = '24'
     RAG_CHUNK_SIZE = '500'; RAG_CHUNK_OVERLAP = '50'; RAG_SEARCH_LIMIT = '5'; CHAT_HISTORY_MESSAGES = '24'

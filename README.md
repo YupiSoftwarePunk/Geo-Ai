@@ -202,6 +202,7 @@ legacy passwords out of `.env` while preserving their values. See
 | `FRONTEND_BACKEND_ADDRESS` | `app:8080`; the full-stack launcher enforces this value during startup |
 | `AUTH_REQUIRE_HTTPS` | Enforced as `true` by Compose |
 | `OLLAMA_CONTEXT_LENGTH` | Default `4096` tokens for the model's live context window; a positive override is no longer silently capped at `4096` |
+| `OLLAMA_THINK` | Optional `true`/`false` override. Empty uses `false` for Qwen3.5 (direct answer generation); other model families keep their own default. Thinking output is separate from answer text. |
 | `OLLAMA_KEEP_ALIVE` | `-1m`; disable idle unloading of the model after a reply. Use `30m` for timed unloading or `0` to unload immediately |
 | `OLLAMA_FLASH_ATTENTION` | `1`; enable Flash Attention to reduce context memory use on supported GPUs |
 

@@ -28,6 +28,130 @@ namespace doc_reader.Tests;
 public sealed class ChatMessageHttpTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EmptyReplyReturnsGenerationFailureForJsonAndStreaming(bool streaming)
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var chat = await CreateChatAsync(client);
+        app.Services.GetRequiredService<FakeGenerator>().Answer = "";
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/chats/{chat.Id}/messages")
+        {
+            Content = JsonContent.Create(new { prompt = "hello", useDocuments = false })
+        };
+        if (streaming) request.Headers.Accept.ParseAdd("application/x-ndjson");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("chat_generation_failed", error.RootElement.GetProperty("code").GetString());
+        Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Failed, app.Services.GetRequiredService<State>().Messages.Last().Status);
+    }
+
+    [Fact]
+    public async Task StreamingReplyArrivesBeforeGenerationCompletes()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var chat = await CreateChatAsync(client);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var generator = app.Services.GetRequiredService<FakeGenerator>();
+        generator.OnStream = async (onDelta, token) =>
+        {
+            await onDelta("an", token);
+            await finish.Task.WaitAsync(token);
+            await onDelta("swer", token);
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/chats/{chat.Id}/messages")
+        {
+            Content = JsonContent.Create(new { prompt = "hello", useDocuments = true })
+        };
+        request.Headers.Accept.ParseAdd("application/x-ndjson");
+        try
+        {
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal("no", response.Headers.GetValues("X-Accel-Buffering").Single());
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            using var first = JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)))!);
+            Assert.Equal("delta", first.RootElement.GetProperty("type").GetString());
+            Assert.Equal("an", first.RootElement.GetProperty("content").GetString());
+            var state = app.Services.GetRequiredService<State>();
+            Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Pending, state.Messages[1].Status);
+            finish.SetResult();
+            using var second = JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)))!);
+            Assert.Equal("swer", second.RootElement.GetProperty("content").GetString());
+            using var last = JsonDocument.Parse((await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)))!);
+            Assert.Equal("completed", last.RootElement.GetProperty("type").GetString());
+            var message = last.RootElement.GetProperty("message");
+            Assert.Equal("answer", message.GetProperty("content").GetString());
+            Assert.Equal(JsonValueKind.String, message.GetProperty("id").ValueKind);
+            Assert.Equal("test.txt", message.GetProperty("sources")[0].GetString());
+            Assert.Equal(1, message.GetProperty("documentsSearched").GetInt32());
+            Assert.Equal("answer", state.Messages[1].Content);
+            Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Completed, state.Messages[1].Status);
+            Assert.Equal(2, state.Messages.Count);
+            Assert.Null(await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally { finish.TrySetResult(); }
+    }
+
+    [Fact]
+    public async Task StreamingFailurePreservesPartialReplyAndReportsRequestId()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var chat = await CreateChatAsync(client);
+        app.Services.GetRequiredService<FakeGenerator>().OnStream = async (onDelta, token) =>
+        {
+            await onDelta("часть ответа", token);
+            throw new InvalidOperationException("private model failure");
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/chats/{chat.Id}/messages")
+        {
+            Content = JsonContent.Create(new { prompt = "hello", useDocuments = false })
+        };
+        request.Headers.Accept.ParseAdd("application/x-ndjson");
+        request.Headers.Add("X-Request-ID", "stream-failure-test");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        using var error = JsonDocument.Parse(lines[1]);
+        Assert.Equal("error", error.RootElement.GetProperty("type").GetString());
+        Assert.Equal("chat_generation_failed", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("stream-failure-test", error.RootElement.GetProperty("error").GetProperty("requestId").GetString());
+        Assert.DoesNotContain("private model failure", body);
+        var stored = app.Services.GetRequiredService<State>().Messages[1];
+        Assert.Equal("часть ответа", stored.Content);
+        Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Failed, stored.Status);
+    }
+
+    [Fact]
+    public async Task StreamingCancellationPreservesPartialReply()
+    {
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        var chat = await CreateChatAsync(client);
+        using var cancellation = new CancellationTokenSource();
+        app.Services.GetRequiredService<FakeGenerator>().OnStream = async (onDelta, token) =>
+        {
+            await onDelta("partial", token);
+            cancellation.Cancel();
+            token.ThrowIfCancellationRequested();
+        };
+        await using var scope = app.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ChatService>();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SendMessageAsync(chat.Id, "hello", false, 2048,
+            cancellation.Token, (_, _) => Task.CompletedTask));
+        var stored = app.Services.GetRequiredService<State>().Messages[1];
+        Assert.Equal("partial", stored.Content);
+        Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Failed, stored.Status);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData(1024)]
     [InlineData(2048)]
