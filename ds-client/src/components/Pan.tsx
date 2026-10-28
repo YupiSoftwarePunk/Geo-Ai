@@ -15,18 +15,7 @@ export const Pan: React.FC<IPan> = ({
   pages = [],
   selectedPage,
 }) => {
-  const [Buttons] = useState(buttons);
-  const [Pages, setPages] = useState(pages);
   const [IsDetailed, setIsDetailed] = useState<boolean>(true);
-
-  const selectPageById = (id: number) => {
-    let selectedPage = Pages?.find((x) => x.isSelected === true);
-    if (selectedPage) selectedPage.isSelected = false;
-
-    selectedPage = Pages?.find((x) => x.id == id);
-    if (selectedPage) selectedPage.isSelected = true;
-    setPages([...Pages]);
-  };
 
   return (
     <nav aria-label="Основная навигация" className={`app-sidebar ${IsDetailed ? "is-expanded" : "is-collapsed"}`}>
@@ -46,7 +35,7 @@ export const Pan: React.FC<IPan> = ({
           ></ChevronDown>
       </button>
       <div className="sidebar-rule" />
-      {Pages?.map((i) => (
+      {pages.map((i) => (
         <PanPage
           key={i.id}
           id={i.id}
@@ -55,7 +44,6 @@ export const Pan: React.FC<IPan> = ({
           isDetailed={IsDetailed}
           onClick={function (): void {
             i.onClick();
-            selectPageById(i.id);
             if (selectedPage) selectedPage(i.id);
           }}
           isSelected={i.isSelected}
@@ -63,7 +51,7 @@ export const Pan: React.FC<IPan> = ({
         ></PanPage>
       ))}
       <div className="sidebar-rule" />
-      {Buttons?.map((i) => (
+      {buttons.map((i) => (
         <PanButton
           key={i.title}
           title={i.title}

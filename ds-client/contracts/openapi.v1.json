@@ -1,0 +1,3667 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Geo-AI backend HTTP API",
+    "description": "Только реализованные HTTP-маршруты. Cookie-аутентификация; изменяющие запросы требуют CSRF-токен и соответствующую cookie. Ответ чата — один JSON после завершения генерации, без SSE и без фонового задания. Ошибки: application/problem+json, стабильный code и requestId, совпадающий с X-Request-ID. Неизвестный маршрут возвращает 404/not_found, неподдерживаемый метод — 405/method_not_allowed после проверки доступа и CSRF. Списки возвращают JSON-массивы; параметры и заголовки пагинации описаны у операций.",
+    "version": "v1"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/auth/csrf": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Получить CSRF-токен и соответствующую cookie",
+        "operationId": "Auth_Csrf",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfTokenResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfTokenResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfTokenResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [ ]
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Войти и установить сессионную cookie",
+        "operationId": "Auth_Login",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Лимит попыток входа: rate_limit_exceeded.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Неподдерживаемый Content-Type: unsupported_media_type.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Получить текущего пользователя",
+        "operationId": "Auth_Me",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Завершить текущую сессию",
+        "operationId": "Auth_Logout",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/chats": {
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Создать диалог текущего пользователя",
+        "operationId": "Chats_CreateChat",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateChatRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateChatRequest"
+                  }
+                ]
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateChatRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "description": "URL созданного диалога.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSummaryResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSummaryResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSummaryResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Неподдерживаемый Content-Type: unsupported_media_type.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Получить страницу диалогов текущего пользователя",
+        "description": " Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC. Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.",
+        "operationId": "Chats_GetChats",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Число пропускаемых записей; offset + фактический limit не превышает Int32.MaxValue. Список не является снимком данных.",
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Размер страницы. Границы и значение по умолчанию взяты из настроек этого экземпляра API.",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "description": "Фактический размер страницы.",
+                "schema": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "description": "Есть следующая страница (true/false).",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Только при X-Has-More=true; передайте в следующий запрос.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryResponse"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryResponse"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryResponse"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/chats/{chatId}": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Получить свой диалог",
+        "operationId": "Chats_GetChat",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDetailResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDetailResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatDetailResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Удалить свой диалог",
+        "operationId": "Chats_DeleteChat",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/chats/{chatId}/messages": {
+      "get": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Получить страницу истории своего диалога",
+        "description": " История выбирается по убыванию ID, выдаётся по возрастанию ID внутри страницы. Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.",
+        "operationId": "Chats_GetMessages",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "beforeMessageId",
+            "in": "query",
+            "description": "Необязательная исключающая граница истории: положительный Int64 строкой без ведущих нулей. Используйте X-Next-Cursor предыдущей страницы.",
+            "schema": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+              "type": "string",
+              "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Размер страницы. Границы и значение по умолчанию взяты из настроек этого экземпляра API.",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "description": "Фактический размер страницы.",
+                "schema": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "description": "Есть следующая страница (true/false).",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "Только при X-Has-More=true; передайте в следующий запрос.",
+                "schema": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+                  "type": "string",
+                  "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Chats"
+        ],
+        "summary": "Отправить сообщение и дождаться полного ответа",
+        "description": "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed.",
+        "operationId": "Chats_SendMessage",
+        "parameters": [
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendChatMessageRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendChatMessageRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendChatMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Неподдерживаемый Content-Type: unsupported_media_type.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/health/live": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Проверка работы HTTP-сервера",
+        "description": "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.",
+        "operationId": "Health_Live",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [ ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Проверка доступности зависимостей",
+        "description": "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.",
+        "operationId": "Health_Ready",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [ ]
+      }
+    },
+    "/query": {
+      "post": {
+        "tags": [
+          "Query"
+        ],
+        "summary": "Получить полный ответ модели без сохранения диалога",
+        "description": "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.",
+        "operationId": "Query_Query",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Неподдерживаемый Content-Type: unsupported_media_type.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "Service"
+        ],
+        "summary": "Информация о сервере",
+        "operationId": "Service_Get",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInfoResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInfoResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInfoResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [ ]
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Получить страницу пользователей",
+        "description": "Требуется роль: admin. Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC. Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.",
+        "operationId": "Users_List",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Число пропускаемых записей; offset + фактический limit не превышает Int32.MaxValue. Список не является снимком данных.",
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Размер страницы. Границы и значение по умолчанию взяты из настроек этого экземпляра API.",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "description": "Фактический размер страницы.",
+                "schema": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "description": "Есть следующая страница (true/false).",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Только при X-Has-More=true; передайте в следующий запрос.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserResponse"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserResponse"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserResponse"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Создать пользователя",
+        "description": "Требуется роль: admin.",
+        "operationId": "Users_Create",
+        "parameters": [
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт: username_already_exists / last_administrator.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Неподдерживаемый Content-Type: unsupported_media_type.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/users/{userId}/chats": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Получить страницу диалогов пользователя",
+        "description": "Требуется роль: admin. Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC. Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.",
+        "operationId": "Users_GetChats",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Число пропускаемых записей; offset + фактический limit не превышает Int32.MaxValue. Список не является снимком данных.",
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Размер страницы. Границы и значение по умолчанию взяты из настроек этого экземпляра API.",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "description": "Фактический размер страницы.",
+                "schema": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "description": "Есть следующая страница (true/false).",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Offset": {
+                "description": "Только при X-Has-More=true; передайте в следующий запрос.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryResponse"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryResponse"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/users/{userId}/chats/{chatId}/messages": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Получить страницу истории диалога пользователя",
+        "description": "Требуется роль: admin. История выбирается по убыванию ID, выдаётся по возрастанию ID внутри страницы. Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.",
+        "operationId": "Users_GetMessages",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "chatId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "beforeMessageId",
+            "in": "query",
+            "description": "Необязательная исключающая граница истории: положительный Int64 строкой без ведущих нулей. Используйте X-Next-Cursor предыдущей страницы.",
+            "schema": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+              "type": "string",
+              "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Размер страницы. Границы и значение по умолчанию взяты из настроек этого экземпляра API.",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              },
+              "X-Page-Limit": {
+                "description": "Фактический размер страницы.",
+                "schema": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "X-Has-More": {
+                "description": "Есть следующая страница (true/false).",
+                "schema": {
+                  "type": "boolean"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "Только при X-Has-More=true; передайте в следующий запрос.",
+                "schema": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+                  "type": "string",
+                  "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessageResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ]
+          }
+        ]
+      }
+    },
+    "/api/users/{userId}": {
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Удалить пользователя",
+        "description": "Требуется роль: admin.",
+        "operationId": "Users_Delete",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "Непустой UUID. Неверный формат или Guid.Empty — 400; отсутствующий или недоступный ресурс — 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Необязательный ID: 1–64 ASCII-символа A–Z, a–z, 0–9, -, _, .; неверный или отсутствующий заменяется сервером.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Конфликт: username_already_exists / last_administrator.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются.",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+            "headers": {
+              "X-Request-ID": {
+                "description": "Идентификатор запроса; в ошибке совпадает с requestId.",
+                "schema": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_.-]+$",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": [ ],
+            "CsrfToken": [ ],
+            "CsrfCookie": [ ]
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiErrorResponse": {
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "requestId"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "code": {
+            "type": "string",
+            "description": "Стабильный машинный код; каталог: Errors/README.md. title предназначен для отображения."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Совпадает с заголовком ответа X-Request-ID."
+          },
+          "errors": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "supportedExtensions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "healthStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "results": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "required": [
+                "status"
+              ],
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ChatDetailResponse": {
+        "required": [
+          "id",
+          "title",
+          "createdAtUtc",
+          "updatedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChatMessageResponse": {
+        "required": [
+          "id",
+          "role",
+          "content",
+          "createdAtUtc",
+          "usedDocuments",
+          "documentsSearched",
+          "sources",
+          "status",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "maxLength": 19,
+            "minLength": 1,
+            "pattern": "^(?:[1-9][0-9]{0,17}|9223372036854775807|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0})(?![\\s\\S])",
+            "type": "string",
+            "description": "Положительный Int64 от 1 до 9223372036854775807 в десятичной записи без ведущих нулей. Всегда строка; не преобразуйте в JavaScript Number."
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedDocuments": {
+            "type": "boolean"
+          },
+          "documentsSearched": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Имена файлов источников; это не идентификаторы документов."
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "completed",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP."
+          }
+        }
+      },
+      "ChatSummaryResponse": {
+        "required": [
+          "id",
+          "title",
+          "createdAtUtc",
+          "updatedAtUtc",
+          "messageCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "messageCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CreateChatRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 0,
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CreateUserRequest": {
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "username": {
+            "pattern": "^[a-zA-Z0-9_.-]{3,100}(?![\\s\\S])",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 12,
+            "pattern": "\\S",
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          },
+          "role": {
+            "pattern": "^(user|admin)(?![\\s\\S])",
+            "type": "string",
+            "default": "user"
+          }
+        }
+      },
+      "CsrfTokenResponse": {
+        "required": [
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DependencyHealthResponse": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "HealthResponse": {
+        "required": [
+          "status",
+          "requestId",
+          "results"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "results": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DependencyHealthResponse"
+            }
+          }
+        }
+      },
+      "LoginRequest": {
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "username": {
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 0,
+            "pattern": "\\S",
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
+      "QueryRequest": {
+        "required": [
+          "prompt"
+        ],
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "useDocuments": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "QueryResponse": {
+        "required": [
+          "answer",
+          "usedDocuments",
+          "documentsSearched",
+          "sources"
+        ],
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "usedDocuments": {
+            "type": "boolean"
+          },
+          "documentsSearched": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SendChatMessageRequest": {
+        "required": [
+          "prompt"
+        ],
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "useDocuments": {
+            "type": "boolean",
+            "default": true
+          },
+          "contextTokens": {
+            "maximum": 4096,
+            "minimum": 1024,
+            "pattern": "^\\+?0*(?:1024|1025|1026|1027|1028|1029|103[0-9]{1}|104[0-9]{1}|105[0-9]{1}|106[0-9]{1}|107[0-9]{1}|108[0-9]{1}|109[0-9]{1}|11[0-9]{2}|12[0-9]{2}|13[0-9]{2}|14[0-9]{2}|15[0-9]{2}|16[0-9]{2}|17[0-9]{2}|18[0-9]{2}|19[0-9]{2}|2[0-9]{3}|3[0-9]{3}|400[0-9]{1}|401[0-9]{1}|402[0-9]{1}|403[0-9]{1}|404[0-9]{1}|405[0-9]{1}|406[0-9]{1}|407[0-9]{1}|408[0-9]{1}|4090|4091|4092|4093|4094|4095|4096)(?![\\s\\S])",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Число либо числовая JSON-строка, принимаемая System.Text.Json; после разбора значение должно быть от 1024 до 4096.",
+            "format": "int32"
+          }
+        }
+      },
+      "ServiceInfoResponse": {
+        "required": [
+          "service",
+          "endpoints"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UserResponse": {
+        "required": [
+          "id",
+          "username",
+          "role",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "SessionCookie": {
+        "type": "apiKey",
+        "description": "HttpOnly cookie из POST /api/auth/login; браузер отправляет её с credentials: include.",
+        "name": "doc-reader.session",
+        "in": "cookie"
+      },
+      "CsrfToken": {
+        "type": "apiKey",
+        "description": "token из GET /api/auth/csrf и cookie doc-reader.csrf из того же ответа. После входа получите новый токен для текущей сессии. Заголовок и cookie нужны вместе, в том числе для login.",
+        "name": "X-CSRF-TOKEN",
+        "in": "header"
+      },
+      "CsrfCookie": {
+        "type": "apiKey",
+        "description": "HttpOnly cookie из GET /api/auth/csrf; отправляется вместе с X-CSRF-TOKEN.",
+        "name": "doc-reader.csrf",
+        "in": "cookie"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "Chats"
+    },
+    {
+      "name": "Health"
+    },
+    {
+      "name": "Query"
+    },
+    {
+      "name": "Service"
+    },
+    {
+      "name": "Users"
+    }
+  ]
+}

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { accountsApi, type Account, type ChatMessageResponse, type ChatSummaryResponse } from "../api";
+import { accountsApi, apiErrorText, type Account, type ChatMessageResponse, type ChatSummaryResponse } from "../api";
 import { Message } from "./Message";
+
+import { EmptyState, ErrorState, LoadingState } from "./AsyncState";
 
 const historyLimit = 50;
 
@@ -10,7 +12,7 @@ const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: st
   const [beforeMessageId, setBeforeMessageId] = useState<string>();
   const [hasOlder, setHasOlder] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -21,8 +23,8 @@ const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: st
       if (controller.signal.aborted) return;
       setMessages((current) => beforeMessageId ? [...history, ...current] : history);
       setHasOlder(history.length === historyLimit);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError(true);
+    }).catch((error) => {
+      if (!controller.signal.aborted) setError(apiErrorText(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -37,9 +39,9 @@ const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: st
           Загрузить предыдущие сообщения
         </button>
       )}
-      {loading && <p role="status">Загрузка сообщений…</p>}
-      {error && <p role="alert">Не удалось загрузить сообщения. <button type="button" className="underline" onClick={() => { setLoading(true); setError(false); setAttempt((value) => value + 1); }}>Повторить</button></p>}
-      {!loading && !error && messages.length === 0 && <p>В этом диалоге пока нет сообщений.</p>}
+      {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
+      {error && <ErrorState message={error} onRetry={() => { setLoading(true); setError(""); setAttempt((value) => value + 1); }} />}
+      {!loading && !error && messages.length === 0 && <EmptyState>В этом диалоге пока нет сообщений.</EmptyState>}
       {messages.map((message) => (
         <div key={message.id} className={`flex flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
           <time dateTime={message.createdAtUtc} className="text-xs text-(--muted)">
@@ -60,7 +62,7 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
   const [chats, setChats] = useState<ChatSummaryResponse[]>([]);
   const [chatId, setChatId] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -75,8 +77,8 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
       if (controller.signal.aborted) return;
       setChats(history);
       setChatId(history[0]?.id ?? "");
-    }).catch(() => {
-      if (!controller.signal.aborted) setError(true);
+    }).catch((error) => {
+      if (!controller.signal.aborted) setError(apiErrorText(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -91,9 +93,9 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
           <h2 id="user-chat-history-title" className="text-xl font-bold">История чатов: {account.username}</h2>
           <button type="button" autoFocus onClick={onClose} aria-label="Закрыть историю чатов" className="shrink-0 rounded p-2"><X aria-hidden="true" /></button>
         </header>
-        {loading && <p role="status" className="p-5">Загрузка чатов…</p>}
-        {error && <p role="alert" className="p-5">Не удалось загрузить чаты. <button type="button" className="underline" onClick={() => { setLoading(true); setError(false); setAttempt((value) => value + 1); }}>Повторить</button></p>}
-        {!loading && !error && chats.length === 0 && <p className="p-5">У пользователя пока нет чатов.</p>}
+        {loading && <LoadingState>Загрузка чатов…</LoadingState>}
+        {error && <ErrorState message={error} onRetry={() => { setLoading(true); setError(""); setAttempt((value) => value + 1); }} />}
+        {!loading && !error && chats.length === 0 && <EmptyState>У пользователя пока нет чатов.</EmptyState>}
         {!loading && !error && chats.length > 0 && (
           <>
             <label className="flex flex-col gap-2 border-b border-(--input-border) p-5 text-sm">Диалог

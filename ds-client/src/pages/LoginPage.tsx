@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { isAxiosError } from "axios";
-import { accountsApi, type Account } from "../api";
+import { accountsApi, apiErrorText, type Account } from "../api";
+
+import { ErrorState } from "../components/AsyncState";
 
 export const LoginPage = ({ onLogin }: { onLogin: (account: Account) => void }) => {
   const [username, setUsername] = useState("");
@@ -18,24 +19,20 @@ export const LoginPage = ({ onLogin }: { onLogin: (account: Account) => void }) 
       setPassword("");
       onLogin(account);
     } catch (error) {
-      setError(isAxiosError(error) && error.response?.status === 401
-        ? "Неверный логин или пароль, либо вход временно заблокирован."
-        : isAxiosError(error) && error.response?.status === 429
-          ? "Слишком много попыток. Подождите минуту и попробуйте снова."
-          : "Не удалось войти. Проверьте соединение и попробуйте снова.");
+      setError(apiErrorText(error));
     } finally { setBusy(false); }
   };
 
   return (
     <main className="login-page page-text">
-      <form onSubmit={login} aria-label="Вход в Doc Reader" className="login-form">
+      <form onSubmit={login} aria-label="Вход в приложение" className="login-form">
         <label className="flex flex-col gap-1 text-sm">Логин
           <input name="username" autoComplete="username" required maxLength={100} value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
         </label>
         <label className="flex flex-col gap-1 text-sm">Пароль
           <input name="password" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
         </label>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <ErrorState message={error} />}
         <button disabled={busy} type="submit" className="primary-button">{busy ? "Вход…" : "Войти"}</button>
         <p className="login-help">Нужен доступ?<br />Обратитесь к администратору, чтобы получить аккаунт.</p>
       </form>

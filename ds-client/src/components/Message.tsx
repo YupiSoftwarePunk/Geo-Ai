@@ -59,7 +59,10 @@ export const Message: React.FC<IMessage> = ({
         {copyStatus}
       </span>
       <div className="message-markdown min-w-0 max-w-full">
-        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]}>{content ?? ""}</Markdown>
+        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
+          // Model-provided images must not initiate requests to third-party services.
+          img: ({ alt }) => <span>{alt || "Изображение"}</span>,
+        }}>{content ?? ""}</Markdown>
       </div>
       {usedDocuments && (
         <details className="border-t border-(--input-border) pt-2 text-xs">

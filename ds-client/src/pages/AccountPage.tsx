@@ -1,6 +1,8 @@
 import { LogOut, UserRound } from "lucide-react";
 import { useState } from "react";
-import { accountsApi, type Account } from "../api";
+import { accountsApi, apiErrorText, type Account } from "../api";
+
+import { ErrorState } from "../components/AsyncState";
 
 export const AccountPage = ({ account, onLogout }: { account: Account; onLogout: () => void }) => {
   const [busy, setBusy] = useState(false);
@@ -11,7 +13,7 @@ export const AccountPage = ({ account, onLogout }: { account: Account; onLogout:
     setBusy(true);
     setError("");
     try { await accountsApi.logout(); onLogout(); }
-    catch { setError("Не удалось выйти. Попробуйте снова."); }
+    catch (error) { setError(apiErrorText(error)); }
     finally { setBusy(false); }
   };
 
@@ -27,7 +29,7 @@ export const AccountPage = ({ account, onLogout }: { account: Account; onLogout:
         </dl>
         <p className="text-sm">После выхода для доступа к чату потребуется снова войти. История сообщений сохранится в вашем аккаунте.</p>
         <button type="button" onClick={logout} disabled={busy} className="flex items-center gap-2 self-start rounded bg-(--pan-surface) px-4 py-2 button-contrast"><LogOut className="size-4" aria-hidden="true" />{busy ? "Выход…" : "Выйти из аккаунта"}</button>
-        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {error && <ErrorState message={error} />}
       </div>
     </section>
   );

@@ -2,15 +2,15 @@
 import { useEffect, useState } from "react";
 import { isAxiosError } from "axios";
 import { Pan } from "./components/Pan";
-import type { IPanButton } from "./components/PanButton";
 import { BookOpen, MessageSquare, UserRound, Users } from "lucide-react";
-import type { IPanPage } from "./components/PanPage";
 import { ChatPage } from "./pages/ChatPage";
 import { TutorialPage } from "./pages/TutorialPage";
 import { LoginPage } from "./pages/LoginPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { AccountPage } from "./pages/AccountPage";
-import { accountsApi, type Account } from "./api";
+import { accountsApi, apiErrorText, type Account } from "./api";
+
+import { EmptyState, ErrorState, LoadingState } from "./components/AsyncState";
 
 function App() {
   const [account, setAccount] = useState<Account | null>();
@@ -28,7 +28,7 @@ function App() {
         if (controller.signal.aborted) return;
         if (isAxiosError(error) && error.response?.status === 401)
           setAccount(null);
-        else setError("Не удалось подключиться к серверу.");
+        else setError(apiErrorText(error));
       });
     return () => {
       controller.abort();
@@ -40,19 +40,10 @@ function App() {
     return (
       <main className="session-status flex h-dvh flex-col items-center justify-center gap-3 bg-(--paper) p-4">
         <BookOpen size={36} strokeWidth={1.5} aria-hidden="true" />
-        <span className="eyebrow">DOC READER</span>
-        <p role={error ? "alert" : "status"}>{error || "Проверка входа…"}</p>
-        {error && (
-          <button
-            className="primary-button"
-            onClick={() => {
-              setError("");
-              setAttempt((value) => value + 1);
-            }}
-          >
-            Попробовать снова
-          </button>
-        )}
+        <span className="eyebrow">ЧТЕНИЕ ДОКУМЕНТОВ</span>
+        {error ? <ErrorState message={error} onRetry={() => {
+          setError(""); setAttempt((value) => value + 1);
+        }} /> : <LoadingState>Проверка входа…</LoadingState>}
       </main>
     );
   if (!account) return <LoginPage onLogin={setAccount} />;
@@ -72,69 +63,49 @@ function SignedInApp({
   account: Account;
   onLogout: () => void;
 }) {
-  const [PanButtons] = useState<IPanButton[]>([]);
-  const [PanPages] = useState<IPanPage[]>([
-    {
-      id: 0,
-      title: "Чат",
-      icon: <MessageSquare className="size-10 p-1" strokeWidth={"2px"} />,
-      isDetailed: false,
-      onClick: function (): void {},
-      isSelected: false,
-      containedPage: <ChatPage></ChatPage>,
-    },
-    {
-      id: 1,
-      title: "Руководство",
-      icon: <BookOpen className="size-10 p-1" strokeWidth={"2px"} />,
-      isDetailed: false,
-      onClick: function (): void {},
-      isSelected: true,
-      containedPage: <TutorialPage />,
-    },
-    ...(account.role === "admin"
-      ? [
-          {
-            id: 2,
-            title: "Аккаунты",
-            icon: <Users className="size-10 p-1" strokeWidth="2px" />,
-            isDetailed: false,
-            onClick: () => {},
-            isSelected: false,
-            containedPage: <AccountsPage currentAccountId={account.id} />,
-          },
-        ]
-      : []),
-    {
-      id: 3,
-      title: "Мой аккаунт",
-      icon: <UserRound className="size-10 p-1" strokeWidth="2px" />,
-      isDetailed: false,
-      onClick: () => {},
-      isSelected: false,
-      containedPage: <AccountPage account={account} onLogout={onLogout} />,
-    },
-  ]);
-  const [SelectedPageId, setSelectedPageId] = useState<number | undefined>(
-    PanPages.find((x) => x.isSelected)?.id,
-  );
-
+  const [path, setPath] = useState(window.location.pathname);
+  const [visited, setVisited] = useState<Set<string>>(() => new Set([window.location.pathname]));
+  useEffect(() => {
+    const update = () => {
+      setPath(window.location.pathname);
+      setVisited((current) => new Set([...current, window.location.pathname]));
+    };
+    window.addEventListener("popstate", update);
+    if (window.location.pathname === "/" || window.location.pathname === "/login") {
+      window.history.replaceState(null, "", "/guide");
+      update();
+    }
+    return () => window.removeEventListener("popstate", update);
+  }, []);
+  const navigate = (next: string) => {
+    window.history.pushState(null, "", next);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
+  const routes = [
+    { path: "/chat", title: "Чат", icon: <MessageSquare className="size-10 p-1" />, page: <ChatPage /> },
+    { path: "/guide", title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: <TutorialPage /> },
+    ...(account.role === "admin" ? [{ path: "/admin/accounts", title: "Аккаунты", icon: <Users className="size-10 p-1" />,
+      page: <AccountsPage currentAccountId={account.id} /> }] : []),
+    { path: "/account", title: "Мой аккаунт", icon: <UserRound className="size-10 p-1" />,
+      page: <AccountPage account={account} onLogout={onLogout} /> },
+  ];
+  const pages = routes.map((route, id) => ({
+    id, title: route.title, icon: route.icon, isDetailed: false,
+    isSelected: route.path === path, onClick: () => navigate(route.path),
+    containedPage: route.page,
+  }));
+  const known = routes.some((route) => route.path === path);
   return (
     <main className="flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-(--paper)">
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <Pan
-          selectedPage={(id) => {
-            setSelectedPageId(id);
-          }}
-          buttons={PanButtons}
-          pages={PanPages}
-        ></Pan>
-        {PanPages.map((i) => (
-          <div
-            key={i.id}
-            className={`flex min-h-0 min-w-0 flex-1 ${SelectedPageId !== i.id ? "hidden" : ""}`}
-          >
-            {i.containedPage}
+        <Pan pages={pages} />
+        {!known && <section className="p-5">
+          <EmptyState>{path.startsWith("/admin") ? "Доступ разрешён только администратору." : "Страница не найдена."}</EmptyState>
+          <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
+        </section>}
+        {routes.filter((route) => visited.has(route.path) || route.path === path).map((route) => (
+          <div key={route.path} className={"flex min-h-0 min-w-0 flex-1 " + (path !== route.path ? "hidden" : "")}>
+            {route.page}
           </div>
         ))}
       </div>

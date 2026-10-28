@@ -1,21 +1,12 @@
 import { ArrowUpRight, BookOpen, FileSearchCornerIcon, Loader2, SendHorizonal, Sparkles } from "lucide-react";
-import { isAxiosError } from "axios";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { chatsApi, type ApiErrorResponse, type ChatMessageResponse } from "../api";
+import { chatsApi, apiErrorText, type ChatMessageResponse } from "../api";
 import { SwitchButton } from "../components/SwitchButton";
 import { Message } from "../components/Message";
 
-const historyLimit = 50;
+import { ErrorState, LoadingState } from "../components/AsyncState";
 
-const errorText = (error: unknown) => {
-  if (isAxiosError<ApiErrorResponse>(error)) {
-    return error.response?.data?.error
-      || error.response?.data?.detail
-      || error.response?.data?.title
-      || "Не удалось связаться с сервером. Попробуйте ещё раз.";
-  }
-  return "Не удалось выполнить запрос. Попробуйте ещё раз.";
-};
+const historyLimit = 50;
 
 export const ChatPage = () => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
@@ -49,7 +40,7 @@ export const ChatPage = () => {
         setMessages(history);
         setHasOlderMessages(history.length === historyLimit);
       } catch (error) {
-        if (!controller.signal.aborted) setError(errorText(error));
+        if (!controller.signal.aborted) setError(apiErrorText(error));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -90,7 +81,7 @@ export const ChatPage = () => {
       setMessages((current) => [...older, ...current]);
       setHasOlderMessages(older.length === historyLimit);
     } catch (error) {
-      setError(errorText(error));
+      setError(apiErrorText(error));
     } finally {
       setLoadingOlder(false);
     }
@@ -115,7 +106,7 @@ export const ChatPage = () => {
       reply = await chatsApi.sendMessage(activeChatId, { prompt: content, useDocuments, contextTokens });
       setPrompt("");
     } catch (error) {
-      setError(errorText(error));
+      setError(apiErrorText(error));
     }
 
     // Failed generation can still save a user message and a failed assistant reply.
@@ -135,7 +126,7 @@ export const ChatPage = () => {
         const receivedReply = reply;
         setMessages((current) => [...current, receivedReply]);
       }
-      setError(errorText(error));
+      setError(apiErrorText(error));
     } finally {
       sending.current = false;
       setMessageBeingSent(false);
@@ -151,7 +142,7 @@ export const ChatPage = () => {
         <span className="mode-badge"><BookOpen size={14} aria-hidden="true" />{useDocuments ? "Поиск в библиотеке" : "Свободный диалог"}</span>
       </header>
       <div ref={messageList} aria-busy={loading || messageBeingSent} className="message-list">
-        {loading && <p role="status">Загрузка сообщений…</p>}
+        {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
         {hasOlderMessages && (
           <button type="button" onClick={loadOlderMessages} disabled={busy} className="self-center text-sm underline disabled:opacity-50">
             {loadingOlder ? "Загрузка…" : "Загрузить предыдущие сообщения"}
@@ -188,14 +179,7 @@ export const ChatPage = () => {
         ))}
         {messageBeingSent && <p role="status" className="text-sm">Бот готовит ответ…</p>}
       </div>
-      {error && (
-        <div role="alert" className="chat-error shrink-0 text-sm">
-          {error}
-          <button type="button" disabled={busy} onClick={() => setLoadAttempt((attempt) => attempt + 1)} className="ml-2 underline disabled:opacity-50">
-            Обновить сообщения
-          </button>
-        </div>
-      )}
+      {error && <ErrorState message={error} disabled={busy} onRetry={() => setLoadAttempt((attempt) => attempt + 1)} />}
       <form onSubmit={sendMessage} className="chat-composer">
         <div className="flex flex-col p-2 flex-1 transition-all gap-1 w-full">
           <textarea
@@ -243,7 +227,7 @@ export const ChatPage = () => {
               aria-describedby="context-tokens-help"
               aria-valuetext={`${contextTokens.toLocaleString("ru-RU")} токенов`}
             />
-            <p id="context-tokens-help" className="sr-only">История, документы и ответ. Больше контекст — больше памяти GPU.</p>
+            <p id="context-tokens-help" className="sr-only">История, документы и ответ. Больше контекст — больше памяти видеокарты.</p>
           </div>
         </div>
       </form>

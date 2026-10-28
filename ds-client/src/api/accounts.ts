@@ -1,18 +1,10 @@
 import { apiClient } from "./client";
 import type { ChatMessageResponse, ChatSummaryResponse, GetMessagesParams } from "./types";
 
-export interface Account {
-  id: string;
-  username: string;
-  role: "user" | "admin";
-  createdAtUtc: string;
-}
+import type { UserResponse, CreateUserRequest } from "./generated";
 
-export interface CreateAccountRequest {
-  username: string;
-  password: string;
-  role: Account["role"];
-}
+export type Account = UserResponse;
+export type CreateAccountRequest = CreateUserRequest;
 
 export const accountsApi = {
   async me(signal?: AbortSignal) {

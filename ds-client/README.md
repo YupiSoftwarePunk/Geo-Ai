@@ -21,5 +21,63 @@ npm run build
 npm run preview
 ```
 
-Edit `src/App.tsx` to build the interface. Tailwind is configured through the
-Vite plugin in `vite.config.ts` and imported in `src/index.css`.
+## Routes and API boundary
+
+Routes: `/chat`, `/guide`, `/account`, `/admin/accounts`. `/` and `/login`
+open the guide after sign-in; anonymous users see the login form while their
+requested URL is retained. Deep links, reload, Back and Forward work. Visited
+screens stay mounted to preserve draft messages when navigating. The admin
+page mounts only for an admin; the backend remains responsible for authorization.
+Unknown routes and denied admin routes show Russian messages.
+
+Browser requests use the single Axios client in `src/api/client.ts` and the
+same-origin `/backend` proxy. Set `VITE_API_BASE_URL` to a same-origin path only.
+The development proxy target stays in the Vite server configuration, outside
+the browser bundle. Production nginx already serves SPA fallback and proxies
+the implemented backend routes. No internal service URL or key is needed in
+the browser. Shared loading, empty and error components are in
+`src/components/AsyncState.tsx`.
+
+## Reproduce BE-02 success and failure without backend services
+
+From this directory:
+
+```sh
+npm run dev:fixtures
+```
+
+Open `/__fixtures/success` on the printed Vite origin, enter a message and send
+it to see the completed response. Open `/__fixtures/api-error` and send a
+message to see the Russian API error and request ID; retry reloads history and
+does not resend the message. `/__fixtures/empty`, `/__fixtures/user`,
+`/__fixtures/login` and `/__fixtures/session-error` exercise empty chat,
+non-admin access, login and a non-JSON proxy failure. For the login fixture,
+use any nonempty login and the synthetic password `fixture-only-password`;
+another password reproduces the invalid-credentials response.
+
+The fixture middleware runs only with `--mode fixtures`. It reads
+`../doc-reader.Tests/Fixtures/HTTP/current-api.json`, selecting responses by
+their stable scenario IDs. The success/error histories come from the same
+BE-02 file; a completed response is appended after sending. Role override and
+proxy HTML are explicit browser-only cases. Normalized backend cookies are
+never installed as real credentials. Unsupported calls fail with 501 rather
+than reaching a live backend. This is a UI replay, not a stateful backend or
+proof that planned routes exist. Planned contracts are not wired into the UI.
+
+## Browser checks
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
+
+Playwright starts an isolated fixture server on port 5175 and checks success,
+API failure/request IDs, empty state, route history, admin guard, login/CSRF,
+logout, expired sessions and non-JSON retry. No database or model is required.
+Production types derive from the OpenAPI snapshot; `npm run api:generate`
+updates them and the build rejects stale generated output. See
+`contracts/README.md` and `src/api/README.md` for contract maintenance.
+
+The referenced `ТЗ ИИ11.docx` is not present in this repository. This frontend
+was checked against the task checklist and the available BE-02 implemented
+contract and fixtures; sections 2 and 8 of the source DOCX remain unverified.

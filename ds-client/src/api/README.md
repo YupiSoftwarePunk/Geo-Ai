@@ -35,8 +35,28 @@ reply, but returns only the assistant reply. API roles are `user` and `assistant
 the current Message component calls the latter `AI`.
 
 The development server proxies `/backend` to `http://localhost:5080`.
-For production, configure the same reverse proxy or set `VITE_API_BASE_URL` at
-build time to a backend URL that allows the frontend origin through CORS.
+For production, configure the same reverse proxy. `VITE_API_BASE_URL` accepts
+only a same-origin path (default `/backend`). Absolute URLs and other `VITE_*`
+settings fail the build; internal service addresses and keys belong to backend
+configuration. Model-provided Markdown images render as text so they cannot
+make automatic third-party requests.
+
+DTOs are generated from the implemented BE-02 OpenAPI snapshot in
+`contracts/openapi.v1.json`; `types.ts` and `accounts.ts` expose those types.
+Run `npm run api:generate` after updating the snapshot. `npm run api:check`
+detects stale output and runs as part of the production build. The small
+dependency-free generator handles the JSON Schema constructs used by BE-02
+DTOs and rejects unsupported constructs. Validation constraints remain the
+backend's responsibility. See `contracts/README.md` for snapshot updates.
+
+Use `apiErrorText(error)` in every request catch handler. It reads the BE-02
+`title`, uses a Russian fallback for network/non-JSON responses, and includes
+`X-Request-ID` (or body `requestId`, then the outgoing request ID). It never
+renders raw proxy HTML or validation internals. The client creates a unique
+`X-Request-ID` for every exchange, including CSRF requests. Axios errors remain
+intact for status/code inspection. Session expiry on 401 returns to login;
+login failure itself remains on the form. No state-changing call is retried
+automatically.
 
 Message IDs and `beforeMessageId` are decimal strings, including values beyond
 JavaScript's safe integer range. Keep them as strings; use `BigInt` if comparison

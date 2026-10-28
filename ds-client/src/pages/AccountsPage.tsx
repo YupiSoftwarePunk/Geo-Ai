@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { isAxiosError } from "axios";
 import { MessagesSquare, Trash2 } from "lucide-react";
-import { accountsApi, type Account, type ApiErrorResponse } from "../api";
+import { accountsApi, apiErrorText, type Account } from "../api";
 import { UserChatHistory } from "../components/UserChatHistory";
 
+import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
+
 export const AccountsPage = ({ currentAccountId }: { currentAccountId: string }) => {
+  const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -19,9 +21,9 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
 
   useEffect(() => {
     const controller = new AbortController();
-    void accountsApi.list(controller.signal).then(setAccounts).catch(() => {
-      if (!controller.signal.aborted) setError("Не удалось загрузить аккаунты.");
-    });
+    void accountsApi.list(controller.signal).then(setAccounts).catch((error) => {
+      if (!controller.signal.aborted) setError(apiErrorText(error));
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [reload]);
 
@@ -39,9 +41,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
       setRole("user");
       setSuccess(`Аккаунт «${account.username}» создан.`);
     } catch (error) {
-      setError(isAxiosError<ApiErrorResponse>(error)
-        ? error.response?.data?.error || "Не удалось создать аккаунт. Проверьте данные и попробуйте снова."
-        : "Не удалось создать аккаунт.");
+      setError(apiErrorText(error));
     } finally { setBusy(false); }
   };
 
@@ -56,9 +56,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
       setConfirmDelete(undefined);
       setSuccess(`Аккаунт «${account.username}» удалён.`);
     } catch (error) {
-      setError(isAxiosError<ApiErrorResponse>(error)
-        ? error.response?.data?.error || "Не удалось удалить аккаунт. Обновите список и попробуйте снова."
-        : "Не удалось удалить аккаунт.");
+      setError(apiErrorText(error));
     } finally { setDeleting(undefined); }
   };
 
@@ -79,13 +77,15 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
           <p className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
           <label className="flex flex-col gap-1 text-sm">Роль
             <select value={role} onChange={(event) => setRole(event.target.value as Account["role"])} disabled={busy} className="rounded border border-(--input-border) p-2">
-              <option value="user">Пользователь (user)</option>
-              <option value="admin">Администратор (admin)</option>
+              <option value="user">Пользователь</option>
+              <option value="admin">Администратор</option>
             </select>
           </label>
           <button type="submit" disabled={busy || !!deleting} className="self-start rounded bg-(--pan-surface) px-4 py-2 button-contrast">{busy ? "Создание…" : "Создать аккаунт"}</button>
         </form>
-        {error && <p role="alert" className="text-sm text-red-700">{error} <button type="button" onClick={() => { setError(""); setReload((value) => value + 1); }} className="underline">Обновить список</button></p>}
+        {error && <ErrorState message={error} onRetry={() => { setError(""); setLoading(true); setReload((value) => value + 1); }} />}
+        {loading && <LoadingState>Загрузка аккаунтов…</LoadingState>}
+        {!loading && !error && accounts.length === 0 && <EmptyState>Аккаунты не найдены.</EmptyState>}
         {success && <p role="status" className="text-sm">{success}</p>}
         <div className="overflow-x-auto rounded-lg border border-(--input-border)">
           <table className="accounts-table w-full min-w-[560px] border-collapse text-left text-sm">
