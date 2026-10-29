@@ -34,6 +34,8 @@ public static class DependencyInjection
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
+        builder.Services.AddSingleton(backendOptions.Sessions);
+        builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<GroupMembershipService>();
         builder.Services.AddScoped<UserRoleService>();
         builder.Services.AddScoped<AgentConfigurationService>();
@@ -57,11 +59,13 @@ public static class DependencyInjection
             options.Cookie.SecurePolicy = backendOptions.RequireHttps
                 ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
             options.SlidingExpiration = false;
-            options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.ExpireTimeSpan = backendOptions.Sessions.Lifetime;
             options.Events.OnRedirectToLogin = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AuthenticationRequired);
             options.Events.OnRedirectToAccessDenied = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AccessDenied);
             options.Events.OnValidatePrincipal = CookieSessionValidation.ValidateAsync;
         });
+        builder.Services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
+            .Configure<TimeProvider>((options, clock) => options.TimeProvider = clock);
         builder.Services.AddBackendAuthorization();
         builder.Services.AddRateLimiter(options =>
         {

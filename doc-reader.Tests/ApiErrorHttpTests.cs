@@ -215,13 +215,15 @@ public sealed class ApiErrorHttpTests
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
 
-        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null)
+        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null,
+            doc_reader.Application.Options.SessionLifetimeOptions? sessionLifetime = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
             {
                 Storage = new StorageOptions(Path.Combine(directory, "documents"), Path.Combine(directory, "keys")),
-                Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default
+                Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default,
+                Sessions = sessionLifetime ?? doc_reader.Application.Options.SessionLifetimeOptions.Default
             };
             options.Storage.Prepare();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });

@@ -228,7 +228,7 @@ public sealed class ApplicationServicesTests
         Assert.Equal("admin", state.Users.Single().Role);
     }
 
-    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments());
+    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments(), SessionLifetimeOptions.Default, TimeProvider.System);
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
         new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
 

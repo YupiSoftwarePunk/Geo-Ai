@@ -64,6 +64,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
+    public SessionLifetimeOptions Sessions { get; init; } = SessionLifetimeOptions.Default;
 
     public static BackendOptions Read(IConfiguration configuration, string contentRoot)
     {
@@ -96,7 +97,11 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
-        { Pagination = PaginationConfiguration.Read(configuration) };
+        {
+            Pagination = PaginationConfiguration.Read(configuration),
+            Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
+                (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1)))
+        };
     }
 }
 

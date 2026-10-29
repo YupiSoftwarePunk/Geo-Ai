@@ -156,7 +156,7 @@ public sealed class PostgresUserRoleTests
         {
             await using var context = fixture.Database.CreateContext();
             // Deletion uses only the account store and current user; other dependencies are unused.
-            var accounts = new AccountService(new EfAccountStore(context), null!, null!, new CurrentUser(fixture.Admin.Id), null!, null!);
+            var accounts = new AccountService(new EfAccountStore(context), null!, null!, new CurrentUser(fixture.Admin.Id), null!, null!, doc_reader.Application.Options.SessionLifetimeOptions.Default, TimeProvider.System);
             return await accounts.DeleteAsync(fixture.Target.Id, default);
         }
         var deletion = DeleteAsync();
