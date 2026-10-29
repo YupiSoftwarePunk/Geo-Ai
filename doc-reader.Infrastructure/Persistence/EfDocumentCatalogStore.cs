@@ -64,6 +64,9 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 
     public async Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
     {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || users is null || groups is null ||
+            users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document assignment.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await AuthorizeWriterAsync(actorId, token);
         var document = await LockDocumentAsync(documentId, token);
@@ -71,6 +74,9 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         var oldGroups = await database.DocumentGroupAccess.Where(access => access.DocumentId == documentId).Select(access => access.GroupId).ToArrayAsync(token);
         await database.DocumentUserAccess.Where(access => access.DocumentId == documentId).ExecuteDeleteAsync(token);
         await database.DocumentGroupAccess.Where(access => access.DocumentId == documentId).ExecuteDeleteAsync(token);
+        foreach (var entry in database.ChangeTracker.Entries<DocumentUserAccess>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
+        foreach (var entry in database.ChangeTracker.Entries<DocumentGroupAccess>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
+        document.Users.Clear(); document.Groups.Clear();
         database.DocumentUserAccess.AddRange(users.Distinct().Select(id => new DocumentUserAccess { DocumentId = documentId, UserId = id }));
         database.DocumentGroupAccess.AddRange(groups.Distinct().Select(id => new DocumentGroupAccess { DocumentId = documentId, GroupId = id }));
         document.AccessVersion = checked(document.AccessVersion + 1);

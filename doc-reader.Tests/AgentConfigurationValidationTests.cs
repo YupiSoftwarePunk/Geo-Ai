@@ -51,6 +51,8 @@ public sealed class AgentConfigurationValidationTests
 
     private sealed class RecordingStore : IAgentConfigurationStore
     {
+        public Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
+            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token) => throw new NotSupportedException();
         public int Calls { get; private set; }
         public Task<AgentVersion> SaveAsync(Guid actorId, Guid? agentId, AgentVersion configuration, string requestId, CancellationToken token)
         { Calls++; return Task.FromResult(configuration); }

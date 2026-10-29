@@ -16,6 +16,49 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
+        var result = await SaveVersionAsync(actorId, agentId, configuration, requestId, "agent.configuration_saved", null, null, token);
+        await transaction.CommitAsync(token);
+        return result;
+    }
+
+    public async Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+    {
+        if (actorId == Guid.Empty || agentId == Guid.Empty || users is null || groups is null ||
+            users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid agent assignment.");
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
+        if (await database.Agents.FromSqlInterpolated($"SELECT * FROM agents WHERE \"Id\" = {agentId} FOR UPDATE")
+                .AsNoTracking().SingleOrDefaultAsync(token) is null) throw new KeyNotFoundException("Agent not found.");
+        var latest = await database.AgentVersions.AsNoTracking().Include(version => version.KnowledgeSources)
+            .Where(version => version.AgentId == agentId).OrderByDescending(version => version.Number).FirstAsync(token);
+        var oldUsers = await database.AgentUserAccess.Where(access => access.AgentId == agentId).Select(access => access.UserId).ToArrayAsync(token);
+        var oldGroups = await database.AgentGroupAccess.Where(access => access.AgentId == agentId).Select(access => access.GroupId).ToArrayAsync(token);
+        var configuration = new AgentVersion
+        {
+            Name = latest.Name,
+            Description = latest.Description,
+            Status = latest.Status,
+            SystemInstructions = latest.SystemInstructions,
+            Model = latest.Model,
+            ContextTokens = latest.ContextTokens,
+            Temperature = latest.Temperature,
+            MaxOutputTokens = latest.MaxOutputTokens,
+            AllowedTools = latest.AllowedTools,
+            ResponseFormat = latest.ResponseFormat,
+            UserIds = users.Distinct().Order().ToArray(),
+            GroupIds = groups.Distinct().Order().ToArray(),
+            KnowledgeSources = latest.KnowledgeSources.Select(source => new AgentVersionKnowledgeSource { KnowledgeSourceId = source.KnowledgeSourceId }).ToList()
+        };
+        var result = await SaveVersionAsync(actorId, agentId, configuration, requestId, "agent.access_replaced", oldUsers, oldGroups, token);
+        await transaction.CommitAsync(token);
+        return result;
+    }
+
+    private async Task<AgentVersion> SaveVersionAsync(Guid actorId, Guid? agentId, AgentVersion configuration, string requestId,
+        string action, Guid[]? oldUsers, Guid[]? oldGroups, CancellationToken token)
+    {
         Agent agent;
         long number;
         if (agentId is null)
@@ -49,7 +92,7 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
             ActorUserId = actorId,
             EntityType = "agent",
             EntityId = agent.Id.ToString(),
-            Action = "agent.configuration_saved",
+            Action = action,
             RequestId = requestId,
             Changes = JsonSerializer.Serialize(new
             {
@@ -58,11 +101,12 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
                 configuration.Status,
                 configuration.UserIds,
                 configuration.GroupIds,
+                OldUsers = oldUsers,
+                OldGroups = oldGroups,
                 KnowledgeSourceIds = configuration.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray()
             })
         });
         await database.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
         return configuration;
     }
 

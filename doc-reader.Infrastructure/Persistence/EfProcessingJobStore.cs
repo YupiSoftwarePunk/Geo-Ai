@@ -27,6 +27,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
         // Serializes attempts for one document; no external IO is performed in this transaction.
         var document = await database.Documents.FromSqlInterpolated($"SELECT * FROM documents WHERE \"Id\" = {documentId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(token) ?? throw new ResourceAccessDeniedException();
+        await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, sourceId, token);
         if (!await CanManageAsync(actorId, documentId, sourceId, token)) throw new ResourceAccessDeniedException();
         if (document.ExtractionKey is null || !await database.DocumentFragments.AnyAsync(fragment => fragment.DocumentId == documentId &&
                 fragment.ContentHash == document.ContentHash && fragment.ExtractionKey == document.ExtractionKey, token))
