@@ -12,6 +12,31 @@ namespace doc_reader.Tests;
 
 public sealed class AuthenticationSecurityTests
 {
+    [Theory]
+    [InlineData("GET", "/api/auth/csrf")]
+    [InlineData("POST", "/api/auth/login")]
+    [InlineData("GET", "/api/auth/me")]
+    [InlineData("POST", "/api/auth/logout")]
+    public async Task RequiredHttpsRejectsHttpAuthWithoutCreatingCookiesOrSessions(string method, string path)
+    {
+        await using var host = await ApiErrorHttpTests.TestHost.StartAsync(requireHttps: true);
+        using var request = new HttpRequestMessage(new HttpMethod(method), "http://localhost" + path);
+        if (method == "POST") request.Content = JsonContent.Create(new { username = "missing", password = "HTTP_TEST_PASSWORD" });
+        using var response = await host.Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("access_denied", await response.Content.ReadAsStringAsync());
+        Assert.True(response.Headers.Contains("X-Request-ID"));
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.Empty(host.State.Sessions);
+        Assert.Empty(host.State.AuthenticationEvents);
+        using var health = await host.Client.GetAsync("http://localhost/health/live");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        using var schemaResponse = await host.Client.GetAsync("http://localhost/openapi/v1.json");
+        Assert.Equal(HttpStatusCode.OK, schemaResponse.StatusCode);
+        var schema = System.Text.Json.Nodes.JsonNode.Parse(await schemaResponse.Content.ReadAsStringAsync())!;
+        Assert.NotNull(schema["paths"]![path]![method.ToLowerInvariant()]!["responses"]!["403"]);
+    }
+
     [Fact]
     public async Task HttpsCookiesCsrfLogoutReplayAndLogsProtectCredentials()
     {

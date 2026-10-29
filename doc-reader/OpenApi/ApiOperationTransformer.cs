@@ -176,7 +176,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
     {
         400 => "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
         401 => "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
-        403 => "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+        403 => "Недостаточно прав (access_denied); для /api/auth/* также возвращается при HTTP и AUTH_REQUIRE_HTTPS=true; удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
         404 => "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
         409 => "Конфликт: username_already_exists / last_administrator.",
         413 => "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",

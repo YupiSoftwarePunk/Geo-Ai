@@ -14,10 +14,12 @@ namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
 public sealed class AuthController(AccountService accounts, ILogger<AuthController> logger) : ControllerBase
 {
     [AllowAnonymous, HttpGet("csrf")]
     [EndpointSummary("Получить CSRF-токен и соответствующую cookie")]
+    [ProducesResponseType<CsrfTokenResponse>(StatusCodes.Status200OK)]
     public ActionResult<CsrfTokenResponse> Csrf([FromServices] IAntiforgery antiforgery)
     {
         Response.Headers.CacheControl = "no-store";
@@ -52,6 +54,7 @@ public sealed class AuthController(AccountService accounts, ILogger<AuthControll
 
     [Authorize, HttpGet("me")]
     [EndpointSummary("Получить текущего пользователя")]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<UserResponse>> Me(CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";

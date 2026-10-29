@@ -5,7 +5,7 @@
 | Пункт карточки | Основание для приёмки |
 |---|---|
 | Вход, текущий пользователь, выход и безопасный хэш | Реальные /api/auth/login, /me, /logout, /csrf; Identity PasswordHasher, rehash. ApplicationServicesTests, AuthenticationSecurityTests и PostgreSQL HTTP-сценарий |
-| Срок и защита сессии | Общий AUTH_SESSION_LIFETIME_SECONDS, cookie HttpOnly/SameSite=Strict/Secure при обязательном HTTPS, CSRF, абсолютный срок без продления; управляемые часы. SessionLifetimeTests, AuthenticationSecurityTests |
+| Срок и защита сессии | Общий AUTH_SESSION_LIFETIME_SECONDS, cookie HttpOnly/SameSite=Strict/Secure при обязательном HTTPS, CSRF, абсолютный срок без продления; управляемые часы. При обязательном HTTPS все четыре auth-маршрута отклоняют HTTP с 403 до обработки credentials/cookie. SessionLifetimeTests, AuthenticationSecurityTests |
 | Ограничения и события без паролей | Настраиваемые пороги, PostgreSQL-блокировка/счётчик и атомарные события authentication.*; IP-ограничитель 429. LoginProtectionTests, PostgresLoginProtectionTests, PostgresAuthenticationAuditTests |
 | Верный пароль создаёт сессию; неверный не раскрывает аккаунт | Равные HTTP-статус/тело для неизвестного логина и неверного пароля; фиктивный хэш неизвестному/заблокированному; корректный пароль создаёт сессию в БД. Гарантия постоянного физического времени не заявляется |
 | Истёкшая/завершённая сессия не открывает API | Независимо проверены срок cookie, срок записи БД при ещё действующей cookie и повтор старой cookie после выхода; последний сценарий также на настоящей PostgreSQL |
