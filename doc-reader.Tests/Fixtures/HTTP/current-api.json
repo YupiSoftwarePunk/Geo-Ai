@@ -223,6 +223,324 @@
       }
     },
     {
+      "id": "departments.list.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/departments",
+      "operationId": "AdminDepartments_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-list-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-list-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-list-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.create.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/departments",
+      "operationId": "AdminDepartments_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-create-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "name": "Department"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-create-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-create-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.user.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/users/{userId}/departments",
+      "operationId": "AdminDepartments_GetUser",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/users/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-user-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-user-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-user-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.user.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/users/{userId}/departments",
+      "operationId": "AdminDepartments_SetUser",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/users/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-user-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-user-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-user-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.agent.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/{agentId}/departments",
+      "operationId": "AdminDepartments_GetAgent",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-agent-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-agent-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-agent-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.agent.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/{agentId}/departments",
+      "operationId": "AdminDepartments_SetAgent",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/agents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-agent-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "isSharedAcrossDepartments": false,
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-agent-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-agent-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.source.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}/departments",
+      "operationId": "AdminDepartments_GetSource",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-source-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-source-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-source-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.source.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}/departments",
+      "operationId": "AdminDepartments_SetSource",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-source-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "isSharedAcrossDepartments": false,
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-source-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-source-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.document.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/departments",
+      "operationId": "AdminDepartments_GetDocument",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-document-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-document-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-document-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.document.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/departments",
+      "operationId": "AdminDepartments_SetDocument",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-document-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "isSharedAcrossDepartments": false,
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-document-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-document-set-unauthorized"
+        }
+      }
+    },
+    {
       "id": "admin.acl.agents.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/agents/{agentId}/access",

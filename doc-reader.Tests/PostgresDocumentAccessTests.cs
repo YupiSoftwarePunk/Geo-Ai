@@ -198,7 +198,7 @@ public sealed class PostgresDocumentAccessTests
             .MigrateAsync("20261027105519_SpecificationRolesAndAccess"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(document.Id, (await database.Documents.AsNoTracking().SingleAsync()).Id);
-        Assert.Equal(8, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var accounts = new AccountService(new EfAccountStore(database), new EfChatStore(database), new UserPasswordHasher(),
             new CurrentUser(fixture.Admin.Id), PaginationOptions.Default, fixture.Library(database, fixture.Admin.Id));
         Assert.Equal(DeleteAccountResult.OwnedDocuments, await accounts.DeleteAsync(fixture.Owner.Id, default));
@@ -375,7 +375,11 @@ public sealed class PostgresDocumentAccessTests
         public async Task<doc_reader.Domain.Entities.Document> RegisterAsync(string path, Guid owner, Guid[] users, Guid[] groups)
         {
             await using var context = database.CreateContext();
-            return await Catalog(context).RegisterAsync(Admin.Id, owner, path, users, groups, "test-registration", default);
+            var document = await Catalog(context).RegisterAsync(Admin.Id, owner, path, users, groups, "test-registration", default);
+            // Existing tests focus on ACL/ownership/file validation for common materials.
+            context.DepartmentSharedDocuments.Add(new DepartmentSharedDocument { DocumentId = document.Id });
+            await context.SaveChangesAsync();
+            return document;
         }
         public async Task EditAsync(Func<DocumentCatalogService, Task> edit)
         {

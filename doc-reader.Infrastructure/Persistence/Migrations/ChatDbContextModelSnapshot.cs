@@ -39,6 +39,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentDepartment", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("agent_departments", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AgentGroupAccess", b =>
                 {
                     b.Property<Guid>("AgentId")
@@ -483,6 +498,56 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("chat_messages", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.Department", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("departments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_departments_id", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_departments_name", "btrim(\"Name\") <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedAgent", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentId");
+
+                    b.ToTable("department_shared_agents", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedDocument", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DocumentId");
+
+                    b.ToTable("department_shared_documents", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedSource", b =>
+                {
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("KnowledgeSourceId");
+
+                    b.ToTable("department_shared_sources", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
                 {
                     b.Property<Guid>("Id")
@@ -543,6 +608,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
                         });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentDepartment", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("DocumentId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("document_departments", (string)null);
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.DocumentFragment", b =>
@@ -701,6 +781,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceDepartment", b =>
+                {
+                    b.Property<Guid>("KnowledgeSourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("KnowledgeSourceId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("knowledge_source_departments", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceGroupAccess", b =>
                 {
                     b.Property<Guid>("KnowledgeSourceId")
@@ -852,6 +947,36 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.UserDepartment", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("user_departments", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.AgentDepartment", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AgentGroupAccess", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Agent", null)
@@ -993,12 +1118,54 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Navigation("Chat");
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedAgent", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedDocument", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedSource", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany()
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.Document", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.AppUser", null)
                         .WithMany()
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.DocumentDepartment", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
@@ -1080,6 +1247,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceDepartment", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.KnowledgeSource", null)
+                        .WithMany()
+                        .HasForeignKey("KnowledgeSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.KnowledgeSourceGroupAccess", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.AppGroup", null)
@@ -1149,6 +1331,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DocumentId", "PreviousJobId")
                         .HasPrincipalKey("DocumentId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.UserDepartment", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.Agent", b =>

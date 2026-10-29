@@ -201,6 +201,10 @@ public sealed class PostgresPermissionMatrixTests
                 fixture.Document = MakeDocument(fixture.Admin.Id, fixture.Source.Id, "primary.txt", []);
                 fixture.ForeignDocument = MakeDocument(fixture.Coworker.Id, fixture.ForeignSource.Id, "foreign.txt", [fixture.ForeignGroup.Id]);
                 context.Documents.AddRange(fixture.Document, fixture.ForeignDocument);
+                // The role/ACL matrix exercises explicitly common resources; private boundaries have dedicated tests.
+                context.DepartmentSharedAgents.Add(new DepartmentSharedAgent { AgentId = fixture.Agent.AgentId });
+                context.DepartmentSharedSources.Add(new DepartmentSharedSource { KnowledgeSourceId = fixture.Source.Id });
+                context.DepartmentSharedDocuments.Add(new DepartmentSharedDocument { DocumentId = fixture.Document.Id });
                 context.AuditEvents.AddRange(fixture.Event, fixture.ForeignEvent);
                 context.AuditGroupAccess.Add(new AuditGroupAccess { AuditEventId = fixture.ForeignEvent.Id, GroupId = fixture.ForeignGroup.Id });
                 await context.SaveChangesAsync();

@@ -39,6 +39,21 @@ public sealed class HttpFixtureTests
         await Capture(host, "chats.unauthorized", "anonymous", HttpMethod.Get, "/api/chats", "/api/chats");
         await Capture(host, "admin.role.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/users/" + UserId + "/role", "/api/admin/users/{userId}/role", """{"roleId":"user"}""");
         await Capture(host, "admin.members.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001/members", "/api/admin/groups/{groupId}/members", """{"userIds":[]}""");
+        await Capture(host, "departments.list.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/departments", "/api/admin/departments");
+        await Capture(host, "departments.create.unauthorized", "anonymous", HttpMethod.Post, "/api/admin/departments", "/api/admin/departments", """{"name":"Department"}""");
+        foreach (var (id, path) in new[]
+        {
+            ("user", "/api/admin/users/{userId}/departments"),
+            ("agent", "/api/admin/agents/{agentId}/departments"),
+            ("source", "/api/admin/knowledge-sources/{sourceId}/departments"),
+            ("document", "/api/admin/documents/{documentId}/departments")
+        })
+        {
+            var requestPath = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", UserId);
+            await Capture(host, "departments." + id + ".get.unauthorized", "anonymous", HttpMethod.Get, requestPath, path);
+            await Capture(host, "departments." + id + ".set.unauthorized", "anonymous", HttpMethod.Put, requestPath, path,
+                id == "user" ? """{"departmentIds":[]}""" : """{"isSharedAcrossDepartments":false,"departmentIds":[]}""");
+        }
         foreach (var (id, path) in new[]
         {
             ("agents", "/api/admin/agents/{agentId}/access"),

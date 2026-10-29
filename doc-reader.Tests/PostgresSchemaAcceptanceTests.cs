@@ -25,7 +25,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await using var database = isolated.CreateContext();
         Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
         await ApplyPublishedSqlTwiceAsync(database);
-        Assert.Equal(9, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         await VerifyAsync(database, await CaptureAsync(database));
     }
@@ -138,10 +138,18 @@ public sealed class PostgresSchemaAcceptanceTests
         database.AuditEvents.Add(entry);
         await database.SaveChangesAsync();
         await database.Roles.Where(role => role.Id == "user").ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, "Сохранить изменённый справочник"));
-        var legacyTables = Tables(database).Except(["processing_jobs", "audit_user_access", "audit_group_access"]).ToArray();
+        var legacyTables = Tables(database).Except(["processing_jobs", "audit_user_access", "audit_group_access",
+            "departments", "user_departments", "agent_departments", "knowledge_source_departments", "document_departments",
+            "department_shared_agents", "department_shared_sources", "department_shared_documents"]).ToArray();
         var before = await DataDigestAsync(database, legacyTables);
         await database.Database.MigrateAsync();
         Assert.Equal(before, await DataDigestAsync(database, legacyTables));
+        var department = new Department { Name = "Сохранить подразделение" };
+        database.Departments.Add(department);
+        database.UserDepartments.Add(new UserDepartment { UserId = admin.Id, DepartmentId = department.Id });
+        database.AgentDepartments.Add(new AgentDepartment { AgentId = agent.Id, DepartmentId = department.Id });
+        database.KnowledgeSourceDepartments.Add(new KnowledgeSourceDepartment { KnowledgeSourceId = source.Id, DepartmentId = department.Id });
+        database.DepartmentSharedDocuments.Add(new DepartmentSharedDocument { DocumentId = document.Id });
         var failed = new ProcessingJob
         {
             DocumentId = document.Id,
@@ -173,7 +181,7 @@ public sealed class PostgresSchemaAcceptanceTests
         database.AuditUserAccess.Add(new AuditUserAccess { AuditEventId = entry.Id, UserId = auditor.Id });
         database.AuditGroupAccess.Add(new AuditGroupAccess { AuditEventId = entry.Id, GroupId = group.Id });
         await database.SaveChangesAsync();
-        Assert.Equal(9, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
         return await CaptureAsync(database);
     }
 
@@ -194,6 +202,11 @@ public sealed class PostgresSchemaAcceptanceTests
             Assert.Equal(2, await database.ProcessingJobs.CountAsync());
             Assert.Single(await database.AuditUserAccess.ToArrayAsync());
             Assert.Single(await database.AuditGroupAccess.ToArrayAsync());
+            Assert.Single(await database.Departments.ToArrayAsync());
+            Assert.Single(await database.UserDepartments.ToArrayAsync());
+            Assert.Single(await database.AgentDepartments.ToArrayAsync());
+            Assert.Single(await database.KnowledgeSourceDepartments.ToArrayAsync());
+            Assert.Single(await database.DepartmentSharedDocuments.ToArrayAsync());
         }
     }
 

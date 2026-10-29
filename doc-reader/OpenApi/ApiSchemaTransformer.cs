@@ -8,6 +8,7 @@ using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.DTO.Validation;
+using doc_reader.Application.DTO.Administration;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -22,6 +23,17 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
         var type = context.JsonTypeInfo.Type;
         if (type.Namespace?.StartsWith("doc_reader.Application.DTO.", StringComparison.Ordinal) != true || schema.Properties is null)
             return Task.CompletedTask;
+
+        if (type == typeof(SetDepartmentScopeRequest))
+            schema.Not = new OpenApiSchema
+            {
+                Required = new HashSet<string> { "isSharedAcrossDepartments", "departmentIds" },
+                Properties = new Dictionary<string, IOpenApiSchema>
+                {
+                    ["isSharedAcrossDepartments"] = new OpenApiSchema { Type = JsonSchemaType.Boolean, Enum = [JsonValue.Create(true)!] },
+                    ["departmentIds"] = new OpenApiSchema { Type = JsonSchemaType.Array, MinItems = 1 }
+                }
+            };
 
         // MVC validates positional records through constructor parameters, not generated properties.
         var parameters = type.GetConstructors().OrderByDescending(constructor => constructor.GetParameters().Length)

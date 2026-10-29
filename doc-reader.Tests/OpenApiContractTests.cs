@@ -15,6 +15,20 @@ namespace doc_reader.Tests;
 public sealed class OpenApiContractTests
 {
     [Fact]
+    public async Task Department_scope_schema_rejects_ambiguous_shared_department_lists()
+    {
+        await using var host = await TestHost.StartAsync();
+        var document = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/v1.json"))!;
+        var request = document["paths"]!["/api/admin/documents/{documentId}/departments"]!["put"]!["requestBody"]!["content"]!["application/json"]!["schema"]!;
+        var schema = BuildSchema(document, request);
+        Assert.True(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":true,"departmentIds":[]}""")));
+        Assert.True(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":false,"departmentIds":["10000000-0000-0000-0000-000000000001"]}""")));
+        Assert.True(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":false,"departmentIds":[]}""")));
+        Assert.False(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":true,"departmentIds":["10000000-0000-0000-0000-000000000001"]}""")));
+        Assert.False(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":false,"departmentIds":["00000000-0000-0000-0000-000000000000"]}""")));
+    }
+
+    [Fact]
     public async Task Published_document_matches_controllers_and_is_valid()
     {
         await using var host = await TestHost.StartAsync();
@@ -36,7 +50,7 @@ public sealed class OpenApiContractTests
             .Select(api => api.HttpMethod!.ToLowerInvariant() + " /" + api.RelativePath).Order().ToArray();
         var published = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key + " " + path.Key)).Order().ToArray();
         Assert.Equal(actual, published);
-        Assert.Equal(25, published.Length);
+        Assert.Equal(35, published.Length);
         var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Value!)).ToArray();
         Assert.Equal(operations.Length, operations.Select(operation => operation["operationId"]!.GetValue<string>()).Distinct().Count());
         foreach (var operation in operations)

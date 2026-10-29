@@ -6,6 +6,14 @@ namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
 {
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<UserDepartment> UserDepartments => Set<UserDepartment>();
+    public DbSet<AgentDepartment> AgentDepartments => Set<AgentDepartment>();
+    public DbSet<KnowledgeSourceDepartment> KnowledgeSourceDepartments => Set<KnowledgeSourceDepartment>();
+    public DbSet<DocumentDepartment> DocumentDepartments => Set<DocumentDepartment>();
+    public DbSet<DepartmentSharedAgent> DepartmentSharedAgents => Set<DepartmentSharedAgent>();
+    public DbSet<DepartmentSharedSource> DepartmentSharedSources => Set<DepartmentSharedSource>();
+    public DbSet<DepartmentSharedDocument> DepartmentSharedDocuments => Set<DepartmentSharedDocument>();
     public DbSet<Chat> Chats => Set<Chat>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -34,6 +42,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     {
         AgentSchema.Configure(modelBuilder);
         ProcessingJobSchema.Configure(modelBuilder);
+        DepartmentSchema.Configure(modelBuilder);
         var allowedRoles = "IN (" + string.Join(", ", SystemRoles.All.Select(role => "'" + role + "'")) + ")";
         modelBuilder.Entity<AppUser>(entity =>
         {

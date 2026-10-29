@@ -22,7 +22,11 @@ public sealed class EfAgentChatStore(ChatDbContext database) : IAgentChatStore
             FROM agent_versions AS version
             WHERE version."AgentId" = {agentId} AND version."Status" = 'Active'
               AND NOT EXISTS (SELECT 1 FROM agent_versions newer WHERE newer."AgentId" = version."AgentId" AND newer."Number" > version."Number")
-              AND EXISTS (SELECT 1 FROM users actor WHERE actor."Id" = {ownerId} AND actor."Role" = ANY({UserRoles}))
+              AND EXISTS (SELECT 1 FROM users actor WHERE actor."Id" = {ownerId} AND actor."Role" = ANY({UserRoles})
+                  AND (actor."Role" <> 'department_head'
+                    OR EXISTS (SELECT 1 FROM department_shared_agents shared WHERE shared."AgentId" = {agentId})
+                    OR EXISTS (SELECT 1 FROM agent_departments scope JOIN user_departments member ON member."DepartmentId" = scope."DepartmentId"
+                               WHERE scope."AgentId" = {agentId} AND member."UserId" = {ownerId})))
               AND (EXISTS (SELECT 1 FROM agent_user_access access WHERE access."AgentId" = version."AgentId" AND access."UserId" = {ownerId})
                    OR EXISTS (SELECT 1 FROM agent_group_access access JOIN group_memberships member ON member."GroupId" = access."GroupId"
                               WHERE access."AgentId" = version."AgentId" AND member."UserId" = {ownerId}))

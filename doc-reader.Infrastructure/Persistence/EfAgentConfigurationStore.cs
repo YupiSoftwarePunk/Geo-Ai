@@ -123,7 +123,10 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
         database.AgentVersions.AsNoTracking().Include(version => version.KnowledgeSources)
             .Where(version => version.AgentId == agentId && version.Status == AgentState.Active &&
                 !database.AgentVersions.Any(newer => newer.AgentId == agentId && newer.Number > version.Number) &&
-                database.Users.Any(user => user.Id == userId && UserRoles.Contains(user.Role)) &&
+                database.Users.Any(user => user.Id == userId && UserRoles.Contains(user.Role) &&
+                    (user.Role != SystemRoles.DepartmentHead || database.DepartmentSharedAgents.Any(shared => shared.AgentId == agentId) ||
+                     database.AgentDepartments.Any(scope => scope.AgentId == agentId &&
+                         database.UserDepartments.Any(assignment => assignment.UserId == userId && assignment.DepartmentId == scope.DepartmentId)))) &&
                 (database.AgentUserAccess.Any(access => access.AgentId == agentId && access.UserId == userId) ||
                  database.AgentGroupAccess.Any(access => access.AgentId == agentId &&
                      database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))))

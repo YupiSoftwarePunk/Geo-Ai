@@ -64,7 +64,7 @@ public sealed class PostgresAgentConfigurationTests
         Assert.Equal("EXISTING_MESSAGE", message.Content);
         Assert.Equal("existing.txt", (await database.Documents.SingleAsync()).RelativePath);
         Assert.Equal("EXISTING_HASH", (await database.Users.SingleAsync(user => user.Id == fixture.Reader.Id)).PasswordHash);
-        Assert.Equal(9, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var audit = await database.AuditEvents.Where(entry => entry.EntityType == "agent").OrderBy(entry => entry.OccurredAtUtc).ToArrayAsync();
         Assert.Equal(2, audit.Length);
         Assert.All(audit, entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));
@@ -83,6 +83,9 @@ public sealed class PostgresAgentConfigurationTests
         await using var database = fixture.Database.CreateContext();
         var agents = new EfAgentConfigurationStore(database);
         var sources = new EfKnowledgeSourceStore(database);
+        // This test isolates the ACL matrix using an explicitly common agent.
+        database.DepartmentSharedAgents.Add(new DepartmentSharedAgent { AgentId = config.AgentId });
+        await database.SaveChangesAsync();
         foreach (var user in new[] { fixture.Reader, fixture.Head, fixture.KnowledgeAdmin })
             Assert.NotNull(await agents.GetAvailableAsync(user.Id, config.AgentId, default));
         Assert.Null(await agents.GetAvailableAsync(fixture.Admin.Id, config.AgentId, default));

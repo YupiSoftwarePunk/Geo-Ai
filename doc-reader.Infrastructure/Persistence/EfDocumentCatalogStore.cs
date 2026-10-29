@@ -15,10 +15,21 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 {
     private static readonly string[] ReaderRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ReadAssignedDocuments)).ToArray();
 
-    private IQueryable<Document> Allowed(Guid userId) => database.Documents.AsNoTracking().Where(document => document.IsEnabled &&
-        database.Users.Any(user => user.Id == userId && ReaderRoles.Contains(user.Role)) &&
-        (document.OwnerId == userId || document.Users.Any(access => access.UserId == userId) ||
-         document.Groups.Any(access => database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))));
+    private IQueryable<Document> Allowed(Guid userId)
+    {
+        var departments = database.UserDepartments.Where(item => item.UserId == userId).Select(item => item.DepartmentId);
+        var ownDocuments = database.DocumentDepartments.Where(item => departments.Contains(item.DepartmentId)).Select(item => item.DocumentId);
+        var ownSources = database.KnowledgeSourceDepartments.Where(item => departments.Contains(item.DepartmentId)).Select(item => item.KnowledgeSourceId);
+        var sources = database.KnowledgeSources.Where(source => ownSources.Contains(source.Id) ||
+            database.DepartmentSharedSources.Any(shared => shared.KnowledgeSourceId == source.Id)).Select(source => source.Id);
+        return database.Documents.AsNoTracking().Where(document => document.IsEnabled &&
+            database.Users.Any(user => user.Id == userId && ReaderRoles.Contains(user.Role) &&
+                (user.Role != SystemRoles.DepartmentHead ||
+                 ((ownDocuments.Contains(document.Id) || database.DepartmentSharedDocuments.Any(shared => shared.DocumentId == document.Id)) &&
+                  (!document.KnowledgeSources.Any() || document.KnowledgeSources.Any(link => sources.Contains(link.KnowledgeSourceId)))))) &&
+            (document.OwnerId == userId || document.Users.Any(access => access.UserId == userId) ||
+             document.Groups.Any(access => database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))));
+    }
 
     public async Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token) =>
         await Allowed(userId).OrderBy(document => document.Id).ToArrayAsync(token);

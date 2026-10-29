@@ -54,7 +54,7 @@ public sealed class PostgresDocumentFragmentTests
         Assert.Equal("REPLACED_TEXT", current.Text); Assert.DoesNotContain(current.Id, ids);
         Assert.Equal(1, await check.DocumentKnowledgeSources.CountAsync());
         Assert.All(await check.AuditEvents.ToArrayAsync(), entry => Assert.DoesNotContain("REPLACED_TEXT", entry.Changes ?? ""));
-        Assert.Equal(9, (await check.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(10, (await check.Database.GetAppliedMigrationsAsync()).Count());
     }
 
     [PostgreSqlFact]
