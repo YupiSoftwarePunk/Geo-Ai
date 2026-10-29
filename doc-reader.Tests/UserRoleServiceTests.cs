@@ -42,6 +42,7 @@ public sealed class UserRoleServiceTests
 
     private sealed class RecordingStore : IUserRoleStore
     {
+        public Task<doc_reader.Application.DTO.Accounts.UserResponse?> FindUserAsync(Guid actorId, Guid userId, CancellationToken token) => throw new NotSupportedException();
         public int Calls { get; private set; }
         public ChangeUserRoleResult Result { get; init; }
         public (Guid, Guid, string, string, CancellationToken) Command { get; private set; }

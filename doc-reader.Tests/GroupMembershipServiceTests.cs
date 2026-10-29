@@ -40,6 +40,7 @@ public sealed class GroupMembershipServiceTests
 
     private sealed class RecordingStore : IGroupMembershipStore
     {
+        public Task<doc_reader.Application.DTO.Administration.GroupResponse?> FindGroupAsync(Guid actorId, Guid groupId, CancellationToken token) => throw new NotSupportedException();
         public int Calls { get; private set; }
         public Guid Actor { get; private set; }
         public Guid Group { get; private set; }

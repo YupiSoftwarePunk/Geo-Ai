@@ -106,7 +106,7 @@ DTO агентов, документов, заданий и администра
 
 Существующие создание/просмотр/удаление пользователей и просмотр их чатов остаются на `CreateUserRequest`, `UserResponse`, `ChatSummaryResponse`, `ChatMessageResponse`.
 
-Проектируются `RoleResponse`, `SetUserRoleRequest` и `AuditEventResponse`. Пять ролей раздела 7 ТЗ сохранены в БД и принимаются при создании пользователя. [Матрица разрешений](../Authorization/README.md) защищает действующие операции; новые endpoints ролей/аудита и адресные назначения ещё не реализованы. Роль admin не предоставляет права читать чужую историю. Событие аудита содержит ID, nullable actorUserId, action, entityType/entityId, occurredAtUtc, nullable requestId; полные prompts, пароли и документы в эту модель не включены. Справочники action/entityType утверждаются вместе с аудитом.
+Проектируются `RoleResponse`, `SetUserRoleRequest` и `AuditEventResponse`. Пять ролей раздела 7 ТЗ сохранены в БД и принимаются при создании пользователя. [Матрица разрешений](../Authorization/README.md) защищает действующие операции; PUT /api/admin/users/{userId}/role уже меняет роль и отзывает прежние сессии; HTTP-аудит и адресные назначения пока остаются фикстурами. Роль admin не предоставляет права читать чужую историю. Событие аудита содержит ID, nullable actorUserId, action, entityType/entityId, occurredAtUtc, nullable requestId; полные prompts, пароли и документы в эту модель не включены. Справочники action/entityType утверждаются вместе с аудитом.
 
 ## Примеры и проверки
 

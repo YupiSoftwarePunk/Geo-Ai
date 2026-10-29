@@ -1,4 +1,6 @@
 using System.Text.Json;
+using doc_reader.Application.DTO.Administration;
+using doc_reader.Domain.Authorization;
 using doc_reader.Application.Contracts;
 using doc_reader.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +9,11 @@ namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class EfGroupMembershipStore(ChatDbContext database) : IGroupMembershipStore
 {
+    public Task<GroupResponse?> FindGroupAsync(Guid actorId, Guid groupId, CancellationToken token) => database.Groups.AsNoTracking()
+        .Where(group => group.Id == groupId && database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin))
+        .Select(group => new GroupResponse(group.Id, group.Name,
+            database.GroupMemberships.Where(member => member.GroupId == group.Id).OrderBy(member => member.UserId).Select(member => member.UserId).ToArray()))
+        .SingleOrDefaultAsync(token);
     public async Task<IReadOnlyList<Guid>> ReplaceMembersAsync(Guid actorId, Guid groupId, IReadOnlyCollection<Guid> userIds,
         string requestId, CancellationToken token)
     {

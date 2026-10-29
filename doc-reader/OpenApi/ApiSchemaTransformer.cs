@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.DTO.Validation;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -48,6 +49,13 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             foreach (var expression in attributes.OfType<RegularExpressionAttribute>())
                 propertySchema.Pattern = expression.Pattern.Replace(@"\A", "^", StringComparison.Ordinal)
                     .Replace(@"\z", @"(?![\s\S])", StringComparison.Ordinal);
+            if (attributes.OfType<NonEmptyGuidsAttribute>().Any())
+                propertySchema.Items = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Format = "uuid",
+                    Not = new OpenApiSchema { Enum = [JsonValue.Create(Guid.Empty.ToString())!] }
+                };
             foreach (var range in attributes.OfType<RangeAttribute>())
             {
                 var numeric = propertySchema.AnyOf?.OfType<OpenApiSchema>().FirstOrDefault(candidate => candidate.Type == JsonSchemaType.Integer) ?? propertySchema;

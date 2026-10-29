@@ -37,7 +37,8 @@ public sealed class PlannedHttpContractTests
         foreach (var item in PlannedApiContract.Operations)
         {
             Assert.Contains(item.Path, routes);
-            Assert.Null(current["paths"]![item.Path]);
+            if (item.Id == "AdminUsers_SetRole") Assert.NotNull(current["paths"]![item.Path]);
+            else Assert.Null(current["paths"]![item.Path]);
             var operation = document["paths"]![item.Path]![item.Method.ToLowerInvariant()]!;
             Assert.Equal(item.Id, operation["operationId"]!.GetValue<string>());
             Assert.Equal("planned", operation["x-availability"]!.GetValue<string>());

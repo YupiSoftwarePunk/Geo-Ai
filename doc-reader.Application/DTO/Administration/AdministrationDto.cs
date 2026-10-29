@@ -4,7 +4,8 @@ public sealed record SetAuditAccessRequest([System.ComponentModel.DataAnnotation
 
 // Role IDs are defined by SystemRoles; resource assignments are separate from role membership.
 public sealed record RoleResponse(string Id, string Name, string Description);
-public sealed record SetUserRoleRequest(string RoleId);
+public sealed record SetUserRoleRequest([System.ComponentModel.DataAnnotations.Required,
+    System.ComponentModel.DataAnnotations.RegularExpression(doc_reader.Domain.Authorization.SystemRoles.Pattern)] string RoleId);
 
 public sealed record AuditEventResponse(
     Guid Id,

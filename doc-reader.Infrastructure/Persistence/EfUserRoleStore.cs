@@ -1,4 +1,5 @@
 using System.Text.Json;
+using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Models;
 using doc_reader.Domain.Authorization;
@@ -9,6 +10,9 @@ namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class EfUserRoleStore(ChatDbContext database) : IUserRoleStore
 {
+    public Task<UserResponse?> FindUserAsync(Guid actorId, Guid userId, CancellationToken token) => database.Users.AsNoTracking()
+        .Where(user => user.Id == userId && (actorId == userId || database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin)))
+        .Select(user => new UserResponse(user.Id, user.Username, user.Role, user.CreatedAtUtc)).SingleOrDefaultAsync(token);
     public async Task<ChangeUserRoleResult> ChangeRoleAsync(Guid actorId, Guid userId, string role, string requestId, CancellationToken token)
     {
         if (actorId == Guid.Empty || userId == Guid.Empty || !SystemRoles.IsKnown(role) ||

@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-70 операций: 19 с бизнес-логикой и 51 заглушка. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+70 операций: 21 с бизнес-логикой и 49 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 ## Подключение
 
@@ -24,9 +24,9 @@ docker compose up -d --build --no-deps app
 
 Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
 
-В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Всего 247 сценариев.
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 231 относится к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
 
-Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. Реальные 19 операций работают как раньше.
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 21 реализованная операция работает с бизнес-логикой.
 
 ## Схемы
 
@@ -61,6 +61,11 @@ docker compose up -d --build --no-deps app
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
 | DELETE | `/api/users/{userId}` | — | 204 JSON |
 
+| PUT | `/api/admin/groups/{groupId}/members` | `{"userIds":[]}` | 200 GroupResponse |
+| PUT | `/api/admin/users/{userId}/role` | `{"roleId":"auditor"}` | 200 UserResponse |
+
+Обе операции требуют admin и CSRF, сохраняют изменения и аудит в PostgreSQL независимо от API_FIXTURES_ENABLED. Смена роли отзывает прежние сессии; последнего admin нельзя понизить (409/last_administrator). Некорректные roleId/UUID — 400/validation_failed; неизвестный пользователь роли — 404/user_not_found; неизвестная группа или участник — 404/not_found. Пустой userIds очищает состав, дубли объединяются; группа должна уже существовать. Роли: user, department_head, knowledge_admin, admin, auditor. Остальной CRUD групп пока остаётся фикстурой.
+
 ## Заглушки — бизнес-логика ещё не реализована
 
 Роли ниже дают доступ только к синтетическим ответам. При реализации обязательна отдельная проверка назначений каждого объекта. Активация/отключение агента задаётся полем status в PUT конфигурации; права задаются access. Источник знаний — логический каталог, не путь NAS. DELETE документа /index относится только к индексу, не к исходному файлу. Создание/повтор/refresh возвращают 202 с Location задания.
@@ -87,7 +92,6 @@ docker compose up -d --build --no-deps app
 | GET | `/api/admin/groups/{groupId}` | admin | — | 200 GroupResponse |
 | PUT | `/api/admin/groups/{groupId}` | admin | `{"name":"Тестовая группа"}` | 200 GroupResponse |
 | DELETE | `/api/admin/groups/{groupId}` | admin | — | 204 JSON |
-| PUT | `/api/admin/groups/{groupId}/members` | admin | `{"userIds":[]}` | 200 GroupResponse |
 | POST | `/api/admin/jobs/retry` | knowledge_admin/admin | `{"jobId":"50000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
 | POST | `/api/admin/jobs` | knowledge_admin/admin | `{"documentId":"40000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
 | GET | `/api/admin/knowledge-sources` | knowledge_admin/admin | — | 200 KnowledgeSourceResponse[] |
@@ -99,7 +103,6 @@ docker compose up -d --build --no-deps app
 | GET | `/api/admin/settings` | admin | — | 200 SystemSettingsResponse |
 | PUT | `/api/admin/settings` | admin | `{"maxFileSizeBytes":null,"modelTimeoutSeconds":null,"maxConcurrentJobs":null}` | 200 SystemSettingsResponse |
 | GET | `/api/admin/status` | admin | — | 200 SystemStatusResponse |
-| PUT | `/api/admin/users/{userId}/role` | admin | `{"roleId":"auditor"}` | 200 UserResponse |
 | GET | `/api/agent-chats` | user/head/knowledge_admin/admin | — | 200 AgentChatResponse[] |
 | POST | `/api/agent-chats` | user/head/knowledge_admin/admin | `{"agentId":"30000000-0000-0000-0000-000000000001","title":"Диалог с агентом"}` | 201 AgentChatResponse |
 | GET | `/api/agent-chats/{chatId}` | user/head/knowledge_admin/admin | — | 200 AgentChatResponse |

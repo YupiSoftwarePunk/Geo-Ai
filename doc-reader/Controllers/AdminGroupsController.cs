@@ -1,4 +1,8 @@
 using doc_reader.Api.Fixtures;
+using doc_reader.Api.Errors;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Administration;
 using doc_reader.Application.DTO.Pagination;
@@ -12,7 +16,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageUsers)]
 [Route("api/admin/groups")]
-public sealed class AdminGroupsController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AdminGroupsController(ApiFixtureResponses fixtures, GroupMembershipService membership, ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
     [FixtureEndpoint("AdminGroups_List")]
@@ -45,8 +49,15 @@ public sealed class AdminGroupsController(ApiFixtureResponses fixtures) : Contro
     public IActionResult Delete([NotEmptyGuid] Guid groupId) => fixtures.Respond(HttpContext);
 
     [HttpPut("{groupId}/members")]
-    [FixtureEndpoint("AdminGroups_SetMembers")]
-    [EndpointSummary("Заглушка: AdminGroups SetMembers")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Заменить состав существующей группы")]
     [ProducesResponseType<GroupResponse>(200)]
-    public IActionResult SetMembers([NotEmptyGuid] Guid groupId, SetGroupMembersRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> SetMembers([NotEmptyGuid] Guid groupId, SetGroupMembersRequest request, CancellationToken token)
+    {
+        try { await membership.ReplaceMembersAsync(currentUser.UserId, groupId, request.UserIds, HttpContext.TraceIdentifier, token); }
+        catch (KeyNotFoundException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        var group = await membership.FindGroupAsync(currentUser.UserId, groupId, token);
+        return group is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(group);
+    }
 }
