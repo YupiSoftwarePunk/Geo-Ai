@@ -1,7 +1,6 @@
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Chats;
 using Microsoft.Extensions.Logging;
-using System.Collections.Concurrent;
 using doc_reader.Application.Contracts;
 using doc_reader.Domain.Entities;
 using doc_reader.Application.Models;
@@ -20,7 +19,7 @@ public sealed class ChatService(
     IDocumentLibrary documentLibrary)
 {
     private Guid CurrentUserId => currentUser.UserId;
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ChatLocks = new();
+    private static readonly ChatMessageLock ChatLocks = new();
 
     public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
 
@@ -67,9 +66,7 @@ public sealed class ChatService(
         int? contextTokens,
         CancellationToken cancellationToken)
     {
-        var chatLock = ChatLocks.GetOrAdd(chatId, static _ => new SemaphoreSlim(1, 1));
-        await chatLock.WaitAsync(cancellationToken);
-        try
+        using (await ChatLocks.AcquireAsync(chatId, cancellationToken))
         {
             var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
             if (chat is null)
@@ -185,10 +182,6 @@ public sealed class ChatService(
 
                 throw;
             }
-        }
-        finally
-        {
-            chatLock.Release();
         }
     }
 
