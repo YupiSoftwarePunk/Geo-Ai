@@ -13,7 +13,9 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
             // Exception text can contain credentials or provider input. Log only its type in this HTTP boundary.
             logger.LogError("Request failed with {ExceptionType}.", exception.GetType().Name);
             context.Response.Clear();
-            var error = exception is doc_reader.Application.Exceptions.ResourceAccessDeniedException ? ApiErrors.AccessDenied : exception is BadHttpRequestException badRequest
+            var error = exception is KeyNotFoundException ? ApiErrors.NotFound :
+                doc_reader.Infrastructure.Persistence.PersistenceErrors.IsReferenceConflict(exception) ? ApiErrors.Conflict :
+                exception is doc_reader.Application.Exceptions.ResourceAccessDeniedException ? ApiErrors.AccessDenied : exception is BadHttpRequestException badRequest
                 ? ApiErrors.ForStatus(badRequest.StatusCode) : ApiErrors.InternalError;
             await ApiErrors.WriteAsync(context, error);
         }

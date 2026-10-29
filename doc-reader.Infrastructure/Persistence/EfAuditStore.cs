@@ -29,7 +29,7 @@ public sealed class EfAuditStore(ChatDbContext database) : IAuditStore
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
         if (await database.AuditEvents.FromSqlInterpolated($"SELECT * FROM audit_events WHERE \"Id\" = {eventId} FOR UPDATE").AsNoTracking().SingleOrDefaultAsync(token) is null)
-            throw new ResourceAccessDeniedException();
+            throw new KeyNotFoundException("Audit event not found.");
         var oldUsers = await database.AuditUserAccess.Where(access => access.AuditEventId == eventId).Select(access => access.UserId).ToArrayAsync(token);
         var oldGroups = await database.AuditGroupAccess.Where(access => access.AuditEventId == eventId).Select(access => access.GroupId).ToArrayAsync(token);
         await database.AuditUserAccess.Where(access => access.AuditEventId == eventId).ExecuteDeleteAsync(token);

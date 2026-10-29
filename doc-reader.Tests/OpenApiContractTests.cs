@@ -36,7 +36,7 @@ public sealed class OpenApiContractTests
             .Select(api => api.HttpMethod!.ToLowerInvariant() + " /" + api.RelativePath).Order().ToArray();
         var published = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key + " " + path.Key)).Order().ToArray();
         Assert.Equal(actual, published);
-        Assert.Equal(21, published.Length);
+        Assert.Equal(25, published.Length);
         var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Value!)).ToArray();
         Assert.Equal(operations.Length, operations.Select(operation => operation["operationId"]!.GetValue<string>()).Distinct().Count());
         foreach (var operation in operations)

@@ -1,5 +1,7 @@
 using doc_reader.Application.DTO.Serialization;
 using System.Text.Json.Serialization;
+using System.ComponentModel.DataAnnotations;
+using doc_reader.Application.DTO.Validation;
 
 namespace doc_reader.Application.DTO.Agents;
 
@@ -22,8 +24,10 @@ public sealed record AgentModelSettings(
     int? MaxOutputTokens);
 
 public sealed record AccessPolicy(
-    IReadOnlyList<Guid> UserIds,
-    IReadOnlyList<Guid> GroupIds);
+    [Required, NonEmptyGuids] IReadOnlyList<Guid> UserIds,
+    [Required, NonEmptyGuids] IReadOnlyList<Guid> GroupIds);
+
+public sealed record SetResourceAccessRequest([Required] AccessPolicy Access);
 
 public sealed record AgentConfigurationResponse(
     Guid Id,

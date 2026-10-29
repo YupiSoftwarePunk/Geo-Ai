@@ -38,6 +38,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<UserRoleService>();
         builder.Services.AddScoped<AgentConfigurationService>();
         builder.Services.AddScoped<KnowledgeSourceService>();
+        builder.Services.AddScoped<DocumentCatalogService>();
+        builder.Services.AddScoped<AuditService>();
         builder.Services.AddDataProtection().SetApplicationName("doc-reader")
             .PersistKeysToFileSystem(new DirectoryInfo(backendOptions.Storage.KeyPath));
         builder.Services.AddAntiforgery(options =>

@@ -1,4 +1,8 @@
 using doc_reader.Api.Fixtures;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
+using doc_reader.Application.DTO.Agents;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Authorization;
 using doc_reader.Domain.Authorization;
 using doc_reader.Application.DTO.KnowledgeSources;
@@ -13,8 +17,18 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/knowledge-sources")]
-public sealed class AdminKnowledgeSourcesController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AdminKnowledgeSourcesController(ApiFixtureResponses fixtures, KnowledgeSourceService sources, ICurrentUser currentUser) : ControllerBase
 {
+    [HttpPut("{sourceId}/access")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Заменить назначения управляющих источником знаний")]
+    [ProducesResponseType<AccessPolicy>(200)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid sourceId, SetResourceAccessRequest request, CancellationToken token) =>
+        Ok(await sources.ReplaceAccessAsync(currentUser.UserId, sourceId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
+
     [HttpGet]
     [FixtureEndpoint("AdminKnowledgeSources_List")]
     [EndpointSummary("Заглушка: AdminKnowledgeSources List")]

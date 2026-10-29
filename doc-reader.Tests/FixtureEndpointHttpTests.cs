@@ -31,7 +31,7 @@ public sealed class FixtureEndpointHttpTests
         await using var host = await TestHost.StartAsync();
         var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => endpoint.Metadata.GetMetadata<FixtureEndpointAttribute>() is not null).ToArray();
-        Assert.Equal(49, endpoints.Length);
+        Assert.Equal(47, endpoints.Length);
         var text = await host.Client.GetStringAsync("/openapi/fixtures.json");
         Assert.Empty(OpenApiDocument.Parse(text).Diagnostic!.Errors);
         var document = JsonNode.Parse(text)!;
@@ -94,7 +94,7 @@ public sealed class FixtureEndpointHttpTests
                 Assert.True(JsonNode.DeepEquals(body, text.Length == 0 ? null : JsonNode.Parse(text)), id);
             }
         }
-        Assert.Equal(231, scenarios.Length);
+        Assert.Equal(222, scenarios.Length);
         Assert.Empty(host.State.Chats);
     }
 
@@ -170,9 +170,12 @@ public sealed class FixtureEndpointHttpTests
             using var response = await host.SendAsync(HttpMethod.Get, path);
             Assert.Equal(allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden, response.StatusCode);
         }
-        using var access = await host.SendAsync(HttpMethod.Put, "/api/admin/audit-events/80000000-0000-0000-0000-000000000001/access",
-            "{\"access\":{\"userIds\":[],\"groupIds\":[]}}");
-        Assert.Equal(role == "admin" ? HttpStatusCode.OK : HttpStatusCode.Forbidden, access.StatusCode);
+        if (role != "admin")
+        {
+            using var access = await host.SendAsync(HttpMethod.Put, "/api/admin/audit-events/80000000-0000-0000-0000-000000000001/access",
+                "{\"access\":{\"userIds\":[],\"groupIds\":[]}}");
+            Assert.Equal(HttpStatusCode.Forbidden, access.StatusCode);
+        } // Actual admin success is checked with PostgreSQL, not a fixture response.
         using var source = await host.SendAsync(HttpMethod.Post, "/api/admin/knowledge-sources",
             "{\"name\":\"Fixture\",\"description\":\"\",\"isEnabled\":true,\"access\":{\"userIds\":[],\"groupIds\":[]}}");
         Assert.Equal(role == "admin" ? HttpStatusCode.Created : HttpStatusCode.Forbidden, source.StatusCode);
@@ -182,5 +185,5 @@ public sealed class FixtureEndpointHttpTests
     {
         using var stream = typeof(ApiFixtureResponses).Assembly.GetManifestResourceStream("Fixtures." + name)!;
         return JsonNode.Parse(stream)!["scenarios"]!.AsArray().Select(value => value!).ToArray();
-    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers")).ToArray();
+    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess")).ToArray();
 }

@@ -1,6 +1,7 @@
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Exceptions;
 using doc_reader.Domain.Entities;
+using doc_reader.Application.DTO.Agents;
 
 namespace doc_reader.Application.Services;
 
@@ -28,12 +29,14 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         return document;
     }
 
-    public async Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users,
+    public async Task<AccessPolicy> ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users,
         IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
     {
         await AuthorizeAsync(actorId, token);
         ValidateIds(users, groups);
-        await store.ReplaceAccessAsync(actorId, documentId, users, groups, requestId, token);
+        var access = new AccessPolicy(users.Distinct().Order().ToArray(), groups.Distinct().Order().ToArray());
+        await store.ReplaceAccessAsync(actorId, documentId, access.UserIds, access.GroupIds, requestId, token);
+        return access;
     }
 
     public async Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token)

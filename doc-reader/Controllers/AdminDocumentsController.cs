@@ -1,4 +1,9 @@
 using doc_reader.Api.Fixtures;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
+using doc_reader.Domain.Authorization;
+using doc_reader.Application.DTO.Agents;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Documents;
 using doc_reader.Application.DTO.Jobs;
@@ -13,7 +18,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/documents")]
-public sealed class AdminDocumentsController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
     [FixtureEndpoint("AdminDocuments_List")]
@@ -40,10 +45,14 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures) : Con
     public IActionResult SetEnabled([NotEmptyGuid] Guid documentId, SetDocumentEnabledRequest request) => fixtures.Respond(HttpContext);
 
     [HttpPut("{documentId}/access")]
-    [FixtureEndpoint("AdminDocuments_SetAccess")]
-    [EndpointSummary("Заглушка: AdminDocuments SetAccess")]
-    [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult SetAccess([NotEmptyGuid] Guid documentId, SetDocumentAccessRequest request) => fixtures.Respond(HttpContext);
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Заменить назначения читателей документа")]
+    [ProducesResponseType<AccessPolicy>(200)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid documentId, SetDocumentAccessRequest request, CancellationToken token) =>
+        Ok(await documents.ReplaceAccessAsync(currentUser.UserId, documentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
 
     [HttpPut("{documentId}/sources")]
     [FixtureEndpoint("AdminDocuments_SetSources")]

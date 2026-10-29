@@ -223,6 +223,154 @@
       }
     },
     {
+      "id": "admin.acl.agents.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/{agentId}/access",
+      "operationId": "AdminAgents_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/agents/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-agents-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-agents-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-agents-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.sources.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}/access",
+      "operationId": "AdminKnowledgeSources_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-sources-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-sources-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-sources-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.documents.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/access",
+      "operationId": "AdminDocuments_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-documents-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-documents-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-documents-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.audit.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/audit-events/{eventId}/access",
+      "operationId": "AuditEvents_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/audit-events/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-audit-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-audit-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-audit-unauthorized"
+        }
+      }
+    },
+    {
       "id": "auth.csrf-rejected",
       "precondition": "anonymous",
       "routeTemplate": "/api/auth/login",

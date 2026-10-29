@@ -105,7 +105,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 
     private async Task<Document> LockDocumentAsync(Guid documentId, CancellationToken token) =>
         await database.Documents.FromSqlInterpolated($"SELECT * FROM documents WHERE \"Id\" = {documentId} FOR UPDATE").SingleOrDefaultAsync(token)
-        ?? throw new ResourceAccessDeniedException();
+        ?? throw new KeyNotFoundException("Document not found.");
 
     public async Task<Document> GetForAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token)
     {

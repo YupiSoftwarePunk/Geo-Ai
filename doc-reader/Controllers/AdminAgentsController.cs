@@ -1,4 +1,7 @@
 using doc_reader.Api.Fixtures;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Agents;
 using doc_reader.Application.DTO.Pagination;
@@ -12,8 +15,20 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAgents)]
 [Route("api/admin/agents")]
-public sealed class AdminAgentsController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AdminAgentsController(ApiFixtureResponses fixtures, AgentConfigurationService agents, ICurrentUser currentUser) : ControllerBase
 {
+    [HttpPut("{agentId}/access")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Заменить назначения пользователей и групп агенту")]
+    [ProducesResponseType<AccessPolicy>(200)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid agentId, SetResourceAccessRequest request, CancellationToken token)
+    {
+        var version = await agents.ReplaceAccessAsync(currentUser.UserId, agentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token);
+        return Ok(new AccessPolicy(version.UserIds, version.GroupIds));
+    }
+
     [HttpGet]
     [FixtureEndpoint("AdminAgents_List")]
     [EndpointSummary("Заглушка: AdminAgents List")]

@@ -1,4 +1,8 @@
 using doc_reader.Api.Fixtures;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
+using doc_reader.Application.DTO.Agents;
+using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Authorization;
 using doc_reader.Domain.Authorization;
 using doc_reader.Application.DTO.Administration;
@@ -13,7 +17,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ReadAssignedAudit)]
 [Route("api/admin/audit-events")]
-public sealed class AuditEventsController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AuditEventsController(ApiFixtureResponses fixtures, AuditService audit, ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
     [FixtureEndpoint("AuditEvents_List")]
@@ -28,9 +32,12 @@ public sealed class AuditEventsController(ApiFixtureResponses fixtures) : Contro
     public IActionResult Get([NotEmptyGuid] Guid eventId) => fixtures.Respond(HttpContext);
 
     [HttpPut("{eventId}/access")]
-    [FixtureEndpoint("AuditEvents_SetAccess")]
-    [EndpointSummary("Заглушка: AuditEvents SetAccess")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Заменить назначения читателей события аудита")]
     [Authorize(Roles = SystemRoles.SystemAdmin)]
-    [ProducesResponseType<AuditEventResponse>(200)]
-    public IActionResult SetAccess([NotEmptyGuid] Guid eventId, SetAuditAccessRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<AccessPolicy>(200)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid eventId, SetAuditAccessRequest request, CancellationToken token) =>
+        Ok(await audit.ReplaceAccessAsync(currentUser.UserId, eventId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
 }

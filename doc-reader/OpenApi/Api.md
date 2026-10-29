@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-70 операций: 21 с бизнес-логикой и 49 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+72 операции: 25 с бизнес-логикой и 47 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 ## Подключение
 
@@ -24,9 +24,9 @@ docker compose up -d --build --no-deps app
 
 Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
 
-В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 231 относится к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 222 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
 
-Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 21 реализованная операция работает с бизнес-логикой.
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 25 реализованных операций работает с бизнес-логикой.
 
 ## Схемы
 
@@ -61,10 +61,27 @@ docker compose up -d --build --no-deps app
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
 | DELETE | `/api/users/{userId}` | — | 204 JSON |
 
+### Роли и членство
+
+| Метод | URL | JSON-тело | Успешный ответ |
+|---|---|---|---|
 | PUT | `/api/admin/groups/{groupId}/members` | `{"userIds":[]}` | 200 GroupResponse |
 | PUT | `/api/admin/users/{userId}/role` | `{"roleId":"auditor"}` | 200 UserResponse |
 
 Обе операции требуют admin и CSRF, сохраняют изменения и аудит в PostgreSQL независимо от API_FIXTURES_ENABLED. Смена роли отзывает прежние сессии; последнего admin нельзя понизить (409/last_administrator). Некорректные roleId/UUID — 400/validation_failed; неизвестный пользователь роли — 404/user_not_found; неизвестная группа или участник — 404/not_found. Пустой userIds очищает состав, дубли объединяются; группа должна уже существовать. Роли: user, department_head, knowledge_admin, admin, auditor. Остальной CRUD групп пока остаётся фикстурой.
+
+### Назначения доступа
+
+| Метод | URL | JSON-тело | Успешный ответ |
+|---|---|---|---|
+| PUT | `/api/admin/agents/{agentId}/access` | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AccessPolicy |
+| PUT | `/api/admin/knowledge-sources/{sourceId}/access` | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AccessPolicy |
+| PUT | `/api/admin/documents/{documentId}/access` | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AccessPolicy |
+| PUT | `/api/admin/audit-events/{eventId}/access` | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AccessPolicy |
+
+Четыре команды ACL требуют admin и CSRF, заменяют полный набор назначений и атомарно сохраняют аудит. AccessPolicy ответа: {"userIds":[],"groupIds":[]}; списки дедуплицируются, пустые списки отзывают назначения. Доступ владельца документа сохраняется. Назначение источника разрешает управление, но не чтение его документов. Некорректное тело — 400/validation_failed, отсутствующий объект — 404/not_found, отсутствующий пользователь/группа назначения — 409/conflict. Режим фикстур не влияет на эти команды. Объекты должны уже существовать; их CRUD этим дополнением не реализован.
+
+Изменение контракта: ответы PUT документа /access и события аудита /access теперь содержат только AccessPolicy, вместо прежних фикстурных DocumentAdministrationResponse/AuditEventResponse. Содержимое и метаданные ресурсов не возвращаются как побочный результат выдачи прав. Основной /openapi/v1.json является актуальным контрактом; исторические planned-примеры этих ответов сохранены отдельно.
 
 ## Заглушки — бизнес-логика ещё не реализована
 
@@ -83,7 +100,6 @@ docker compose up -d --build --no-deps app
 | POST | `/api/admin/documents` | knowledge_admin/admin | `{"sourceFileId":"fixture-source-file","knowledgeSourceIds":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]}}` | 201 DocumentAdministrationResponse |
 | GET | `/api/admin/documents/{documentId}` | knowledge_admin/admin | — | 200 DocumentAdministrationResponse |
 | PUT | `/api/admin/documents/{documentId}/enabled` | knowledge_admin/admin | `{"isEnabled":false}` | 200 DocumentAdministrationResponse |
-| PUT | `/api/admin/documents/{documentId}/access` | knowledge_admin/admin | `{"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]}}` | 200 DocumentAdministrationResponse |
 | PUT | `/api/admin/documents/{documentId}/sources` | knowledge_admin/admin | `{"knowledgeSourceIds":["70000000-0000-0000-0000-000000000001"]}` | 200 DocumentAdministrationResponse |
 | POST | `/api/admin/documents/{documentId}/refresh` | knowledge_admin/admin | — | 202 ProcessingJobResponse |
 | DELETE | `/api/admin/documents/{documentId}/index` | knowledge_admin/admin | — | 204 JSON |
@@ -115,7 +131,6 @@ docker compose up -d --build --no-deps app
 | GET | `/api/agents/{agentId}` | user/head/knowledge_admin/admin | — | 200 AgentResponse |
 | GET | `/api/admin/audit-events` | auditor/admin | — | 200 AuditEventResponse[] |
 | GET | `/api/admin/audit-events/{eventId}` | auditor/admin | — | 200 AuditEventResponse |
-| PUT | `/api/admin/audit-events/{eventId}/access` | admin | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AuditEventResponse |
 | GET | `/api/documents` | user/head/knowledge_admin/admin | — | 200 DocumentResponse[] |
 | GET | `/api/documents/{documentId}` | user/head/knowledge_admin/admin | — | 200 DocumentResponse |
 | GET | `/api/documents/{documentId}/download` | user/head/knowledge_admin/admin | — | 200 string |

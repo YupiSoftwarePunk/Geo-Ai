@@ -39,6 +39,17 @@ public sealed class HttpFixtureTests
         await Capture(host, "chats.unauthorized", "anonymous", HttpMethod.Get, "/api/chats", "/api/chats");
         await Capture(host, "admin.role.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/users/" + UserId + "/role", "/api/admin/users/{userId}/role", """{"roleId":"user"}""");
         await Capture(host, "admin.members.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001/members", "/api/admin/groups/{groupId}/members", """{"userIds":[]}""");
+        foreach (var (id, path) in new[]
+        {
+            ("agents", "/api/admin/agents/{agentId}/access"),
+            ("sources", "/api/admin/knowledge-sources/{sourceId}/access"),
+            ("documents", "/api/admin/documents/{documentId}/access"),
+            ("audit", "/api/admin/audit-events/{eventId}/access")
+        })
+        {
+            var requestPath = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", UserId);
+            await Capture(host, "admin.acl." + id + ".unauthorized", "anonymous", HttpMethod.Put, requestPath, path, """{"access":{"userIds":[],"groupIds":[]}}""");
+        }
         await Capture(host, "auth.csrf-rejected", "anonymous", HttpMethod.Post, "/api/auth/login", "/api/auth/login", LoginBody(), csrf: false);
         await Capture(host, "auth.invalid-credentials", "anonymous", HttpMethod.Post, "/api/auth/login", "/api/auth/login", """{"username":"missing-user","password":"fixture-wrong-password"}""");
         await Capture(host, "auth.login", "anonymous", HttpMethod.Post, "/api/auth/login", "/api/auth/login", LoginBody());

@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using doc_reader.Api.Fixtures;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.DTO.Administration;
+using doc_reader.Application.DTO.Agents;
 using doc_reader.Application.Services;
 using doc_reader.Domain.Entities;
 using doc_reader.Infrastructure.Authentication;
@@ -20,6 +22,196 @@ namespace doc_reader.Tests;
 [Trait("Category", "PostgreSQL")]
 public sealed class PostgresAccessAdministrationHttpTests
 {
+    [PostgreSqlFact]
+    public async Task AclRoutesPersistIndependentAssignmentsWithoutReturningResourceContent()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var resources = await fixture.SeedResourcesAsync();
+        var manager = fixture.Users.Single(user => user.Role == "knowledge_admin");
+        var auditor = fixture.Users.Single(user => user.Role == "auditor");
+        await using var admin = await fixture.HostAsync();
+        await LoginAsync(admin, fixture.Admin);
+        admin.Client.DefaultRequestHeaders.Add("X-Fixture-Scenario", "AdminDocuments_SetAccess.success");
+        foreach (var route in resources.Routes)
+        {
+            admin.RequestId = "acl-" + route.Kind;
+            var reader = route.Kind == "audit" ? auditor : manager;
+            using var response = await admin.SendAsync(HttpMethod.Put, route.Path,
+                JsonSerializer.Serialize(new { access = new { userIds = new[] { reader.Id, reader.Id }, groupIds = new[] { fixture.Group.Id, fixture.Group.Id } } }));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.False(response.Headers.Contains("X-API-Implementation"));
+            var access = await response.Content.ReadFromJsonAsync<AccessPolicy>();
+            Assert.Equal(new[] { reader.Id }, access!.UserIds);
+            Assert.Equal(new[] { fixture.Group.Id }, access.GroupIds);
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+            Assert.Equal(new[] { "groupIds", "userIds" }, body.AsObject().Select(property => property.Key).Order().ToArray());
+            await AssertSuccessSchemaAsync(admin, response, route.Template);
+            await using var check = fixture.Database.CreateContext();
+            Assert.Equal(fixture.Admin.Id, (await check.AuditEvents.SingleAsync(entry => entry.RequestId == admin.RequestId)).ActorUserId);
+        }
+        await using (var check = fixture.Database.CreateContext())
+        {
+            Assert.NotNull(await new EfAgentConfigurationStore(check).GetAvailableAsync(manager.Id, resources.Agent.AgentId, default));
+            Assert.True(await new EfKnowledgeSourceStore(check).CanManageAsync(manager.Id, resources.Source.Id, default));
+            Assert.Single(await new EfDocumentCatalogStore(check).ReadableAsync(manager.Id, default));
+            Assert.Equal(resources.Event.Id, Assert.Single(await new EfAuditStore(check).ReadAssignedAsync(auditor.Id, 0, 100, default)).Id);
+            Assert.Empty(await new EfAuditStore(check).ReadAssignedAsync(fixture.Admin.Id, 0, 100, default));
+        }
+        foreach (var route in resources.Routes)
+        {
+            using var cleared = await admin.SendAsync(HttpMethod.Put, route.Path, """{"access":{"userIds":[],"groupIds":[]}}""");
+            Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+            Assert.Empty((await cleared.Content.ReadFromJsonAsync<AccessPolicy>())!.UserIds);
+            await using var check = fixture.Database.CreateContext();
+            switch (route.Kind)
+            {
+                case "agent":
+                    Assert.Null(await new EfAgentConfigurationStore(check).GetAvailableAsync(manager.Id, resources.Agent.AgentId, default));
+                    Assert.True(await new EfKnowledgeSourceStore(check).CanManageAsync(manager.Id, resources.Source.Id, default));
+                    Assert.Single(await new EfDocumentCatalogStore(check).ReadableAsync(manager.Id, default));
+                    break;
+                case "source":
+                    Assert.False(await new EfKnowledgeSourceStore(check).CanManageAsync(manager.Id, resources.Source.Id, default));
+                    Assert.Single(await new EfDocumentCatalogStore(check).ReadableAsync(manager.Id, default));
+                    break;
+                case "document":
+                    Assert.Empty(await new EfDocumentCatalogStore(check).ReadableAsync(manager.Id, default));
+                    Assert.Single(await new EfDocumentCatalogStore(check).ReadableAsync(fixture.Admin.Id, default)); // Ownership remains.
+                    Assert.Single(await new EfAuditStore(check).ReadAssignedAsync(auditor.Id, 0, 100, default));
+                    break;
+                case "audit": Assert.Empty(await new EfAuditStore(check).ReadAssignedAsync(auditor.Id, 0, 100, default)); break;
+            }
+        }
+    }
+
+    [PostgreSqlFact]
+    public async Task AclRoutesRejectAnonymousNonAdministratorsAndMissingCsrf()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var resources = await fixture.SeedResourcesAsync();
+        foreach (var user in fixture.Users)
+        {
+            await using var host = await fixture.HostAsync();
+            foreach (var route in resources.Routes)
+            {
+                using var anonymous = await host.SendAsync(HttpMethod.Put, route.Path, """{"access":{"userIds":[],"groupIds":[]}}""");
+                await AssertErrorAsync(host, anonymous, 401, "authentication_required");
+            }
+            await LoginAsync(host, user);
+            foreach (var route in resources.Routes)
+            {
+                using var rejected = await host.SendAsync(HttpMethod.Put, route.Path, """{"access":{"userIds":[],"groupIds":[]}}""", csrf: user.Role != "admin");
+                await AssertErrorAsync(host, rejected, user.Role == "admin" ? 400 : 403, user.Role == "admin" ? "invalid_csrf_token" : "access_denied");
+            }
+        }
+        await using var check = fixture.Database.CreateContext();
+        Assert.False(await check.AuditEvents.AnyAsync(entry => entry.Action.EndsWith(".access_replaced")));
+        Assert.Single(await check.AgentVersions.ToArrayAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task InvalidAclPayloadsAndReferencesReturnSafeErrorsWithoutLosingOldAssignments()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var resources = await fixture.SeedResourcesAsync();
+        await using var admin = await fixture.HostAsync();
+        await LoginAsync(admin, fixture.Admin);
+        await GrantAllAsync(admin, resources, fixture.Target.Id);
+        admin.RequestId = "acl-invalid";
+        foreach (var route in resources.Routes)
+        {
+            using var missing = await admin.SendAsync(HttpMethod.Put, route.Template.Replace("{" + route.Parameter + "}", Guid.NewGuid().ToString()),
+                """{"access":{"userIds":[],"groupIds":[]}}""");
+            await AssertErrorAsync(admin, missing, 404, "not_found");
+            foreach (var body in new[]
+            {
+                "{}", """{"access":null}""", """{"access":{"userIds":null,"groupIds":[]}}""",
+                """{"access":{"userIds":[],"groupIds":null}}""",
+                """{"access":{"userIds":["00000000-0000-0000-0000-000000000000"],"groupIds":[]}}""",
+                """{"access":{"userIds":[],"groupIds":["not-a-guid"]}}"""
+            })
+            {
+                using var invalid = await admin.SendAsync(HttpMethod.Put, route.Path, body);
+                await AssertErrorAsync(admin, invalid, 400, "validation_failed");
+            }
+            foreach (var body in new[]
+            {
+                JsonSerializer.Serialize(new { access = new { userIds = new[] { Guid.NewGuid() }, groupIds = Array.Empty<Guid>() } }),
+                JsonSerializer.Serialize(new { access = new { userIds = Array.Empty<Guid>(), groupIds = new[] { Guid.NewGuid() } } })
+            })
+            {
+                using var conflict = await admin.SendAsync(HttpMethod.Put, route.Path, body);
+                await AssertErrorAsync(admin, conflict, 409, "conflict");
+                Assert.DoesNotContain("23503", await conflict.Content.ReadAsStringAsync());
+            }
+        }
+        await AssertOldGrantsAsync(fixture, resources);
+    }
+
+    [PostgreSqlFact]
+    public async Task AclHttpAuditFailureRollsBackEveryResourceAndReturnsNoProviderDetails()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var resources = await fixture.SeedResourcesAsync();
+        await using var admin = await fixture.HostAsync();
+        await LoginAsync(admin, fixture.Admin);
+        await GrantAllAsync(admin, resources, fixture.Target.Id);
+        await using (var context = fixture.Database.CreateContext())
+            await context.Database.ExecuteSqlRawAsync("""
+                CREATE FUNCTION reject_http_acl_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'PRIVATE_PROVIDER_FAILURE'; END $$;
+                CREATE TRIGGER reject_http_acl_audit BEFORE INSERT ON audit_events
+                FOR EACH ROW EXECUTE FUNCTION reject_http_acl_audit();
+                """);
+        admin.RequestId = "acl-invalid";
+        foreach (var route in resources.Routes)
+        {
+            using var failed = await admin.SendAsync(HttpMethod.Put, route.Path, """{"access":{"userIds":[],"groupIds":[]}}""");
+            await AssertErrorAsync(admin, failed, 500, "internal_error");
+            Assert.DoesNotContain("PRIVATE_PROVIDER_FAILURE", await failed.Content.ReadAsStringAsync());
+        }
+        await AssertOldGrantsAsync(fixture, resources);
+    }
+
+    private static async Task GrantAllAsync(Host host, Resources resources, Guid userId)
+    {
+        foreach (var route in resources.Routes)
+        {
+            using var granted = await host.SendAsync(HttpMethod.Put, route.Path,
+                JsonSerializer.Serialize(new { access = new { userIds = new[] { userId }, groupIds = Array.Empty<Guid>() } }));
+            Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
+        }
+    }
+
+    private static async Task AssertOldGrantsAsync(Fixture fixture, Resources resources)
+    {
+        await using var check = fixture.Database.CreateContext();
+        Assert.Equal(fixture.Target.Id, (await check.AgentUserAccess.SingleAsync()).UserId);
+        Assert.Equal(fixture.Target.Id, (await check.KnowledgeSourceUserAccess.SingleAsync()).UserId);
+        Assert.Equal(fixture.Target.Id, (await check.DocumentUserAccess.SingleAsync()).UserId);
+        Assert.Equal(fixture.Target.Id, (await check.AuditUserAccess.SingleAsync()).UserId);
+        Assert.Equal(2, await check.AgentVersions.CountAsync());
+        Assert.Equal(2, (await check.KnowledgeSources.SingleAsync()).ChangeVersion);
+        Assert.Equal(2, (await check.Documents.SingleAsync()).AccessVersion);
+        Assert.False(await check.AuditEvents.AnyAsync(entry => entry.RequestId == "acl-invalid"));
+    }
+
+    private sealed record AclRoute(string Kind, string Template, string Parameter, Guid Id)
+    {
+        public string Path => Template.Replace("{" + Parameter + "}", Id.ToString());
+    }
+
+    private sealed record Resources(AgentVersion Agent, KnowledgeSource Source, Document Document, AuditEvent Event)
+    {
+        public AclRoute[] Routes =>
+        [
+            new("agent", "/api/admin/agents/{agentId}/access", "agentId", Agent.AgentId),
+            new("source", "/api/admin/knowledge-sources/{sourceId}/access", "sourceId", Source.Id),
+            new("document", "/api/admin/documents/{documentId}/access", "documentId", Document.Id),
+            new("audit", "/api/admin/audit-events/{eventId}/access", "eventId", Event.Id)
+        ];
+    }
+
     [PostgreSqlFact]
     public async Task RoleRoutePersistsAuditsRevokesCookiesAndProtectsLastAdministrator()
     {
@@ -164,6 +356,19 @@ public sealed class PostgresAccessAdministrationHttpTests
         public AppUser Target { get; } = User("user");
         public AppGroup Group { get; } = new() { Name = "Existing group" };
         public AppUser[] Users { get; private set; } = [];
+        public async Task<Resources> SeedResourcesAsync()
+        {
+            await using var context = Database.CreateContext();
+            var source = await new KnowledgeSourceService(new EfKnowledgeSourceStore(context)).SaveAsync(Admin.Id, null, "HTTP source", "", true, [], [], "acl-seed-source", default);
+            var agent = await new AgentConfigurationService(new EfAgentConfigurationStore(context)).SaveAsync(Admin.Id, null,
+                PostgresAgentConfigurationTests.Request([], [], [source.Id]), "acl-seed-agent", default);
+            var document = new Document { OwnerId = Admin.Id, RelativePath = "http-acl.txt", ContentHash = new string('a', 64) };
+            var audit = new AuditEvent { ActorUserId = Admin.Id, Action = "http.seed", EntityId = document.Id.ToString() };
+            context.Documents.Add(document);
+            context.AuditEvents.Add(audit);
+            await context.SaveChangesAsync();
+            return new(agent, source, document, audit);
+        }
         public static async Task<Fixture> CreateAsync()
         {
             var fixture = new Fixture(await Database.CreateAsync());
@@ -185,6 +390,7 @@ public sealed class PostgresAccessAdministrationHttpTests
         {
             services.AddScoped(_ => Database.CreateContext());
             services.AddScoped<IAccountStore, EfAccountStore>();
+            services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
             services.AddSingleton(new ApiFixtureOptions(true)); // Real commands must work even with fixture mode enabled.
         });
         private static AppUser User(string role) => new() { Username = "http-" + role, NormalizedUsername = ("http-" + role).ToUpperInvariant(), Role = role };
