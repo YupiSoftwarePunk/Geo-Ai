@@ -12,6 +12,30 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
 {
     public Task<bool> AnyUsersAsync(CancellationToken token) => database.Users.AnyAsync(token);
     public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => database.Users.SingleOrDefaultAsync(user => user.NormalizedUsername == name, token);
+    public async Task<IStoreTransaction> BeginLoginAsync(CancellationToken token)
+    {
+        var transaction = await database.Database.BeginTransactionAsync(token);
+        try
+        {
+            // Same table-before-row order as session creation, role changes and deletion.
+            await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN ROW EXCLUSIVE MODE", token);
+            return new StoreTransaction(transaction);
+        }
+        catch { await transaction.DisposeAsync(); throw; }
+    }
+
+    public async Task<AppUser?> FindForLoginAsync(string name, CancellationToken token)
+    {
+        if (database.Database.CurrentTransaction is null) throw new InvalidOperationException("Login requires a transaction.");
+        var user = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"NormalizedUsername\" = {name} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (user is null) return null;
+        // Authentication middleware may already have loaded this account before the lock was acquired.
+        foreach (var entry in database.ChangeTracker.Entries<AppUser>().Where(entry => entry.Entity.Id == user.Id).ToArray())
+            entry.State = EntityState.Detached;
+        database.Users.Attach(user);
+        return user;
+    }
     public async Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => await database.Users.FindAsync([id], token);
     public async Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => await database.Users.AsNoTracking().OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToListAsync(token);
     public async Task<bool> TryCreateAsync(AppUser user, CancellationToken token)
@@ -36,7 +60,9 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
 
     public async Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token)
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await using var transaction = database.Database.CurrentTransaction is null
+            ? await database.Database.BeginTransactionAsync(token) : null;
+        // Login can supply the outer transaction; direct callers retain the same atomic guard.
         // Acquire before any row/session write, in the same order as role changes/deletions.
         // Different accounts can log in concurrently; role changes wait and then revoke these sessions.
         await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN ROW EXCLUSIVE MODE", token);
@@ -45,7 +71,7 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         if (current is null || !SystemRoles.IsKnown(expectedRole) || current.Role != expectedRole) return false;
         database.AuthSessions.Add(session);
         await database.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
+        if (transaction is not null) await transaction.CommitAsync(token);
         return true;
     }
     public async Task SaveAsync(CancellationToken token) => await database.SaveChangesAsync(token);

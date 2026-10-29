@@ -57,7 +57,7 @@ public static class DocumentCommands
             var reader = new DocumentContentReader(options);
             var library = new FileDocumentLibrary(catalog, reader, new MaintenanceUser());
             var accounts = new AccountService(accountsStore, new EfChatStore(database), new UserPasswordHasher(),
-                new MaintenanceUser(), PaginationOptions.Default, library, options.Sessions, TimeProvider.System);
+                new MaintenanceUser(), PaginationOptions.Default, library, options.Sessions, TimeProvider.System, options.LoginProtection);
             var login = await accounts.LoginAsync(username, configuration["DOCUMENT_ADMIN_PASSWORD"]!, CancellationToken.None);
             if (login is null) { Console.Error.WriteLine("invalid_credentials"); return 3; }
             try

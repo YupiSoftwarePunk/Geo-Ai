@@ -108,7 +108,7 @@ public sealed class PostgresPermissionMatrixTests
         await context.SaveChangesAsync();
         // Only account/history paths are exercised; password verification and document IO are unused.
         var accounts = new AccountService(new EfAccountStore(context), new EfChatStore(context), null!,
-            new CurrentUser(fixture.Subject.Id), PaginationOptions.Default, null!, SessionLifetimeOptions.Default, TimeProvider.System);
+            new CurrentUser(fixture.Subject.Id), PaginationOptions.Default, null!, SessionLifetimeOptions.Default, TimeProvider.System, doc_reader.Application.Options.LoginProtectionOptions.Default);
         Assert.Null(await accounts.GetChatsAsync(fixture.Coworker.Id, new ListPageRequest(), default));
         Assert.Null(await accounts.GetMessagesAsync(fixture.Coworker.Id, colleagueChat.Id, new MessagePageRequest(), default));
         Assert.Null(await new EfChatStore(context).GetMessagesAsync(fixture.Subject.Id, colleagueChat.Id, null, 10, default));

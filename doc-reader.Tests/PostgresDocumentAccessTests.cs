@@ -200,7 +200,7 @@ public sealed class PostgresDocumentAccessTests
         Assert.Equal(document.Id, (await database.Documents.AsNoTracking().SingleAsync()).Id);
         Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var accounts = new AccountService(new EfAccountStore(database), new EfChatStore(database), new UserPasswordHasher(),
-            new CurrentUser(fixture.Admin.Id), PaginationOptions.Default, fixture.Library(database, fixture.Admin.Id), SessionLifetimeOptions.Default, TimeProvider.System);
+            new CurrentUser(fixture.Admin.Id), PaginationOptions.Default, fixture.Library(database, fixture.Admin.Id), SessionLifetimeOptions.Default, TimeProvider.System, doc_reader.Application.Options.LoginProtectionOptions.Default);
         Assert.Equal(DeleteAccountResult.OwnedDocuments, await accounts.DeleteAsync(fixture.Owner.Id, default));
     }
 

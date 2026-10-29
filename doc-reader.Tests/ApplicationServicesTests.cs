@@ -228,7 +228,7 @@ public sealed class ApplicationServicesTests
         Assert.Equal("admin", state.Users.Single().Role);
     }
 
-    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments(), SessionLifetimeOptions.Default, TimeProvider.System);
+    private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments(), SessionLifetimeOptions.Default, TimeProvider.System, LoginProtectionOptions.Default);
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
         new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
 
@@ -265,6 +265,12 @@ public sealed class ApplicationServicesTests
     }
 
     // A deterministic store for use-case tests; SQL semantics are exercised by the PostgreSQL smoke test.
+    private sealed class LoginTransaction : IStoreTransaction
+    {
+        public Task CommitAsync(CancellationToken token) => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     internal sealed class State : IAccountStore, IChatStore, ICurrentUser, IStoreTransaction
     {
         public Guid UserId { get; } = Guid.NewGuid();
@@ -280,6 +286,8 @@ public sealed class ApplicationServicesTests
         public CancellationToken LastSaveToken { get; private set; }
         public Task<bool> AnyUsersAsync(CancellationToken token) => Task.FromResult(Users.Count != 0);
         public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.NormalizedUsername == name));
+        public Task<IStoreTransaction> BeginLoginAsync(CancellationToken token) => Task.FromResult<IStoreTransaction>(new LoginTransaction());
+        public Task<AppUser?> FindForLoginAsync(string name, CancellationToken token) => FindByNameAsync(name, token);
         public Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.Id == id));
         public Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => ListUsersError is not null
             ? Task.FromException<IReadOnlyList<AppUser>>(ListUsersError)

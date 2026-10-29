@@ -65,6 +65,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
 {
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
     public SessionLifetimeOptions Sessions { get; init; } = SessionLifetimeOptions.Default;
+    public LoginProtectionOptions LoginProtection { get; init; } = LoginProtectionOptions.Default;
 
     public static BackendOptions Read(IConfiguration configuration, string contentRoot)
     {
@@ -100,7 +101,12 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
         {
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
-                (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1)))
+                (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1))),
+            LoginProtection = new(
+                ConfigurationValue.Integer(configuration, "AUTH_MAX_FAILED_ATTEMPTS", LoginProtectionOptions.Default.MaxFailedAttempts, 1),
+                TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_LOCKOUT_SECONDS", (int)LoginProtectionOptions.Default.LockoutDuration.TotalSeconds, 1)),
+                ConfigurationValue.Integer(configuration, "AUTH_LOGIN_RATE_LIMIT", LoginProtectionOptions.Default.RatePermitLimit, 1),
+                TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_LOGIN_RATE_WINDOW_SECONDS", (int)LoginProtectionOptions.Default.RateWindow.TotalSeconds, 1, int.MaxValue / 1000)))
         };
     }
 }

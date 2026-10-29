@@ -41,7 +41,7 @@ public sealed class SessionLifetimeTests
         var state = new ApplicationServicesTests.State();
         var clock = new MutableClock();
         var service = new AccountService(state, state, new UserPasswordHasher(), state, PaginationOptions.Default,
-            new ApplicationServicesTests.FakeDocuments(), new(TimeSpan.FromSeconds(90)), clock);
+            new ApplicationServicesTests.FakeDocuments(), new(TimeSpan.FromSeconds(90)), clock, LoginProtectionOptions.Default);
         await service.CreateAsync("test", "synthetic-test-password", "user", default);
         var login = (await service.LoginAsync("test", "synthetic-test-password", default))!;
         var session = Assert.Single(state.Sessions);

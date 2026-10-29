@@ -35,6 +35,7 @@ public static class DependencyInjection
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
         builder.Services.AddSingleton(backendOptions.Sessions);
+        builder.Services.AddSingleton(backendOptions.LoginProtection);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<GroupMembershipService>();
         builder.Services.AddScoped<UserRoleService>();
@@ -73,7 +74,7 @@ public static class DependencyInjection
             options.OnRejected = async (context, _) => await ApiErrors.WriteAsync(context.HttpContext, ApiErrors.RateLimitExceeded);
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = backendOptions.LoginProtection.RatePermitLimit, Window = backendOptions.LoginProtection.RateWindow, QueueLimit = 0 }));
         });
 
     }
