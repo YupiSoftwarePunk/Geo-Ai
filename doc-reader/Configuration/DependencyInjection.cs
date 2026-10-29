@@ -34,6 +34,7 @@ public static class DependencyInjection
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
+        builder.Services.AddScoped<GroupMembershipService>();
         builder.Services.AddDataProtection().SetApplicationName("doc-reader")
             .PersistKeysToFileSystem(new DirectoryInfo(backendOptions.Storage.KeyPath));
         builder.Services.AddAntiforgery(options =>
