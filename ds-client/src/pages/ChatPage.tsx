@@ -25,7 +25,7 @@ export const ChatPage = () => {
   const [chatId, setChatId] = useState<string>();
   const [prompt, setPrompt] = useState("");
   const [useDocuments, setUseDocuments] = useState(false);
-  const [contextTokens, setContextTokens] = useState(4096);
+  const [contextTokens, setContextTokens] = useState(1000000);
   const [messageBeingSent, setMessageBeingSent] = useState(false);
   const [streamingReply, setStreamingReply] = useState("");
   const [sendingPrompt, setSendingPrompt] = useState("");
@@ -351,9 +351,9 @@ export const ChatPage = () => {
             <input
               id="context-tokens"
               type="range"
-              min={1024}
-              max={4096}
-              step={1024}
+              min={1000}
+              max={1000000}
+              step={1000}
               value={contextTokens}
               onChange={(event) => setContextTokens(Number(event.target.value))}
               disabled={busy}
