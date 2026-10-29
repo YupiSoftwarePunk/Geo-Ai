@@ -60,8 +60,7 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
             user.PasswordHash = passwords.Hash(user, password);
         var expiry = DateTime.UtcNow.AddHours(8);
         var session = new AuthSession { UserId = user.Id, ExpiresAtUtc = expiry };
-        store.AddSession(session);
-        await store.SaveAsync(token);
+        if (!await store.TryCreateSessionAsync(session, user.Role, token)) return null;
         return new AccountLogin(ToResponse(user), session.Id, expiry);
     }
 

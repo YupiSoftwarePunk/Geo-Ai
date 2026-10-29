@@ -35,6 +35,7 @@ public static class DependencyInjection
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
         builder.Services.AddScoped<GroupMembershipService>();
+        builder.Services.AddScoped<UserRoleService>();
         builder.Services.AddDataProtection().SetApplicationName("doc-reader")
             .PersistKeysToFileSystem(new DirectoryInfo(backendOptions.Storage.KeyPath));
         builder.Services.AddAntiforgery(options =>

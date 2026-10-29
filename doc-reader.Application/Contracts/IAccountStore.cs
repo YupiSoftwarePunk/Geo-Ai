@@ -10,7 +10,7 @@ public interface IAccountStore
     Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token);
     Task<bool> TryCreateAsync(AppUser user, CancellationToken token);
     Task CreateInitialAdminAsync(AppUser admin, CancellationToken token);
-    void AddSession(AuthSession session);
+    Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token);
     Task SaveAsync(CancellationToken token);
     Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token);
     Task RevokeSessionAsync(Guid sessionId, CancellationToken token);

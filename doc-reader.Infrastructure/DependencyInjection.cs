@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
         services.AddScoped<IAuditStore, EfAuditStore>();
         services.AddScoped<IGroupMembershipStore, EfGroupMembershipStore>();
+        services.AddScoped<IUserRoleStore, EfUserRoleStore>();
         services.AddSingleton<IDocumentContentReader, DocumentContentReader>();
         services.AddSingleton<IDocumentScopeValidator, DocumentScopeValidator>();
         services.AddScoped<IChatStore, EfChatStore>();

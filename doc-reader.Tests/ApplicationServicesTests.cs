@@ -164,6 +164,16 @@ public sealed class ApplicationServicesTests
     }
 
     [Fact]
+    public async Task LoginCannotSucceedWhenSessionCreationIsRejected()
+    {
+        var state = new State { RejectNewSessions = true };
+        var service = Accounts(state);
+        await service.CreateAsync("test", "valid-test-password", "user", default);
+        Assert.Null(await service.LoginAsync("test", "valid-test-password", default));
+        Assert.Empty(state.Sessions);
+    }
+
+    [Fact]
     public async Task OwnAccountAndLastAdministratorCannotBeDeleted()
     {
         var state = new State();
@@ -276,7 +286,13 @@ public sealed class ApplicationServicesTests
             : Task.FromResult<IReadOnlyList<AppUser>>(Users.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
         public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
         public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
-        public void AddSession(AuthSession session) => Sessions.Add(session);
+        public bool RejectNewSessions { get; init; }
+        public Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token)
+        {
+            if (RejectNewSessions || !Users.Any(user => user.Id == session.UserId && user.Role == expectedRole)) return Task.FromResult(false);
+            Sessions.Add(session);
+            return Task.FromResult(true);
+        }
         public Task SaveAsync(CancellationToken token) { LastSaveToken = token; return Task.CompletedTask; }
         public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) => Task.FromResult(Sessions.Any(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now));
         public Task RevokeSessionAsync(Guid sessionId, CancellationToken token) { Sessions.RemoveAll(session => session.Id == sessionId); return Task.CompletedTask; }

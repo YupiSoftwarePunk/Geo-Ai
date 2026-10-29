@@ -34,7 +34,20 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         await transaction.CommitAsync(token);
     }
 
-    public void AddSession(AuthSession session) => database.AuthSessions.Add(session);
+    public async Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        // Acquire before any row/session write, in the same order as role changes/deletions.
+        // Different accounts can log in concurrently; role changes wait and then revoke these sessions.
+        await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN ROW EXCLUSIVE MODE", token);
+        var current = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {session.UserId} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (current is null || !SystemRoles.IsKnown(expectedRole) || current.Role != expectedRole) return false;
+        database.AuthSessions.Add(session);
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return true;
+    }
     public async Task SaveAsync(CancellationToken token) => await database.SaveChangesAsync(token);
     public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) =>
         database.AuthSessions.AsNoTracking().AnyAsync(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now, token);
