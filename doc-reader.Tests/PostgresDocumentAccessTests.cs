@@ -249,7 +249,8 @@ public sealed class PostgresDocumentAccessTests
             Assert.DoesNotContain("Password=", output);
         }
         await using var database = fixture.Database.CreateContext();
-        Assert.All(await database.AuditEvents.ToArrayAsync(), entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));
+        Assert.All(await database.AuditEvents.Where(entry => entry.EntityType != "authentication").ToArrayAsync(), entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));
+        Assert.All(await database.AuditEvents.Where(entry => entry.Action == "authentication.login_failed").ToArrayAsync(), entry => Assert.Null(entry.ActorUserId));
         Assert.Empty(await database.DocumentKnowledgeSources.ToArrayAsync());
         Assert.Empty(await database.AuthSessions.ToArrayAsync());
     }

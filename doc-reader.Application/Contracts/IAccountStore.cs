@@ -14,8 +14,9 @@ public interface IAccountStore
     Task CreateInitialAdminAsync(AppUser admin, CancellationToken token);
     Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token);
     Task SaveAsync(CancellationToken token);
+    void AddAuthenticationEvent(AuditEvent entry);
     Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token);
-    Task RevokeSessionAsync(Guid sessionId, CancellationToken token);
+    Task RevokeSessionAsync(Guid sessionId, CancellationToken token, string? requestId = null, DateTime? occurredAtUtc = null);
     Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token);
     Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token);
     Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token);

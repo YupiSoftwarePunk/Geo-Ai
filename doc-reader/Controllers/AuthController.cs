@@ -14,7 +14,7 @@ namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(AccountService accounts) : ControllerBase
+public sealed class AuthController(AccountService accounts, ILogger<AuthController> logger) : ControllerBase
 {
     [AllowAnonymous, HttpGet("csrf")]
     [EndpointSummary("Получить CSRF-токен и соответствующую cookie")]
@@ -31,9 +31,12 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<UserResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
-        var login = await accounts.LoginAsync(request.Username, request.Password, cancellationToken);
+        var login = await accounts.LoginAsync(request.Username, request.Password, cancellationToken, HttpContext.TraceIdentifier);
         if (login is null)
+        {
+            logger.LogInformation(new EventId(5002, "LocalLoginFailed"), "Local login failed. RequestId {RequestId}", HttpContext.TraceIdentifier);
             return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidCredentials);
+        }
         var user = login.User;
         var identity = new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -43,6 +46,7 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
         ], CookieAuthenticationDefaults.AuthenticationScheme);
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
             new ClaimsPrincipal(identity), new AuthenticationProperties { ExpiresUtc = login.ExpiresAtUtc });
+        logger.LogInformation(new EventId(5001, "LocalLoginSucceeded"), "Local login succeeded. RequestId {RequestId}", HttpContext.TraceIdentifier);
         return Ok(user);
     }
 
@@ -60,8 +64,9 @@ public sealed class AuthController(AccountService accounts) : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
-        await accounts.LogoutAsync(cancellationToken);
+        await accounts.LogoutAsync(cancellationToken, HttpContext.TraceIdentifier);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        logger.LogInformation(new EventId(5003, "LocalLogout"), "Local logout completed. RequestId {RequestId}", HttpContext.TraceIdentifier);
         return NoContent();
     }
 }

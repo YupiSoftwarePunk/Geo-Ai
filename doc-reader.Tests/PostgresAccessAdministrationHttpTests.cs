@@ -242,7 +242,7 @@ public sealed class PostgresAccessAdministrationHttpTests
         {
             Assert.Equal("knowledge_admin", (await context.Users.SingleAsync(item => item.Id == fixture.Target.Id)).Role);
             Assert.False(await context.AuthSessions.AnyAsync(session => session.UserId == fixture.Target.Id));
-            var audit = await context.AuditEvents.SingleAsync();
+            var audit = await context.AuditEvents.SingleAsync(entry => entry.Action == "user.role_changed");
             Assert.Equal("user.role_changed", audit.Action); Assert.Equal(admin.RequestId, audit.RequestId);
             Assert.Equal(fixture.Admin.Id, audit.ActorUserId);
         }
@@ -320,7 +320,7 @@ public sealed class PostgresAccessAdministrationHttpTests
         await using var context = fixture.Database.CreateContext();
         Assert.Equal("user", (await context.Users.SingleAsync(item => item.Id == fixture.Target.Id)).Role);
         Assert.Empty(await context.GroupMemberships.ToArrayAsync());
-        Assert.Empty(await context.AuditEvents.ToArrayAsync());
+        Assert.All(await context.AuditEvents.ToArrayAsync(), entry => Assert.Equal("authentication.login_succeeded", entry.Action));
     }
 
     private static async Task LoginAsync(Host host, AppUser user)

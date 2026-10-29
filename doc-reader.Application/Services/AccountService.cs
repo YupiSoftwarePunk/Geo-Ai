@@ -39,13 +39,17 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         await store.CreateInitialAdminAsync(CreateUser(username, password, SystemRoles.SystemAdmin), token);
     }
 
-    public async Task<AccountLogin?> LoginAsync(string username, string password, CancellationToken token)
+    public async Task<AccountLogin?> LoginAsync(string username, string password, CancellationToken token, string? requestId = null)
     {
+        requestId ??= Guid.NewGuid().ToString("N");
         await using var transaction = await store.BeginLoginAsync(token);
         var user = await store.FindForLoginAsync(username.Trim().ToUpperInvariant(), token);
         if (user is null || !SystemRoles.IsKnown(user.Role) || user.LockoutEndUtc > clock.GetUtcNow().UtcDateTime)
         {
             passwords.VerifyDummy(password);
+            store.AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.LoginFailed, user?.Id, clock.GetUtcNow().UtcDateTime, requestId));
+            await store.SaveAsync(token);
+            await transaction.CommitAsync(token);
             return null;
         }
         var verification = passwords.Verify(user, password);
@@ -55,8 +59,10 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
             {
                 user.LockoutEndUtc = clock.GetUtcNow().UtcDateTime.Add(loginProtection.LockoutDuration);
                 user.FailedLoginAttempts = 0;
+                store.AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.AccountLocked, user.Id, clock.GetUtcNow().UtcDateTime, requestId));
             }
             else user.FailedLoginAttempts++;
+            store.AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.LoginFailed, user.Id, clock.GetUtcNow().UtcDateTime, requestId));
             await store.SaveAsync(token);
             await transaction.CommitAsync(token);
             return null;
@@ -68,6 +74,7 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         var now = clock.GetUtcNow().UtcDateTime;
         var expiry = now.Add(sessions.Lifetime);
         var session = new AuthSession { UserId = user.Id, ExpiresAtUtc = expiry };
+        store.AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.LoginSucceeded, user.Id, now, requestId));
         if (!await store.TryCreateSessionAsync(session, user.Role, token)) return null;
         await transaction.CommitAsync(token);
         return new AccountLogin(ToResponse(user), session.Id, expiry);
@@ -85,7 +92,8 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         var user = await store.FindByIdAsync(currentUser.UserId, token);
         return user is null ? null : ToResponse(user);
     }
-    public Task LogoutAsync(CancellationToken token) => store.RevokeSessionAsync(currentUser.SessionId, token);
+    public Task LogoutAsync(CancellationToken token, string? requestId = null) =>
+        store.RevokeSessionAsync(currentUser.SessionId, token, requestId, clock.GetUtcNow().UtcDateTime);
     public async Task<PageResult<UserResponse>> ListAsync(ListPageRequest page, CancellationToken token)
     {
         var limit = pagination.GetLimit(page.Limit);

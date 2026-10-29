@@ -2,6 +2,7 @@ using doc_reader.Infrastructure.Persistence;
 using doc_reader.Domain.Entities;
 using doc_reader.Domain.Authorization;
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
@@ -75,10 +76,20 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         return true;
     }
     public async Task SaveAsync(CancellationToken token) => await database.SaveChangesAsync(token);
+    public void AddAuthenticationEvent(AuditEvent entry) => database.AuditEvents.Add(entry);
     public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) =>
         database.AuthSessions.AsNoTracking().AnyAsync(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now, token);
-    public async Task RevokeSessionAsync(Guid sessionId, CancellationToken token) =>
-        await database.AuthSessions.Where(session => session.Id == sessionId).ExecuteDeleteAsync(token);
+    public async Task RevokeSessionAsync(Guid sessionId, CancellationToken token, string? requestId = null, DateTime? occurredAtUtc = null)
+    {
+        await using var transaction = await BeginLoginAsync(token);
+        var session = await database.AuthSessions.FromSqlInterpolated($"SELECT * FROM auth_sessions WHERE \"Id\" = {sessionId} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (session is null) return;
+        await database.AuthSessions.Where(item => item.Id == sessionId).ExecuteDeleteAsync(token);
+        AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.Logout, session.UserId, occurredAtUtc ?? DateTime.UtcNow, requestId));
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
 
     public async Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token)
     {

@@ -279,6 +279,7 @@ public sealed class ApplicationServicesTests
         public List<AuthSession> Sessions { get; } = [];
         public List<Chat> Chats { get; } = [];
         public List<ChatMessage> Messages { get; } = [];
+        public List<AuditEvent> AuthenticationEvents { get; } = [];
         public Exception? ListUsersError { get; set; }
         public int DeletionTransactions { get; private set; }
         public bool TransactionCommitted { get; private set; }
@@ -302,8 +303,16 @@ public sealed class ApplicationServicesTests
             return Task.FromResult(true);
         }
         public Task SaveAsync(CancellationToken token) { LastSaveToken = token; return Task.CompletedTask; }
+        public void AddAuthenticationEvent(AuditEvent entry) => AuthenticationEvents.Add(entry);
         public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) => Task.FromResult(Sessions.Any(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now));
-        public Task RevokeSessionAsync(Guid sessionId, CancellationToken token) { Sessions.RemoveAll(session => session.Id == sessionId); return Task.CompletedTask; }
+        public Task RevokeSessionAsync(Guid sessionId, CancellationToken token, string? requestId = null, DateTime? occurredAtUtc = null)
+        {
+            var session = Sessions.SingleOrDefault(item => item.Id == sessionId);
+            if (session is not null)
+                AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.Logout, session.UserId, occurredAtUtc ?? DateTime.UtcNow, requestId));
+            Sessions.RemoveAll(item => item.Id == sessionId);
+            return Task.CompletedTask;
+        }
         public Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token) { DeletionTransactions++; return Task.FromResult<IStoreTransaction>(this); }
         public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) => FindByIdAsync(id, token);
         public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => Task.FromResult(Users.Any(user => user.Id != id && user.Role == "admin"));

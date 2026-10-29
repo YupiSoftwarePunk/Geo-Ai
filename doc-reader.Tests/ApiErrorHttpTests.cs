@@ -217,7 +217,8 @@ public sealed class ApiErrorHttpTests
 
         public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null,
             doc_reader.Application.Options.SessionLifetimeOptions? sessionLifetime = null,
-            doc_reader.Application.Options.LoginProtectionOptions? loginProtection = null)
+            doc_reader.Application.Options.LoginProtectionOptions? loginProtection = null,
+            ILoggerProvider? logProvider = null, bool requireHttps = false)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
@@ -225,7 +226,8 @@ public sealed class ApiErrorHttpTests
                 Storage = new StorageOptions(Path.Combine(directory, "documents"), Path.Combine(directory, "keys")),
                 Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default,
                 Sessions = sessionLifetime ?? doc_reader.Application.Options.SessionLifetimeOptions.Default,
-                LoginProtection = loginProtection ?? doc_reader.Application.Options.LoginProtectionOptions.Default
+                LoginProtection = loginProtection ?? doc_reader.Application.Options.LoginProtectionOptions.Default,
+                RequireHttps = requireHttps
             };
             options.Storage.Prepare();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
@@ -242,6 +244,7 @@ public sealed class ApiErrorHttpTests
             if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
             configureServices?.Invoke(builder.Services);
             builder.Logging.ClearProviders();
+            if (logProvider is not null) builder.Logging.AddProvider(logProvider).AddFilter((_, _) => true);
             var app = builder.Build();
             app.UseBackend();
             app.MapControllers();
@@ -249,7 +252,9 @@ public sealed class ApiErrorHttpTests
             app.MapGet("/tests/throw", (Func<IResult>)(() => throw new InvalidOperationException("SYNTHETIC_SECRET"))).ExcludeFromDescription();
             app.MapGet("/tests/large", (Func<IResult>)(() => throw new BadHttpRequestException("SYNTHETIC_SECRET", 413))).ExcludeFromDescription();
             await app.StartAsync();
-            return new TestHost(app, app.GetTestClient(), directory, state, generator);
+            var client = app.GetTestClient();
+            if (requireHttps) client.BaseAddress = new Uri("https://localhost");
+            return new TestHost(app, client, directory, state, generator);
         }
 
         public async Task LoginAsync(string role = "admin")

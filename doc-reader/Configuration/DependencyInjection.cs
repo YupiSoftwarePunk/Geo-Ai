@@ -51,6 +51,7 @@ public static class DependencyInjection
             options.HeaderName = "X-CSRF-TOKEN";
             options.Cookie.Name = "doc-reader.csrf";
             options.Cookie.SameSite = SameSiteMode.Strict;
+            options.Cookie.SecurePolicy = backendOptions.RequireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         });
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
         {
