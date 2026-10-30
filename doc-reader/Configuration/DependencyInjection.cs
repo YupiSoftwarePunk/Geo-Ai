@@ -42,6 +42,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<AgentConfigurationService>();
         builder.Services.AddScoped<KnowledgeSourceService>();
         builder.Services.AddScoped<DocumentCatalogService>();
+        builder.Services.AddScoped<DocumentDownloadService>();
         builder.Services.AddScoped<AuditService>();
         builder.Services.AddScoped<DepartmentService>();
         builder.Services.AddDataProtection().SetApplicationName("doc-reader")

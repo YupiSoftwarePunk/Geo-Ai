@@ -43,7 +43,7 @@
 | GET | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
 | GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
 | GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
-| GET | `/api/documents/{documentId}/download` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/documents/{documentId}/download` | real | user, department_head, knowledge_admin, admin | ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла |
 | GET | `/api/documents/{documentId}` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/documents` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/jobs/{jobId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |

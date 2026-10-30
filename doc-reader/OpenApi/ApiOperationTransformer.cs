@@ -127,6 +127,15 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });
 
+        if (action.ControllerName == "Documents" && action.ActionName == "Download")
+        {
+            var success = operation.Responses["200"];
+            success.Content!["application/octet-stream"].Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+            success.Headers!["Content-Disposition"] = Header("attachment; безопасное имя файла без каталогов.", new OpenApiSchema { Type = JsonSchemaType.String });
+            success.Headers["X-Content-Type-Options"] = Header("nosniff", new OpenApiSchema { Type = JsonSchemaType.String });
+            operation.Description += " Исходные байты зарегистрированного документа; повторная проверка прав и хэша перед выдачей. Закрытый/отсутствующий/изменённый файл — 404/not_found; недоступное хранилище — 503/service_unavailable. Кэширование, Range и условная выдача без повторной авторизации не используются.";
+        }
+
         if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))
             operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
                 (action.ControllerName == "Chats"
@@ -184,7 +193,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         415 => "Неподдерживаемый Content-Type: unsupported_media_type.",
         429 => "Лимит попыток входа: rate_limit_exceeded.",
         501 => "Маршрут зарегистрирован, бизнес-логика не реализована и режим фикстур выключен: not_implemented.",
-        503 => "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+        503 => "Хранилище, зависимости или генерация недоступны: service_unavailable / dependencies_unavailable / chat_generation_failed / query_failed.",
         _ => "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются."
     };
 }

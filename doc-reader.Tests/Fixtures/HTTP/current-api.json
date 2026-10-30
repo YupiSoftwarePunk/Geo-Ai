@@ -1031,6 +1031,35 @@
       }
     },
     {
+      "id": "documents.download-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/documents/{documentId}/download",
+      "operationId": "Documents_Download",
+      "request": {
+        "method": "GET",
+        "path": "/api/documents/40000000-0000-0000-0000-000000000001/download",
+        "headers": {
+          "X-Request-ID": "fixture-documents-download-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-download-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-documents-download-not-found"
+        }
+      }
+    },
+    {
       "id": "chats.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/chats/{chatId}",

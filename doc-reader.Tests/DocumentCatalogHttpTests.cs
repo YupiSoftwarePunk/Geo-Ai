@@ -37,6 +37,6 @@ public sealed class DocumentCatalogHttpTests
         Assert.False(HttpContractSchema.IsValid(status, JsonValue.Create("not_a_status")));
         var stubs = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/fixtures.json"))!;
         Assert.Null(stubs["paths"]!["/api/documents"]);
-        Assert.NotNull(stubs["paths"]!["/api/documents/{documentId}/download"]);
+        Assert.Null(stubs["paths"]!["/api/documents/{documentId}/download"]);
     }
 }

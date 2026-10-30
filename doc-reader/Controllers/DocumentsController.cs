@@ -1,4 +1,3 @@
-using doc_reader.Api.Fixtures;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Documents;
 using doc_reader.Application.DTO.Pagination;
@@ -11,13 +10,14 @@ using doc_reader.Application.Options;
 using doc_reader.Application.DTO.Errors;
 using doc_reader.Api.Errors;
 using doc_reader.Api.Pagination;
+using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
 [Authorize(Policy = Permissions.ReadAssignedDocuments)]
 [Route("api/documents")]
-public sealed class DocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
+public sealed class DocumentsController(DocumentCatalogService documents, DocumentDownloadService downloads, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
     [HttpGet]
     [EndpointSummary("Получить страницу доступных документов")]
@@ -40,9 +40,22 @@ public sealed class DocumentsController(ApiFixtureResponses fixtures, DocumentCa
     }
 
     [HttpGet("{documentId}/download")]
-    [ApiExplorerSettings(GroupName = "fixtures")]
-    [FixtureEndpoint("Documents_Download", Download = true)]
-    [EndpointSummary("Заглушка: Documents Download")]
-    [ProducesResponseType<string>(200, "text/plain")]
-    public IActionResult Download([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [EndpointSummary("Скачать доступный зарегистрированный документ")]
+    [ProducesResponseType<byte[]>(200, "application/octet-stream")]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Download([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        try
+        {
+            var file = await downloads.DownloadAsync(currentUser.UserId, documentId, token);
+            if (file is null) return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound);
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return File(file.Content, "application/octet-stream", file.FileName, enableRangeProcessing: false);
+        }
+        catch (DocumentFileUnavailableException)
+        {
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable);
+        }
+    }
 }

@@ -5,12 +5,12 @@ using doc_reader.Domain.Entities;
 
 namespace doc_reader.Tests;
 
-internal sealed class EmptyDocumentCatalogStore : IDocumentCatalogStore
+internal class EmptyDocumentCatalogStore : IDocumentCatalogStore
 {
     public Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token) => Task.FromResult<IReadOnlyList<Document>>([]);
     public Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<DocumentCatalogEntry>>([]);
-    public Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token) => Task.FromResult<DocumentCatalogEntry?>(null);
-    public Task ValidateAsync(Guid userId, IReadOnlyList<SourceDocument> documents, CancellationToken token) => documents.Count == 0 ? Task.CompletedTask : throw new ResourceAccessDeniedException();
+    public virtual Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token) => Task.FromResult<DocumentCatalogEntry?>(null);
+    public virtual Task ValidateAsync(Guid userId, IReadOnlyList<SourceDocument> documents, CancellationToken token) => documents.Count == 0 ? Task.CompletedTask : throw new ResourceAccessDeniedException();
     public Task EnsureReadableAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken token) => ids.Count == 0 ? Task.CompletedTask : throw new ResourceAccessDeniedException();
     public Task<bool> IsSystemAdministratorAsync(Guid userId, CancellationToken token) => Task.FromResult(false);
     public Task RegisterAsync(Guid actorId, Document document, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
