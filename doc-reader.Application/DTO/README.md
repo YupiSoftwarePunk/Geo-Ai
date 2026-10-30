@@ -133,3 +133,9 @@ pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-health.ps1
 ### Источники знаний
 
 KnowledgeSourceResponse содержит id, name, description, isEnabled и access. SaveKnowledgeSourceRequest создаёт источник с явными назначениями пользователей/групп; UpdateKnowledgeSourceRequest меняет только name, description и isEnabled. Имя непустое, description может быть пустой строкой, isEnabled обязателен в JSON. Изменение access выполняется отдельным SetKnowledgeSourceAccessRequest; лишнее поле access при обновлении метаданных не меняет назначения.
+
+### HTTP заданий обработки
+
+ProcessingJobResponse используется реальными GET /api/jobs и /api/jobs/{jobId}, POST /api/admin/jobs и /api/admin/jobs/retry. CreateProcessingJobRequest содержит documentId и необязательный nullable knowledgeSourceId (непустой UUID при указании). Без явного источника постановка разрешена только при одном доступном включённом источнике документа; неоднозначность даёт 409. RetryProcessingJobRequest содержит jobId последней failed-попытки. Возвращаются новый ID и queued с Location, без обещания автоматического исполнения.
+
+Автор, attempt, даты, внутренний claimToken, хэши и состояние не задаются клиентом. DTO не выдаёт claimToken, путь, фрагменты и provider exception; коды предупреждений/ошибок общие с каталогом документов через ProcessingResultMapper. Доступ к статусу ограничен ролью управляющего и текущим назначением источника/связью документа, независимо от читательского ACL. Фоновый worker и HTTP refresh документа остаются отдельной работой.

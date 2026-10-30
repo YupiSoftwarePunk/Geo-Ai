@@ -1361,6 +1361,131 @@
       }
     },
     {
+      "id": "jobs.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/jobs",
+      "operationId": "Jobs_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/jobs?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "jobs.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/jobs/{jobId}",
+      "operationId": "Jobs_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/jobs/90000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-jobs-not-found"
+        }
+      }
+    },
+    {
+      "id": "jobs.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/jobs",
+      "operationId": "AdminJobs_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/jobs",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-jobs-invalid-create",
+          "errors": {
+            "documentId": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "jobs.retry-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/jobs/retry",
+      "operationId": "AdminJobs_Retry",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/jobs/retry",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-retry-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "jobId": "90000000-0000-0000-0000-000000000001"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-retry-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-jobs-retry-not-found"
+        }
+      }
+    },
+    {
       "id": "sources.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",

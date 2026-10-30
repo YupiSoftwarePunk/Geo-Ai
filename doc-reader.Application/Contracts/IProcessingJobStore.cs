@@ -5,7 +5,9 @@ namespace doc_reader.Application.Contracts;
 
 public interface IProcessingJobStore
 {
-    Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid sourceId, Guid? retryJobId, string requestId, CancellationToken token);
+    Task<IReadOnlyList<ProcessingJob>> ListManagedAsync(Guid actorId, int offset, int limit, CancellationToken token);
+    Task<ProcessingJob?> FindManagedAsync(Guid actorId, Guid jobId, CancellationToken token);
+    Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, CancellationToken token);
     Task<ProcessingJobClaim?> ClaimNextAsync(CancellationToken token);
     Task<ProcessingJob> CompleteAsync(ProcessingJobClaim claim, ProcessingFailure? failure, IReadOnlyList<ProcessingWarning> warnings,
         int? indexedFragments, string? observedContentHash, string? observedExtractionKey, CancellationToken token);

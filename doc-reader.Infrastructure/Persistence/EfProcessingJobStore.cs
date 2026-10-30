@@ -13,6 +13,34 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
 {
     private static readonly string[] ManagerRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ManageAssignedKnowledge)).ToArray();
 
+    // Management metadata is independent of document-content ACL; current source assignment is mandatory.
+    private IQueryable<ProcessingJob> Managed(Guid actorId) => database.ProcessingJobs.AsNoTracking().Where(job =>
+        database.Users.Any(actor => actor.Id == actorId && ManagerRoles.Contains(actor.Role)) &&
+        database.DocumentKnowledgeSources.Any(link => link.DocumentId == job.DocumentId && link.KnowledgeSourceId == job.KnowledgeSourceId) &&
+        database.KnowledgeSources.Any(source => source.Id == job.KnowledgeSourceId &&
+            (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
+                database.GroupMemberships.Any(member => member.UserId == actorId && member.GroupId == access.GroupId)))))
+        .Select(job => new ProcessingJob
+        {
+            Id = job.Id,
+            DocumentId = job.DocumentId,
+            KnowledgeSourceId = job.KnowledgeSourceId,
+            Kind = job.Kind,
+            Status = job.Status,
+            Attempt = job.Attempt,
+            CreatedAtUtc = job.CreatedAtUtc,
+            StartedAtUtc = job.StartedAtUtc,
+            FinishedAtUtc = job.FinishedAtUtc,
+            Warnings = job.Warnings,
+            Failure = job.Failure
+        });
+
+    public async Task<IReadOnlyList<ProcessingJob>> ListManagedAsync(Guid actorId, int offset, int limit, CancellationToken token) =>
+        await Managed(actorId).OrderByDescending(job => job.CreatedAtUtc).ThenBy(job => job.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+
+    public Task<ProcessingJob?> FindManagedAsync(Guid actorId, Guid jobId, CancellationToken token) =>
+        Managed(actorId).SingleOrDefaultAsync(job => job.Id == jobId, token);
+
     private Task<bool> CanManageAsync(Guid? actorId, Guid documentId, Guid sourceId, CancellationToken token) =>
         database.Documents.AnyAsync(document => document.Id == documentId && document.IsEnabled &&
             document.KnowledgeSources.Any(link => link.KnowledgeSourceId == sourceId) &&
@@ -21,26 +49,37 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
                 (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
                     database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == actorId)))), token);
 
-    public async Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid sourceId, Guid? retryJobId, string requestId, CancellationToken token)
+    public async Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         // Serializes attempts for one document; no external IO is performed in this transaction.
         var document = await database.Documents.FromSqlInterpolated($"SELECT * FROM documents WHERE \"Id\" = {documentId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(token) ?? throw new ResourceAccessDeniedException();
-        await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, sourceId, token);
-        if (!await CanManageAsync(actorId, documentId, sourceId, token)) throw new ResourceAccessDeniedException();
+        if (!document.IsEnabled) throw new ResourceAccessDeniedException();
+        var sources = await database.KnowledgeSources.Where(source => source.IsEnabled &&
+            (!sourceId.HasValue || source.Id == sourceId.Value) &&
+            database.DocumentKnowledgeSources.Any(link => link.DocumentId == documentId && link.KnowledgeSourceId == source.Id) &&
+            database.Users.Any(actor => actor.Id == actorId && ManagerRoles.Contains(actor.Role)) &&
+            (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
+                database.GroupMemberships.Any(member => member.UserId == actorId && member.GroupId == access.GroupId))))
+            .OrderBy(source => source.Id).Select(source => source.Id).Take(2).ToArrayAsync(token);
+        if (sources.Length == 0) throw new ResourceAccessDeniedException();
+        if (sources.Length > 1) throw new ProcessingJobConflictException();
+        var selectedSourceId = sources.Single();
+        await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, selectedSourceId, token);
+        if (!await CanManageAsync(actorId, documentId, selectedSourceId, token)) throw new ResourceAccessDeniedException();
         if (document.ExtractionKey is null || !await database.DocumentFragments.AnyAsync(fragment => fragment.DocumentId == documentId &&
                 fragment.ContentHash == document.ContentHash && fragment.ExtractionKey == document.ExtractionKey, token))
             throw new ProcessingJobConflictException();
         var previous = await database.ProcessingJobs.AsNoTracking().Where(job => job.DocumentId == documentId)
             .OrderByDescending(job => job.Attempt).FirstOrDefaultAsync(token);
         if (previous?.Status is ProcessingJobState.Queued or ProcessingJobState.Processing ||
-            retryJobId.HasValue && (previous?.Id != retryJobId || previous.Status != ProcessingJobState.Failed || previous.KnowledgeSourceId != sourceId))
+            retryJobId.HasValue && (previous?.Id != retryJobId || previous.Status != ProcessingJobState.Failed || previous.KnowledgeSourceId != selectedSourceId))
             throw new ProcessingJobConflictException();
         var job = new ProcessingJob
         {
             DocumentId = documentId,
-            KnowledgeSourceId = sourceId,
+            KnowledgeSourceId = selectedSourceId,
             RequestedByUserId = actorId,
             PreviousJobId = previous?.Id,
             Attempt = checked((previous?.Attempt ?? 0) + 1),

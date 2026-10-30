@@ -31,32 +31,10 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         var job = entry.LastJob;
         return new(document.Id, document.FileName?.Replace('\\', '/').Split('/').Last(), document.Id.ToString(),
             document.MediaType, document.SizeBytes, document.ModifiedAtUtc.HasValue ? new DateTimeOffset(document.ModifiedAtUtc.Value) : null,
-            document.OwnerId, null, document.ContentHash, document.IsEnabled, job?.Status switch
-            {
-                null => null,
-                ProcessingJobState.Queued => ProcessingStatus.Queued,
-                ProcessingJobState.Processing => ProcessingStatus.Processing,
-                ProcessingJobState.Succeeded => ProcessingStatus.Succeeded,
-                ProcessingJobState.SucceededWithWarnings => ProcessingStatus.SucceededWithWarnings,
-                _ => ProcessingStatus.Failed
-            }, job?.Id, job?.Warnings.Select(warning => warning switch
-            {
-                nameof(ProcessingWarning.ExtractionWarning) => new ProcessingIssue("extraction_warning", "При извлечении текста возникло предупреждение."),
-                nameof(ProcessingWarning.MissingLocationMetadata) => new ProcessingIssue("missing_location_metadata", "Нет сведений о странице или разделе."),
-                _ => new ProcessingIssue("processing_warning", "Обработка завершилась с предупреждением.")
-            }).Distinct().ToArray() ?? [], job?.Failure is null ? null : Failure(job.Failure.Value));
+            document.OwnerId, null, document.ContentHash, document.IsEnabled, job is null ? null : ProcessingResultMapper.Status(job.Status),
+            job?.Id, job?.Warnings.Select(ProcessingResultMapper.Warning).Distinct().ToArray() ?? [],
+            job?.Failure is null ? null : ProcessingResultMapper.Failure(job.Failure.Value));
     }
-
-    private static ProcessingIssue Failure(ProcessingFailure failure) => failure switch
-    {
-        ProcessingFailure.ExtractionFailed => new("extraction_failed", "Не удалось извлечь текст."),
-        ProcessingFailure.NoReadableText => new("no_readable_text", "В документе нет доступного текста."),
-        ProcessingFailure.DocumentChanged => new("document_changed", "Документ изменился во время обработки."),
-        ProcessingFailure.AccessRevoked => new("access_revoked", "Доступ для обработки отозван."),
-        ProcessingFailure.EmbeddingUnavailable => new("embedding_unavailable", "Сервис векторизации недоступен."),
-        ProcessingFailure.IndexUnavailable => new("index_unavailable", "Индекс недоступен."),
-        _ => new("processing_failed", "Не удалось обработать документ.")
-    };
 
     public async Task<Document> RegisterAsync(Guid actorId, Guid ownerId, string relativePath,
         IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, IReadOnlyCollection<Guid>? sourceIds = null)

@@ -248,6 +248,7 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IAgentChatStore, EmptyAgentStore>();
             builder.Services.AddSingleton<IAgentMessageStore, EmptyAgentStore>();
             builder.Services.AddSingleton<IKnowledgeSourceStore, EmptyKnowledgeSourceStore>();
+            builder.Services.AddSingleton<IProcessingJobStore, EmptyProcessingJobStore>();
             if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
             configureServices?.Invoke(builder.Services);
             builder.Logging.ClearProviders();

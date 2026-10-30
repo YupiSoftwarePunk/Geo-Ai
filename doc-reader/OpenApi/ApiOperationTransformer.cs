@@ -139,6 +139,11 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Description += " Роль и текущее прямое/групповое назначение обязательны, в том числе для admin; выборка фильтруется до пагинации. Метаданные не изменяют ACL. Создание и выдача ACL — полномочия admin; источник без собственного назначения после создания может быть недоступен создателю по GET. Удаление только admin с назначением и без ссылок документов/версий/заданий; иначе 409/conflict. Изменения и аудит атомарны.";
             if (action.ActionName == "Create") operation.Responses["201"].Headers!["Location"] = Header("URL карточки; для GET требуется назначение на источник.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
         }
+        if (action.ControllerName is "Jobs" or "AdminJobs")
+        {
+            operation.Description += " Admin/knowledge_admin с актуальным прямым/групповым назначением источника и текущей связью документа. ACL применяется до пагинации; метаданные задания не дают читать документ. Закрытый/неизвестный ID — 404. Постановка требует включённых документа/источника и сохранённых фрагментов; knowledgeSourceId необязателен только при одном доступном источнике, неоднозначность — 409. Retry создаёт новую попытку только для последнего failed; активное задание — 409. Очередь и аудит атомарны; фоновый обработчик пока не подключён, 202 не означает завершённую индексацию.";
+            if (action.ControllerName == "AdminJobs") operation.Responses["202"].Headers!["Location"] = Header("URL карточки поставленного задания; чтение требует актуального назначения источника.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        }
         if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });

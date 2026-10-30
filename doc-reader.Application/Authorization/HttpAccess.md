@@ -46,8 +46,8 @@
 | GET | `/api/documents/{documentId}/download` | real | user, department_head, knowledge_admin, admin | ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла |
 | GET | `/api/documents/{documentId}` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/documents` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
-| GET | `/api/jobs/{jobId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/jobs/{jobId}` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
+| GET | `/api/jobs` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | GET | `/api/users/{userId}/chats` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | GET | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
@@ -59,8 +59,8 @@
 | POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| POST | `/api/admin/jobs/retry` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| POST | `/api/admin/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/jobs/retry` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
+| POST | `/api/admin/jobs` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
 | POST | `/api/admin/knowledge-sources` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | POST | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
 | POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
