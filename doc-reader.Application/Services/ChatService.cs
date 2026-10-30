@@ -74,7 +74,7 @@ public sealed class ChatService(
                 return null;
             }
 
-            var hadUserMessages = await store.HasUserMessagesAsync(chatId, cancellationToken);
+            var hadUserMessages = await store.HasUserMessagesAsync(CurrentUserId, chatId, cancellationToken);
 
             var userMessage = new ChatMessage
             {
@@ -109,7 +109,7 @@ public sealed class ChatService(
             try
             {
                 var historyEntities = await documentLibrary.FilterHistoryAsync(
-                    await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken), cancellationToken);
+                    await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken), cancellationToken);
                 var history = historyEntities
                     .Select(message => new ConversationTurn(
                         message.Role == ChatMessageRole.Assistant ? "assistant" : "user",

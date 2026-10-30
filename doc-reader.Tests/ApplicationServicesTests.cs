@@ -322,12 +322,17 @@ public sealed class ApplicationServicesTests
         public Task DeleteAsync(AppUser user, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
         public Task CommitAsync(CancellationToken token) { TransactionCommitted = true; return Task.CompletedTask; }
         public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }
-        public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());
-        public Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult(Chats.SingleOrDefault(chat => chat.Id == chatId && chat.UserId == ownerId));
+        public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId && chat.AgentId == null).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());
+        public Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult(Chats.SingleOrDefault(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null));
         public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token) =>
             await FindOwnedAsync(ownerId, chatId, token) is null ? null : Messages.Where(message => message.ChatId == chatId && (!beforeId.HasValue || message.Id < beforeId)).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray();
-        public Task<bool> HasUserMessagesAsync(Guid chatId, CancellationToken token) => Task.FromResult(Messages.Any(message => message.ChatId == chatId && message.Role == ChatMessageRole.User));
-        public Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid chatId, long excludedMessageId, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatMessage>>(Messages.Where(message => message.ChatId == chatId && message.Id != excludedMessageId && message.Status == ChatMessageStatus.Completed).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray());
+        public async Task<bool> HasUserMessagesAsync(Guid ownerId, Guid chatId, CancellationToken token) =>
+            await FindOwnedAsync(ownerId, chatId, token) is not null && Messages.Any(message => message.ChatId == chatId && message.Role == ChatMessageRole.User);
+        public async Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid ownerId, Guid chatId, long excludedMessageId, int limit, CancellationToken token)
+        {
+            if (await FindOwnedAsync(ownerId, chatId, token) is null) throw new ResourceAccessDeniedException();
+            return Messages.Where(message => message.ChatId == chatId && message.Id != excludedMessageId && message.Status == ChatMessageStatus.Completed).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray();
+        }
         public void Add(Chat chat) => Chats.Add(chat);
         public void AddMessages(params ChatMessage[] messages) { foreach (var message in messages) { message.Id = Messages.Count + 1; Messages.Add(message); } }
         public void Remove(Chat chat) => Chats.Remove(chat);

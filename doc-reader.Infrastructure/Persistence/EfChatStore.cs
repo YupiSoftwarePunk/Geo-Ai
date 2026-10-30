@@ -22,22 +22,25 @@ public sealed class EfChatStore(ChatDbContext database) : IChatStore
     {
         if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null, token)) return null;
         if (await LegacyTaintAsync(chatId, token)) throw new ResourceAccessDeniedException();
-        var query = database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences).Where(message => message.ChatId == chatId);
+        var query = database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences)
+            .Where(message => message.ChatId == chatId && message.Chat.UserId == ownerId && message.Chat.AgentId == null);
         if (beforeId.HasValue) query = query.Where(message => message.Id < beforeId.Value);
         var messages = await query.OrderByDescending(message => message.Id).Take(limit).ToListAsync(token);
         messages.Reverse();
         return messages;
     }
 
-    public Task<bool> HasUserMessagesAsync(Guid chatId, CancellationToken token) =>
-        database.ChatMessages.AnyAsync(message => message.ChatId == chatId && message.Role == ChatMessageRole.User, token);
+    public Task<bool> HasUserMessagesAsync(Guid ownerId, Guid chatId, CancellationToken token) =>
+        database.ChatMessages.AnyAsync(message => message.ChatId == chatId && message.Chat.UserId == ownerId &&
+            message.Chat.AgentId == null && message.Role == ChatMessageRole.User, token);
 
-    public async Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid chatId, long excludedMessageId, int limit, CancellationToken token)
+    public async Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid ownerId, Guid chatId, long excludedMessageId, int limit, CancellationToken token)
     {
-        if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.AgentId == null, token)) throw new ResourceAccessDeniedException();
+        if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null, token)) throw new ResourceAccessDeniedException();
         if (await LegacyTaintAsync(chatId, token)) return [];
         var messages = await database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences)
-            .Where(message => message.ChatId == chatId && message.Id != excludedMessageId && message.Status == ChatMessageStatus.Completed)
+            .Where(message => message.ChatId == chatId && message.Chat.UserId == ownerId && message.Chat.AgentId == null &&
+                message.Id != excludedMessageId && message.Status == ChatMessageStatus.Completed)
             .OrderByDescending(message => message.Id).Take(limit).ToListAsync(token);
         messages.Reverse();
         return messages;

@@ -214,7 +214,7 @@ public sealed class PostgresDocumentAccessTests
         database.ChatMessages.Add(new ChatMessage { ChatId = chat.Id, UsedDocuments = true, Content = "LEGACY_PRIVATE", Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, CreatedAtUtc = DateTime.UtcNow });
         await database.SaveChangesAsync();
         var store = new EfChatStore(database);
-        Assert.Empty(await store.GetHistoryAsync(chat.Id, 0, 12, default));
+        Assert.Empty(await store.GetHistoryAsync(fixture.Reader.Id, chat.Id, 0, 12, default));
         await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => store.GetMessagesAsync(fixture.Reader.Id, chat.Id, null, 12, default));
         Assert.Equal("LEGACY_PRIVATE", (await database.ChatMessages.SingleAsync()).Content);
     }
