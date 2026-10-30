@@ -14,6 +14,7 @@ using doc_reader.Infrastructure.Configuration;
 using doc_reader.Application.Contracts;
 using doc_reader.Api.Authentication;
 using doc_reader.Application.Authorization;
+using doc_reader.Api.Filters;
 
 namespace doc_reader.Api.Configuration;
 
@@ -27,7 +28,11 @@ public static class DependencyInjection
         builder.Services.AddScoped<QueryService>();
         builder.Services.AddScoped<ChatService>();
         builder.Services.AddSingleton(backendOptions.Pagination);
-        builder.Services.AddControllers(options => options.Filters.Add<PaginationValidationFilter>()).AddApiErrors();
+        builder.Services.AddControllers(options =>
+        {
+            options.Filters.Add<PaginationValidationFilter>();
+            options.Filters.Add<DocumentLinksFilter>();
+        }).AddApiErrors();
         builder.Services.AddBackendOpenApi();
         builder.Services.AddSingleton(new doc_reader.Api.Fixtures.ApiFixtureOptions(builder.Configuration.GetValue<bool>("API_FIXTURES_ENABLED")));
         builder.Services.AddSingleton<doc_reader.Api.Fixtures.ApiFixtureResponses>();

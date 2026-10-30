@@ -10,6 +10,7 @@ using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.DTO.Validation;
 using doc_reader.Application.DTO.Administration;
 using doc_reader.Application.DTO.Processing;
+using doc_reader.Application.DTO.Documents;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -110,10 +111,17 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             schema.Properties["id"] = MessageIdSchema();
             SetEnum(schema, "role", "user", "assistant");
             SetEnum(schema, "status", "pending", "completed", "failed");
-            schema.Properties["sources"].Description = "Имена файлов источников; это не идентификаторы документов.";
+            schema.Properties["sources"].Description = "Отображаемые имена без каталогов; они не являются ID и не используются для сопоставления ссылок.";
             schema.Properties["error"].Description = "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP.";
         }
         if (type == typeof(UserResponse)) SetEnum(schema, "role", doc_reader.Domain.Authorization.SystemRoles.All.ToArray());
+        if (type == typeof(DocumentLinkResponse))
+        {
+            schema.Properties["downloadUrl"].Description = "Относительный backend-URL по documentId с учётом PathBase. Каждый GET повторно проверяет текущие права; ссылка не является токеном доступа.";
+            if (schema.Properties["downloadUrl"] is OpenApiSchema url) { url.Format = "uri-reference"; url.MinLength = 1; url.Pattern = @"^/(?!/)[^\s]*$"; }
+        }
+        if (type == typeof(ChatMessageResponse) || type == typeof(QueryResponse))
+            schema.Properties["documentLinks"].Description = "Документы, от которых зависит ответ/контекст; для истории включают унаследованные зависимости. Не сопоставляйте с sources по индексу или имени. Без документов — [].";
         if (type == typeof(ApiErrorResponse))
         {
             schema.Properties["code"].Description = "Стабильный машинный код; каталог: Errors/README.md. title предназначен для отображения.";

@@ -6,6 +6,7 @@ namespace doc_reader.Application.Contracts;
 public interface IDocumentCatalogStore
 {
     Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token);
+    Task<IReadOnlyList<Document>> ReadReferenceDocumentsAsync(Guid userId, IReadOnlyCollection<Guid> documentIds, CancellationToken token);
     Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token);
     Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token);
     Task ValidateAsync(Guid userId, IReadOnlyList<SourceDocument> documents, CancellationToken token);

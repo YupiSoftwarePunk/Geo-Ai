@@ -1155,7 +1155,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "pending",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "9223372036854775807",
@@ -1166,7 +1167,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Синтетическая ошибка генерации."
+            "error": "Синтетическая ошибка генерации.",
+            "documentLinks": []
           }
         ]
       }
@@ -1203,7 +1205,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "9007199254740994",
@@ -1214,7 +1217,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           }
         ]
       }
@@ -1378,7 +1382,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "pending",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "9223372036854775807",
@@ -1389,7 +1394,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Синтетическая ошибка генерации."
+            "error": "Синтетическая ошибка генерации.",
+            "documentLinks": []
           }
         ]
       }
@@ -1588,7 +1594,8 @@
           "documentsSearched": 0,
           "sources": [],
           "status": "completed",
-          "error": null
+          "error": null,
+          "documentLinks": []
         }
       }
     },
@@ -1663,7 +1670,8 @@
           "answer": "answer",
           "usedDocuments": false,
           "documentsSearched": 0,
-          "sources": []
+          "sources": [],
+          "documentLinks": []
         }
       }
     },
@@ -2109,7 +2117,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "6",
@@ -2120,7 +2129,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Не удалось получить ответ. Повторите запрос позже."
+            "error": "Не удалось получить ответ. Повторите запрос позже.",
+            "documentLinks": []
           }
         ]
       }

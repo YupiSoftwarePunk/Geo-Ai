@@ -3,6 +3,8 @@ using doc_reader.Application.Contracts;
 using doc_reader.Application.Exceptions;
 using doc_reader.Infrastructure.Configuration;
 using doc_reader.Domain.Entities;
+using doc_reader.Application.DTO.Documents;
+using doc_reader.Application.Services;
 
 namespace doc_reader.Infrastructure.Documents;
 
@@ -31,8 +33,24 @@ public sealed class FileDocumentLibrary(IDocumentCatalogStore store, IDocumentCo
 
     public async Task EnsureHistoryReadableAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token)
     {
+        await GetDocumentLinksAsync(messages, token);
+    }
+
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<DocumentLinkResponse>>> GetDocumentLinksAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token)
+    {
         if (messages.Any(LegacyDocumentMessage)) throw new ResourceAccessDeniedException();
-        await store.EnsureReadableAsync(currentUser.UserId, References(messages), token);
+        var ids = References(messages);
+        if (ids.Contains(Guid.Empty)) throw new ResourceAccessDeniedException();
+        var documents = ids.Length == 0 ? [] : await store.ReadReferenceDocumentsAsync(currentUser.UserId, ids, token);
+        if (documents.Count != ids.Length) throw new ResourceAccessDeniedException();
+        return messages.ToDictionary(message => message.Id, message =>
+        {
+            var references = message.DocumentReferences.Select(reference => reference.DocumentId).ToHashSet();
+            var scope = documents.Where(document => references.Contains(document.Id)).ToArray();
+            if (message.Sources.Any(source => !scope.Any(document => document.RelativePath == source))) throw new ResourceAccessDeniedException();
+            // Dependencies inherited from context remain protected even when this turn did not search documents.
+            return (IReadOnlyList<DocumentLinkResponse>)scope.Select(document => new DocumentLinkResponse(document.Id, DocumentLinks.DisplayName(document.RelativePath))).ToArray();
+        });
     }
 
     public async Task<IReadOnlyList<ChatMessage>> FilterHistoryAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token)

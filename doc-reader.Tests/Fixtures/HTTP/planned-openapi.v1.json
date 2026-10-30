@@ -5075,7 +5075,8 @@
           "documentsSearched",
           "sources",
           "status",
-          "error"
+          "error",
+          "documentLinks"
         ],
         "type": "object",
         "properties": {
@@ -5112,7 +5113,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Имена файлов источников; это не идентификаторы документов."
+            "description": "Отображаемые имена без каталогов; они не являются ID и не используются для сопоставления ссылок."
           },
           "status": {
             "enum": [
@@ -5128,6 +5129,39 @@
               "string"
             ],
             "description": "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP."
+          },
+          "documentLinks": {
+            "type": "array",
+            "items": {
+              "required": [
+                "documentId",
+                "fileName",
+                "downloadUrl"
+              ],
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "not": {
+                    "enum": [
+                      "00000000-0000-0000-0000-000000000000"
+                    ]
+                  },
+                  "format": "uuid"
+                },
+                "fileName": {
+                  "type": "string"
+                },
+                "downloadUrl": {
+                  "minLength": 1,
+                  "pattern": "^/(?!/)[^\\s]*$",
+                  "type": "string",
+                  "description": "Относительный backend-URL по documentId с учётом PathBase. Каждый GET повторно проверяет текущие права; ссылка не является токеном доступа.",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "description": "Документы, от которых зависит ответ/контекст; для истории включают унаследованные зависимости. Не сопоставляйте с sources по индексу или имени. Без документов — []."
           }
         }
       },

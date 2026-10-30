@@ -115,8 +115,9 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         if (userId != currentUser.UserId) return null;
         var limit = pagination.GetLimit(page.Limit);
         var messages = await chats.GetMessagesAsync(userId, chatId, page.GetBeforeId(), limit + 1, token);
-        if (messages is not null) await library.EnsureHistoryReadableAsync(messages, token);
-        return messages is null ? null : PageResult.FromMessages(messages, limit, ChatService.ToResponse);
+        if (messages is null) return null;
+        var links = await library.GetDocumentLinksAsync(messages, token);
+        return PageResult.FromMessages(messages, limit, message => ChatService.ToResponse(message, links[message.Id]));
     }
     public async Task<DeleteAccountResult> DeleteAsync(Guid userId, CancellationToken token)
     {

@@ -205,6 +205,7 @@ internal static class PlannedHttpFixtures
         message["usedDocuments"] = false;
         message["documentsSearched"] = 0;
         message["sources"] = new JsonArray();
+        message["documentLinks"] = new JsonArray();
         return message;
     }
 

@@ -6,6 +6,7 @@ using doc_reader.Domain.Entities;
 using doc_reader.Application.Models;
 using doc_reader.Application.Options;
 using doc_reader.Application.Exceptions;
+using doc_reader.Application.DTO.Documents;
 
 namespace doc_reader.Application.Services;
 
@@ -56,8 +57,9 @@ public sealed class ChatService(
     {
         var limit = pagination.GetLimit(page.Limit);
         var messages = await store.GetMessagesAsync(CurrentUserId, chatId, page.GetBeforeId(), limit + 1, cancellationToken);
-        if (messages is not null) await documentLibrary.EnsureHistoryReadableAsync(messages, cancellationToken);
-        return messages is null ? null : PageResult.FromMessages(messages, limit, ToResponse);
+        if (messages is null) return null;
+        var links = await documentLibrary.GetDocumentLinksAsync(messages, cancellationToken);
+        return PageResult.FromMessages(messages, limit, message => ToResponse(message, links[message.Id]));
     }
     public async Task<ChatMessageResponse?> SendMessageAsync(
         Guid chatId,
@@ -147,6 +149,7 @@ public sealed class ChatService(
                 await documentLibrary.EnsureHistoryReadableAsync(historyEntities, cancellationToken);
                 if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, cancellationToken);
                 if (result.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
+                DocumentLinks.FromSources(result.Sources, documents); // Reject ambiguous identifiers before persistence.
                 foreach (var id in documents.Where(document => document.DocumentId.HasValue && result.Sources.Contains(document.Source))
                     .Select(document => document.DocumentId!.Value).Except(references).Distinct())
                 {
@@ -154,16 +157,17 @@ public sealed class ChatService(
                     assistantMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = assistantMessage.Id });
                 }
 
+                assistantMessage.Sources = result.Sources.ToArray();
+                var links = await documentLibrary.GetDocumentLinksAsync([assistantMessage], cancellationToken);
                 assistantMessage.Content = result.Answer;
                 assistantMessage.UsedDocuments = result.UsedDocuments;
                 assistantMessage.DocumentsSearched = result.DocumentsSearched;
-                assistantMessage.Sources = result.Sources.ToArray();
                 assistantMessage.Status = ChatMessageStatus.Completed;
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
                 await store.SaveAsync(cancellationToken);
 
-                return ToResponse(assistantMessage);
+                return ToResponse(assistantMessage, links[assistantMessage.Id]);
             }
             catch (Exception)
             {
@@ -201,7 +205,7 @@ public sealed class ChatService(
     private static ChatSummaryResponse ToSummary(Chat chat, int messageCount) =>
         new(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, messageCount);
 
-    internal static ChatMessageResponse ToResponse(ChatMessage message) =>
+    internal static ChatMessageResponse ToResponse(ChatMessage message, IReadOnlyList<DocumentLinkResponse>? links = null) =>
         new(
             message.Id,
             message.Role.ToString().ToLowerInvariant(),
@@ -209,9 +213,10 @@ public sealed class ChatService(
             message.CreatedAtUtc,
             message.UsedDocuments,
             message.DocumentsSearched,
-            message.Sources,
+            message.Sources.Select(DocumentLinks.DisplayName).ToArray(),
             message.Status.ToString().ToLowerInvariant(),
-            message.Error);
+            message.Error)
+        { DocumentLinks = links ?? [] };
 
     private static string? NormalizeTitle(string? title)
     {

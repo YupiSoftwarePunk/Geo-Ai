@@ -34,6 +34,9 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     public async Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token) =>
         await Allowed(userId).OrderBy(document => document.Id).ToArrayAsync(token);
 
+    public async Task<IReadOnlyList<Document>> ReadReferenceDocumentsAsync(Guid userId, IReadOnlyCollection<Guid> documentIds, CancellationToken token) =>
+        await Allowed(userId).Where(document => documentIds.Contains(document.Id)).OrderBy(document => document.Id).ToArrayAsync(token);
+
     public async Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token) =>
         await WithJobsAsync(await Allowed(userId).OrderBy(document => document.Id).Skip(offset).Take(limit).ToArrayAsync(token), token);
 

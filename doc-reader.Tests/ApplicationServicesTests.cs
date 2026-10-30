@@ -240,6 +240,10 @@ public sealed class ApplicationServicesTests
         public Task<IReadOnlyList<SourceDocument>> LoadAsync(CancellationToken cancellationToken) { Loads++; return Task.FromResult(Documents); }
         public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token) => Task.CompletedTask;
         public Task EnsureHistoryReadableAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => Task.CompletedTask;
+        public Task<IReadOnlyDictionary<long, IReadOnlyList<doc_reader.Application.DTO.Documents.DocumentLinkResponse>>> GetDocumentLinksAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) =>
+            Task.FromResult<IReadOnlyDictionary<long, IReadOnlyList<doc_reader.Application.DTO.Documents.DocumentLinkResponse>>>(messages.ToDictionary(message => message.Id,
+                message => (IReadOnlyList<doc_reader.Application.DTO.Documents.DocumentLinkResponse>)Documents.Where(document => document.DocumentId.HasValue && message.DocumentReferences.Any(reference => reference.DocumentId == document.DocumentId))
+                    .Select(document => new doc_reader.Application.DTO.Documents.DocumentLinkResponse(document.DocumentId!.Value, DocumentLinks.DisplayName(document.Source))).ToArray()));
         public Task<IReadOnlyList<ChatMessage>> FilterHistoryAsync(IReadOnlyList<ChatMessage> messages, CancellationToken token) => Task.FromResult(messages);
     }
 

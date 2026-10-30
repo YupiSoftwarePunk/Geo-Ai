@@ -164,7 +164,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 _indexedCorpusHash = null;
                 throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
             }
-            var context = string.Join("\n\n", retrieved.Select(item => $"Source: {item.Source}\n{item.Text}"));
+            var context = string.Join("\n\n", retrieved.Select(item => $"Source: {doc_reader.Application.Services.DocumentLinks.DisplayName(item.Source)}\n{item.Text}"));
             var systemPrompt = $"""
                 Answer using only the retrieved context from the documents folder. Use prior chat turns only to understand the current question.
                 If the answer is not supported by the retrieved context, say you do not know. Cite the source filename for relevant facts.
@@ -296,7 +296,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             var text = point.Payload.TryGetValue("text", out var textValue)
                 ? textValue.StringValue
                 : string.Empty;
-            return $"Source: {source}\n{text}";
+            return $"Source: {doc_reader.Application.Services.DocumentLinks.DisplayName(source)}\n{text}";
         }));
 
         var prompt = $"""

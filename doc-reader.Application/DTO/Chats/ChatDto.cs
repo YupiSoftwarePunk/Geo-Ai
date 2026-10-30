@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.ComponentModel.DataAnnotations;
+using doc_reader.Application.DTO.Documents;
 
 namespace doc_reader.Application.DTO.Chats;
 
@@ -33,4 +34,7 @@ public sealed record ChatMessageResponse(
     int DocumentsSearched,
     IReadOnlyList<string> Sources,
     string Status,
-    string? Error);
+    string? Error)
+{
+    public IReadOnlyList<DocumentLinkResponse> DocumentLinks { get; init; } = [];
+}

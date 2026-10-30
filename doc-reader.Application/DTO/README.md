@@ -15,6 +15,8 @@
 
 Типы в `doc_reader.Application.DTO.*` используются существующими endpoint. JSON имеет camelCase. DTO лежат в папках Accounts, Chats, Agents, Documents, Jobs, Administration и Processing. Интерфейсы сервисных зависимостей лежат отдельно в Application/Contracts.
 
+Дополнение BE-06: QueryResponse/ChatMessageResponse содержат documentLinks (по умолчанию []). DocumentLinkResponse: documentId, fileName, downloadUrl. Application выдаёт проверенные ID/имена; API.Filters.DocumentLinksFilter создаёт обязательный относительный URL через LinkGenerator. sources остаётся массивом отображаемых имён без каталогов; сопоставление по имени/индексу запрещено. Ссылки истории включают унаследованные зависимости, а не только новые цитаты. Подробный пример и ограничения — [справочник API](../../doc-reader/OpenApi/Api.md).
+
 | Метод и путь | Запрос | Успешный ответ |
 |---|---|---|
 | GET `/api/auth/csrf` | — | 200 `CsrfTokenResponse` |

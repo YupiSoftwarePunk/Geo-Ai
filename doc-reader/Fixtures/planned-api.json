@@ -3098,7 +3098,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           }
         ]
       }
@@ -3162,7 +3163,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           }
         ]
       }
@@ -3387,7 +3389,8 @@
           "documentsSearched": 0,
           "sources": [],
           "status": "completed",
-          "error": null
+          "error": null,
+          "documentLinks": []
         }
       }
     },
@@ -7582,7 +7585,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "pending",
-            "error": null
+            "error": null,
+            "documentLinks": []
           }
         ]
       }
@@ -7620,7 +7624,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Синтетический отказ модели."
+            "error": "Синтетический отказ модели.",
+            "documentLinks": []
           }
         ]
       }
