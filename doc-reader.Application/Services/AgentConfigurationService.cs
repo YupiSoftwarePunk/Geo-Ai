@@ -1,11 +1,31 @@
 using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Agents;
 using doc_reader.Domain.Entities;
+using doc_reader.Application.DTO.Pagination;
+using doc_reader.Application.Models;
+using doc_reader.Application.Options;
 
 namespace doc_reader.Application.Services;
 
 public sealed class AgentConfigurationService(IAgentConfigurationStore store)
 {
+    public async Task<PageResult<AgentResponse>> ListAvailableAsync(Guid userId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        return PageResult.FromOffset(await store.ListAvailableAsync(userId, page.Offset, limit + 1, token), limit, page.Offset);
+    }
+
+    public async Task<AgentResponse?> GetAvailableAsync(Guid userId, Guid agentId, CancellationToken token)
+    {
+        var version = await store.GetAvailableAsync(userId, agentId, token);
+        return version is null ? null : new AgentResponse(version.AgentId, version.Name, version.Description, version.Status switch
+        {
+            AgentState.Active => AgentStatus.Active,
+            AgentState.Draft => AgentStatus.Draft,
+            _ => AgentStatus.Disabled
+        });
+    }
+
     public Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
         IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
     {

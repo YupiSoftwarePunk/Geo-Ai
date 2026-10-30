@@ -123,6 +123,11 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         if (pageType is not null) DescribePagination(operation, pageType);
         if (action.ControllerName == "Chats" && action.ActionName == "CreateChat")
             operation.Responses["201"].Headers!["Location"] = Header("URL созданного диалога.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        if (action.ControllerName == "AgentChats" && action.ActionName == "Create")
+        {
+            operation.Responses["201"].Headers!["Location"] = Header("Маршрут созданного диалога; чтение пока остаётся явно помеченной заглушкой.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+            operation.Description += " Диалог сохраняется за текущим пользователем с последней активной назначенной версией агента. Чтение/изменение/экспорт и исполнение агента пока остаются отдельными шагами.";
+        }
         if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });
@@ -176,6 +181,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         operation.Description += cursor
             ? " История выбирается по убыванию ID, выдаётся по возрастанию ID внутри страницы."
             : operation.OperationId?.StartsWith("Documents_", StringComparison.Ordinal) == true ? " Документы: id ASC; права фильтруются до пагинации."
+            : operation.OperationId?.StartsWith("Agents_", StringComparison.Ordinal) == true ? " Агенты: id ASC; текущие права и активность последней версии фильтруются до пагинации."
             : " Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC.";
         operation.Description += " Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.";
     }
@@ -187,7 +193,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         400 => "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
         401 => "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
         403 => "Недостаточно прав (access_denied); для защищённых API и /api/auth/* также возвращается при HTTP и AUTH_REQUIRE_HTTPS=true; удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
-        404 => "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+        404 => "Ресурс не найден или недоступен пользователю: not_found; прежние маршруты диалогов/аккаунтов используют chat_not_found / user_not_found.",
         409 => "Конфликт: username_already_exists / last_administrator.",
         413 => "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
         415 => "Неподдерживаемый Content-Type: unsupported_media_type.",

@@ -45,6 +45,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<GroupMembershipService>();
         builder.Services.AddScoped<UserRoleService>();
         builder.Services.AddScoped<AgentConfigurationService>();
+        builder.Services.AddScoped<AgentChatService>();
         builder.Services.AddScoped<KnowledgeSourceService>();
         builder.Services.AddScoped<DocumentCatalogService>();
         builder.Services.AddScoped<DocumentDownloadService>();

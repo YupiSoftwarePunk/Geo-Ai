@@ -31,7 +31,7 @@ public sealed class FixtureEndpointHttpTests
         await using var host = await TestHost.StartAsync();
         var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => endpoint.Metadata.GetMetadata<FixtureEndpointAttribute>() is not null).ToArray();
-        Assert.Equal(44, endpoints.Length);
+        Assert.Equal(41, endpoints.Length);
         var text = await host.Client.GetStringAsync("/openapi/fixtures.json");
         Assert.Empty(OpenApiDocument.Parse(text).Diagnostic!.Errors);
         var document = JsonNode.Parse(text)!;
@@ -94,7 +94,7 @@ public sealed class FixtureEndpointHttpTests
                 Assert.True(JsonNode.DeepEquals(body, text.Length == 0 ? null : JsonNode.Parse(text)), id);
             }
         }
-        Assert.Equal(206, scenarios.Length);
+        Assert.Equal(183, scenarios.Length);
         Assert.Empty(host.State.Chats);
     }
 
@@ -103,7 +103,7 @@ public sealed class FixtureEndpointHttpTests
     {
         await using var host = await TestHost.StartAsync();
         await host.LoginAsync();
-        using var stub = await host.SendAsync(HttpMethod.Get, "/api/agents");
+        using var stub = await host.SendAsync(HttpMethod.Get, "/api/admin/agents");
         Assert.Equal(HttpStatusCode.NotImplemented, stub.StatusCode);
         var body = JsonNode.Parse(await stub.Content.ReadAsStringAsync())!;
         Assert.Equal("not_implemented", body["code"]!.GetValue<string>());
@@ -140,7 +140,7 @@ public sealed class FixtureEndpointHttpTests
         await host.CreateChatAsync();
         Assert.Single(host.State.Chats);
         host.Client.DefaultRequestHeaders.Add("X-Fixture-Scenario", "AdminAgents_List.success");
-        using var other = await host.SendAsync(HttpMethod.Get, "/api/agents");
+        using var other = await host.SendAsync(HttpMethod.Get, "/api/agent-chats");
         Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode);
     }
 
@@ -185,6 +185,6 @@ public sealed class FixtureEndpointHttpTests
     {
         using var stream = typeof(ApiFixtureResponses).Assembly.GetManifestResourceStream("Fixtures." + name)!;
         return JsonNode.Parse(stream)!["scenarios"]!.AsArray().Select(value => value!).ToArray();
-    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download")).ToArray();
+    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create")).ToArray();
 
 }

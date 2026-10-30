@@ -5,6 +5,7 @@ using doc_reader.Application.Exceptions;
 using doc_reader.Domain.Authorization;
 using doc_reader.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using doc_reader.Application.DTO.Agents;
 
 namespace doc_reader.Infrastructure.Persistence;
 
@@ -120,15 +121,21 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
     }
 
     public Task<AgentVersion?> GetAvailableAsync(Guid userId, Guid agentId, CancellationToken token) =>
-        database.AgentVersions.AsNoTracking().Include(version => version.KnowledgeSources)
-            .Where(version => version.AgentId == agentId && version.Status == AgentState.Active &&
-                !database.AgentVersions.Any(newer => newer.AgentId == agentId && newer.Number > version.Number) &&
+        Available(userId).Include(version => version.KnowledgeSources).SingleOrDefaultAsync(version => version.AgentId == agentId, token);
+
+    public async Task<IReadOnlyList<AgentResponse>> ListAvailableAsync(Guid userId, int offset, int limit, CancellationToken token) =>
+        await Available(userId).OrderBy(version => version.AgentId).Skip(offset).Take(limit)
+            .Select(version => new AgentResponse(version.AgentId, version.Name, version.Description, AgentStatus.Active)).ToArrayAsync(token);
+
+    private IQueryable<AgentVersion> Available(Guid userId) =>
+        database.AgentVersions.AsNoTracking()
+            .Where(version => version.Status == AgentState.Active &&
+                !database.AgentVersions.Any(newer => newer.AgentId == version.AgentId && newer.Number > version.Number) &&
                 database.Users.Any(user => user.Id == userId && UserRoles.Contains(user.Role) &&
-                    (user.Role != SystemRoles.DepartmentHead || database.DepartmentSharedAgents.Any(shared => shared.AgentId == agentId) ||
-                     database.AgentDepartments.Any(scope => scope.AgentId == agentId &&
+                    (user.Role != SystemRoles.DepartmentHead || database.DepartmentSharedAgents.Any(shared => shared.AgentId == version.AgentId) ||
+                     database.AgentDepartments.Any(scope => scope.AgentId == version.AgentId &&
                          database.UserDepartments.Any(assignment => assignment.UserId == userId && assignment.DepartmentId == scope.DepartmentId)))) &&
-                (database.AgentUserAccess.Any(access => access.AgentId == agentId && access.UserId == userId) ||
-                 database.AgentGroupAccess.Any(access => access.AgentId == agentId &&
-                     database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))))
-            .SingleOrDefaultAsync(token);
+                (database.AgentUserAccess.Any(access => access.AgentId == version.AgentId && access.UserId == userId) ||
+                 database.AgentGroupAccess.Any(access => access.AgentId == version.AgentId &&
+                     database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))));
 }

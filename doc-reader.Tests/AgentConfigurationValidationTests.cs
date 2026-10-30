@@ -58,5 +58,6 @@ public sealed class AgentConfigurationValidationTests
         { Calls++; return Task.FromResult(configuration); }
         public Task<IReadOnlyList<AgentVersion>> GetVersionsAsync(Guid actorId, Guid agentId, CancellationToken token) => throw new NotSupportedException();
         public Task<AgentVersion?> GetAvailableAsync(Guid userId, Guid agentId, CancellationToken token) => throw new NotSupportedException();
+        public Task<IReadOnlyList<doc_reader.Application.DTO.Agents.AgentResponse>> ListAvailableAsync(Guid userId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
     }
 }

@@ -36,8 +36,8 @@
 | GET | `/api/agent-chats/{chatId}/messages` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/agent-chats` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/agents/{agentId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/agents` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agents/{agentId}` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
+| GET | `/api/agents` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
 | GET | `/api/auth/csrf` | real | Без сессии | Учётная запись / действующая сессия |
 | GET | `/api/auth/me` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
 | GET | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
@@ -63,7 +63,7 @@
 | POST | `/api/admin/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/knowledge-sources` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/agent-chats/{chatId}/messages` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| POST | `/api/agent-chats` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
 | POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
 | POST | `/api/auth/logout` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
 | POST | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |

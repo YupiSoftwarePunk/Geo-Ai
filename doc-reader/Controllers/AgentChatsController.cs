@@ -5,6 +5,9 @@ using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using doc_reader.Application.Services;
+using doc_reader.Application.DTO.Errors;
+using doc_reader.Api.Errors;
 
 namespace doc_reader.Api.Controllers;
 
@@ -12,7 +15,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.UseOwnChats)]
 [Route("api/agent-chats")]
-public sealed class AgentChatsController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AgentChatsController(ApiFixtureResponses fixtures, AgentChatService chats) : ControllerBase
 {
     [HttpGet]
     [FixtureEndpoint("AgentChats_List")]
@@ -21,10 +24,16 @@ public sealed class AgentChatsController(ApiFixtureResponses fixtures) : Control
     public IActionResult List([FromQuery(Name = "")] ListPageRequest page) => fixtures.Respond(HttpContext);
 
     [HttpPost]
-    [FixtureEndpoint("AgentChats_Create")]
-    [EndpointSummary("Заглушка: AgentChats Create")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Policy = Permissions.UseAssignedAgents)]
+    [EndpointSummary("Создать свой диалог с доступным активным агентом")]
     [ProducesResponseType<AgentChatResponse>(201)]
-    public IActionResult Create(CreateAgentChatRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Create(CreateAgentChatRequest request, CancellationToken token)
+    {
+        var chat = await chats.CreateAsync(request, token);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : CreatedAtAction(nameof(Get), new { chatId = chat.Id }, chat);
+    }
 
     [HttpGet("{chatId}")]
     [FixtureEndpoint("AgentChats_Get")]

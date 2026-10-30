@@ -50,7 +50,7 @@ public sealed class OpenApiContractTests
             .Select(api => api.HttpMethod!.ToLowerInvariant() + " /" + api.RelativePath).Order().ToArray();
         var published = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key + " " + path.Key)).Order().ToArray();
         Assert.Equal(actual, published);
-        Assert.Equal(38, published.Length);
+        Assert.Equal(41, published.Length);
         var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Value!)).ToArray();
         Assert.Equal(operations.Length, operations.Select(operation => operation["operationId"]!.GetValue<string>()).Distinct().Count());
         foreach (var operation in operations)
@@ -66,7 +66,8 @@ public sealed class OpenApiContractTests
         Assert.DoesNotContain("SYNTHETIC_SECRET", json);
         Assert.DoesNotContain("unused", json);
         Assert.DoesNotContain("/tests/", json);
-        Assert.DoesNotContain("AgentResponse", document["components"]!["schemas"]!.ToJsonString());
+        Assert.NotNull(document["components"]!["schemas"]!["AgentResponse"]);
+        Assert.DoesNotContain("AgentConfigurationResponse", document["components"]!["schemas"]!.ToJsonString());
         foreach (var schema in document["components"]!["schemas"]!.AsObject()) BuildSchema(document, schema.Value!);
 
         // Export the tested document for frontend/integration consumers; no database or model process is needed.

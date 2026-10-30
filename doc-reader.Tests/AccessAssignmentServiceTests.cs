@@ -80,6 +80,7 @@ public sealed class AccessAssignmentServiceTests
 
     private sealed class RecordingStore : IAgentConfigurationStore, IKnowledgeSourceStore
     {
+        public Task<IReadOnlyList<doc_reader.Application.DTO.Agents.AgentResponse>> ListAvailableAsync(Guid userId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
         public int Calls { get; private set; }
         public IReadOnlyCollection<Guid> Users { get; private set; } = [];
         public IReadOnlyCollection<Guid> Groups { get; private set; } = [];

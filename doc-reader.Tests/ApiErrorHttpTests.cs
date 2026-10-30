@@ -244,6 +244,8 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IAnswerGenerator>(generator);
             builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments());
             builder.Services.AddSingleton<IDocumentCatalogStore, EmptyDocumentCatalogStore>();
+            builder.Services.AddSingleton<IAgentConfigurationStore, EmptyAgentStore>();
+            builder.Services.AddSingleton<IAgentChatStore, EmptyAgentStore>();
             if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
             configureServices?.Invoke(builder.Services);
             builder.Logging.ClearProviders();
