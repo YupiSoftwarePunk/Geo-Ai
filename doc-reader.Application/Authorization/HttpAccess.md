@@ -44,8 +44,8 @@
 | GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
 | GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
 | GET | `/api/documents/{documentId}/download` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/documents/{documentId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/documents` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/documents/{documentId}` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
+| GET | `/api/documents` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/jobs/{jobId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | real | admin | Admin; история только своя, документы истории проверяются отдельно |

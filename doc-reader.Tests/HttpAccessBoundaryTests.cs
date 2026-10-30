@@ -213,6 +213,7 @@ public sealed class HttpAccessBoundaryTests
             "Chats" => "Владелец; документы истории и RAG проверяются отдельно",
             "Users" => "Admin; история только своя, документы истории проверяются отдельно",
             "Query" => "Актуальные права документов до/после поиска и генерации",
+            "Documents" => "Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации",
             "AdminUsers" or "AdminGroups" or "AdminDepartments" => "Admin; валидация объектов и атомарный аудит",
             "AdminAgents" or "AdminKnowledgeSources" or "AdminDocuments" or "AuditEvents" => "Изменение ACL только admin; валидация объектов и аудит",
             _ => throw new InvalidOperationException("Describe the object boundary for " + operation.Action.ControllerName)

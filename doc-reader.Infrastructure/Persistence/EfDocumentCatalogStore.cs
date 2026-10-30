@@ -34,6 +34,27 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     public async Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token) =>
         await Allowed(userId).OrderBy(document => document.Id).ToArrayAsync(token);
 
+    public async Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token) =>
+        await WithJobsAsync(await Allowed(userId).OrderBy(document => document.Id).Skip(offset).Take(limit).ToArrayAsync(token), token);
+
+    public async Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token)
+    {
+        var document = await Allowed(userId).SingleOrDefaultAsync(document => document.Id == documentId, token);
+        return document is null ? null : (await WithJobsAsync([document], token)).Single();
+    }
+
+    private async Task<IReadOnlyList<DocumentCatalogEntry>> WithJobsAsync(Document[] documents, CancellationToken token)
+    {
+        if (documents.Length == 0) return [];
+        var ids = documents.Select(document => document.Id).ToArray();
+        // One query for the page; never load claim credentials or document text into the public projection.
+        var jobs = await database.ProcessingJobs.AsNoTracking().Where(job => ids.Contains(job.DocumentId))
+            .GroupBy(job => job.DocumentId).Select(group => group.OrderByDescending(job => job.CreatedAtUtc).ThenByDescending(job => job.Id)
+                .Select(job => new ProcessingJob { Id = job.Id, DocumentId = job.DocumentId, Status = job.Status, Warnings = job.Warnings, Failure = job.Failure }).First())
+            .ToDictionaryAsync(job => job.DocumentId, token);
+        return documents.Select(document => new DocumentCatalogEntry(document, jobs.GetValueOrDefault(document.Id))).ToArray();
+    }
+
     public async Task EnsureReadableAsync(Guid userId, IReadOnlyCollection<Guid> documentIds, CancellationToken token)
     {
         if (documentIds.Count == 0) return;

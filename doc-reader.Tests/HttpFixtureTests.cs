@@ -74,6 +74,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "chats.page-empty", "admin", HttpMethod.Get, "/api/chats?limit=1&offset=2", "/api/chats");
         await Capture(host, "chats.invalid-limit", "admin", HttpMethod.Get, "/api/chats?limit=0", "/api/chats");
         await Capture(host, "chats.detail", "admin", HttpMethod.Get, "/api/chats/" + ChatId, "/api/chats/{chatId}");
+        await Capture(host, "documents.empty", "admin", HttpMethod.Get, "/api/documents?limit=1", "/api/documents");
+        await Capture(host, "documents.not-found", "admin", HttpMethod.Get, "/api/documents/40000000-0000-0000-0000-000000000001", "/api/documents/{documentId}");
         await Capture(host, "chats.not-found", "admin", HttpMethod.Get, "/api/chats/10000000-0000-0000-0000-000000000099", "/api/chats/{chatId}");
         await Capture(host, "chats.invalid-uuid", "admin", HttpMethod.Get, "/api/chats/not-a-uuid", "/api/chats/{chatId}");
         await Capture(host, "messages.page-latest", "admin", HttpMethod.Get, $"/api/chats/{ChatId}/messages?limit=2", "/api/chats/{chatId}/messages");

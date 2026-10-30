@@ -9,6 +9,7 @@ using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.DTO.Validation;
 using doc_reader.Application.DTO.Administration;
+using doc_reader.Application.DTO.Processing;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -41,6 +42,17 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
         foreach (var property in type.GetProperties())
         {
             var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+            if (property.PropertyType == typeof(ProcessingStatus) || property.PropertyType == typeof(ProcessingStatus?))
+            {
+                // Keep nullable document state separate from the non-nullable job state.
+                // A shared enum containing null makes the generator's nullable oneOf ambiguous.
+                var nullable = Nullable.GetUnderlyingType(property.PropertyType) is not null;
+                var values = new List<JsonNode> { JsonValue.Create("queued")!, JsonValue.Create("processing")!, JsonValue.Create("succeeded")!,
+                    JsonValue.Create("succeeded_with_warnings")!, JsonValue.Create("failed")! };
+                if (nullable) values.Add(null!);
+                schema.Properties[name] = new OpenApiSchema { Type = nullable ? JsonSchemaType.String | JsonSchemaType.Null : JsonSchemaType.String, Enum = values };
+                continue;
+            }
             if (!schema.Properties.TryGetValue(name, out var value) || value is not OpenApiSchema propertySchema) continue;
             var parameter = parameters.FirstOrDefault(parameter => parameter.Name?.Equals(property.Name, StringComparison.OrdinalIgnoreCase) == true);
             var attributes = property.GetCustomAttributes<ValidationAttribute>().Concat(parameter?.GetCustomAttributes<ValidationAttribute>() ?? []).ToArray();

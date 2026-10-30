@@ -166,6 +166,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             cursor ? ApiSchemaTransformer.MessageIdSchema() : new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "0" });
         operation.Description += cursor
             ? " История выбирается по убыванию ID, выдаётся по возрастанию ID внутри страницы."
+            : operation.OperationId?.StartsWith("Documents_", StringComparison.Ordinal) == true ? " Документы: id ASC; права фильтруются до пагинации."
             : " Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC.";
         operation.Description += " Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.";
     }

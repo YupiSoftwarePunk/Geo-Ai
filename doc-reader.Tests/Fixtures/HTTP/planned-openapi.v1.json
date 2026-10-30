@@ -5192,20 +5192,32 @@
                 "format": "uuid"
               },
               "fileName": {
-                "type": "string"
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "sourceFileId": {
                 "type": "string"
               },
               "mediaType": {
-                "type": "string"
+                "type": [
+                  "null",
+                  "string"
+                ]
               },
               "sizeBytes": {
-                "type": "integer",
+                "type": [
+                  "null",
+                  "integer"
+                ],
                 "format": "int64"
               },
               "modifiedAtUtc": {
-                "type": "string",
+                "type": [
+                  "null",
+                  "string"
+                ],
                 "format": "date-time"
               },
               "ownerId": {
@@ -5235,7 +5247,12 @@
                   "processing",
                   "succeeded",
                   "succeeded_with_warnings",
-                  "failed"
+                  "failed",
+                  null
+                ],
+                "type": [
+                  "null",
+                  "string"
                 ]
               },
               "lastJobId": {
@@ -5351,20 +5368,32 @@
             "format": "uuid"
           },
           "fileName": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sourceFileId": {
             "type": "string"
           },
           "mediaType": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sizeBytes": {
-            "type": "integer",
+            "type": [
+              "null",
+              "integer"
+            ],
             "format": "int64"
           },
           "modifiedAtUtc": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
           "ownerId": {
@@ -5394,7 +5423,12 @@
               "processing",
               "succeeded",
               "succeeded_with_warnings",
-              "failed"
+              "failed",
+              null
+            ],
+            "type": [
+              "null",
+              "string"
             ]
           },
           "lastJobId": {
@@ -5491,7 +5525,8 @@
               "succeeded",
               "succeeded_with_warnings",
               "failed"
-            ]
+            ],
+            "type": "string"
           },
           "attempt": {
             "type": "integer",

@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-82 операции: 35 с бизнес-логикой и 47 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+82 операции: 37 с бизнес-логикой и 45 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 ## Подключение
 
@@ -26,9 +26,9 @@ docker compose up -d --build --no-deps app
 
 Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
 
-В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 222 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Agents_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 207 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
 
-Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 35 реализованных операций работают с бизнес-логикой.
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Скачивание/экспорт возвращают тестовый fixture.txt, без обращения к NAS и реальной истории. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 37 реализованных операций работают с бизнес-логикой.
 
 ## Схемы
 
@@ -46,6 +46,8 @@ docker compose up -d --build --no-deps app
 | GET | `/api/auth/csrf` | — | 200 CsrfTokenResponse |
 | POST | `/api/auth/login` | `{"username":"<username>","password":"<password>"}` | 200 UserResponse |
 | GET | `/api/auth/me` | — | 200 UserResponse |
+| GET | `/api/documents` | — | 200 DocumentResponse[], limit/offset |
+| GET | `/api/documents/{documentId}` | — | 200 DocumentResponse |
 | POST | `/api/auth/logout` | — | 204 JSON |
 | POST | `/api/chats` | `{"title":"Диалог из HTTP-фикстуры"}` | 201 ChatSummaryResponse |
 | GET | `/api/chats` | — | 200 ChatSummaryResponse[] |
@@ -62,6 +64,14 @@ docker compose up -d --build --no-deps app
 | GET | `/api/users/{userId}/chats` | — | 200 ChatSummaryResponse[] |
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
 | DELETE | `/api/users/{userId}` | — | 204 JSON |
+
+### Каталог документов
+
+GET /api/documents и GET /api/documents/{documentId} работают с PostgreSQL независимо от API_FIXTURES_ENABLED и X-Fixture-Scenario. Нужны сессия и пользовательская возможность чтения; auditor получает 403. ACL/владение, включённость документа и границы подразделений фильтруются в БД до limit/offset. Порядок — id ASC; пустой список — 200 [], закрытый/отключённый/отсутствующий ID — одинаковый 404/not_found. Администратор не получает автоматического чтения.
+
+DocumentResponse сохраняет поля контракта. sourceFileId — непрозрачный UUID документа, не путь NAS. fileName содержит только имя без каталогов; внутренние пути, ACL, текст фрагментов и credentials заданий не выдаются. fileName, mediaType, sizeBytes, modifiedAtUtc могут быть null, если метаданные ещё не получены. version остаётся null, пока отдельная версия документа не определена. status/lastJobId отражают последнее задание по createdAtUtc DESC, id DESC; без задания оба null. Это изменение nullable-схемы прежних фикстур. Предупреждения и ошибка обработки содержат стабильные коды и безопасные сообщения; технические исключения не публикуются. Данные каталога — сохранённые метаданные, чтение исходного файла здесь не выполняется.
+
+Скачивание /api/documents/{documentId}/download пока остаётся явно помеченной фикстурой и будет подключено отдельно.
 
 ### Роли и членство
 
@@ -152,8 +162,6 @@ docker compose up -d --build --no-deps app
 | GET | `/api/agents/{agentId}` | user/head/knowledge_admin/admin | — | 200 AgentResponse |
 | GET | `/api/admin/audit-events` | auditor/admin | — | 200 AuditEventResponse[] |
 | GET | `/api/admin/audit-events/{eventId}` | auditor/admin | — | 200 AuditEventResponse |
-| GET | `/api/documents` | user/head/knowledge_admin/admin | — | 200 DocumentResponse[] |
-| GET | `/api/documents/{documentId}` | user/head/knowledge_admin/admin | — | 200 DocumentResponse |
 | GET | `/api/documents/{documentId}/download` | user/head/knowledge_admin/admin | — | 200 string |
 | GET | `/api/jobs` | knowledge_admin/admin | — | 200 ProcessingJobResponse[] |
 | GET | `/api/jobs/{jobId}` | knowledge_admin/admin | — | 200 ProcessingJobResponse |
