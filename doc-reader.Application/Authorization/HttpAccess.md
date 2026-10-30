@@ -4,7 +4,7 @@
 
 | Метод | Маршрут | Статус | Роли | Объектная граница |
 |---|---|---|---|---|
-| DELETE | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | DELETE | `/api/admin/documents/{documentId}/index` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/admin/knowledge-sources/{sourceId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
@@ -13,10 +13,10 @@
 | DELETE | `/api/users/{userId}` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | GET | `/` | real | Без сессии | Нет пользовательского содержимого |
 | GET | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/agents/{agentId}/versions` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/agents` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/agents/{agentId}/versions` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | GET | `/api/admin/audit-events/{eventId}` | fixture | admin, auditor | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/audit-events` | fixture | admin, auditor | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
@@ -54,7 +54,7 @@
 | GET | `/health/live` | real | Без сессии | Нет пользовательского содержимого |
 | GET | `/health/ready` | real | Без сессии | Нет пользовательского содержимого |
 | PATCH | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
-| POST | `/api/admin/agents` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
@@ -70,9 +70,9 @@
 | POST | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | POST | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | POST | `/query` | real | user, department_head, knowledge_admin, admin | Живая сессия/роль и актуальные права документов до/после поиска и генерации |
-| PUT | `/api/admin/agents/{agentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/agents/{agentId}/access` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | PUT | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| PUT | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | PUT | `/api/admin/audit-events/{eventId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
 | PUT | `/api/admin/documents/{documentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
 | PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |

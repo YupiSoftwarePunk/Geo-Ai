@@ -4,11 +4,55 @@ using doc_reader.Domain.Entities;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.Models;
 using doc_reader.Application.Options;
+using System.Globalization;
 
 namespace doc_reader.Application.Services;
 
 public sealed class AgentConfigurationService(IAgentConfigurationStore store)
 {
+    public async Task<PageResult<AgentConfigurationResponse>> ListAsync(Guid actorId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        var versions = await store.ListForAdministrationAsync(actorId, page.Offset, limit + 1, token);
+        return PageResult.FromOffset(versions.Select(ToConfiguration).ToArray(), limit, page.Offset);
+    }
+
+    public async Task<AgentConfigurationResponse?> GetAsync(Guid actorId, Guid agentId, CancellationToken token)
+    {
+        var version = await store.FindForAdministrationAsync(actorId, agentId, null, token);
+        return version is null ? null : ToConfiguration(version);
+    }
+
+    public async Task<AgentVersionResponse?> GetVersionAsync(Guid actorId, Guid agentId, Guid versionId, CancellationToken token)
+    {
+        var version = await store.FindForAdministrationAsync(actorId, agentId, versionId, token);
+        return version is null ? null : new(version.Id, ToConfiguration(version));
+    }
+
+    public async Task<PageResult<AgentVersionResponse>?> ListVersionsAsync(Guid actorId, Guid agentId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        var versions = await store.ListVersionsAsync(actorId, agentId, page.Offset, limit + 1, token);
+        return versions is null ? null : PageResult.FromOffset(versions.Select(version => new AgentVersionResponse(version.Id, ToConfiguration(version))).ToArray(), limit, page.Offset);
+    }
+
+    public Task<bool> DeleteAsync(Guid actorId, Guid agentId, string requestId, CancellationToken token)
+    {
+        if (actorId == Guid.Empty || agentId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64) throw new ArgumentException("Invalid agent deletion.");
+        return store.DeleteAsync(actorId, agentId, requestId, token);
+    }
+
+    public static AgentConfigurationResponse ToConfiguration(AgentVersion version) => new(
+        version.AgentId, version.Name, version.Description, version.Status switch
+        {
+            AgentState.Active => AgentStatus.Active,
+            AgentState.Draft => AgentStatus.Draft,
+            _ => AgentStatus.Disabled
+        }, version.SystemInstructions, version.Number.ToString(CultureInfo.InvariantCulture),
+        new(version.Model, version.ContextTokens, version.Temperature, version.MaxOutputTokens),
+        version.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray(), version.AllowedTools,
+        new(version.UserIds, version.GroupIds), version.ResponseFormat, version.UpdatedByUserId, version.UpdatedAtUtc);
+
     public async Task<PageResult<AgentResponse>> ListAvailableAsync(Guid userId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
     {
         var limit = pagination.GetLimit(page.Limit);

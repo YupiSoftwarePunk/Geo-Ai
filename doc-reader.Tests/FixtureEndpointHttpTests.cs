@@ -31,7 +31,7 @@ public sealed class FixtureEndpointHttpTests
         await using var host = await TestHost.StartAsync();
         var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => endpoint.Metadata.GetMetadata<FixtureEndpointAttribute>() is not null).ToArray();
-        Assert.Equal(35, endpoints.Length);
+        Assert.Equal(28, endpoints.Length);
         var text = await host.Client.GetStringAsync("/openapi/fixtures.json");
         Assert.Empty(OpenApiDocument.Parse(text).Diagnostic!.Errors);
         var document = JsonNode.Parse(text)!;
@@ -94,7 +94,7 @@ public sealed class FixtureEndpointHttpTests
                 Assert.True(JsonNode.DeepEquals(body, text.Length == 0 ? null : JsonNode.Parse(text)), id);
             }
         }
-        Assert.Equal(141, scenarios.Length);
+        Assert.Equal(107, scenarios.Length);
         Assert.Empty(host.State.Chats);
     }
 
@@ -103,7 +103,7 @@ public sealed class FixtureEndpointHttpTests
     {
         await using var host = await TestHost.StartAsync();
         await host.LoginAsync();
-        using var stub = await host.SendAsync(HttpMethod.Get, "/api/admin/agents");
+        using var stub = await host.SendAsync(HttpMethod.Get, "/api/admin/settings");
         Assert.Equal(HttpStatusCode.NotImplemented, stub.StatusCode);
         var body = JsonNode.Parse(await stub.Content.ReadAsStringAsync())!;
         Assert.Equal("not_implemented", body["code"]!.GetValue<string>());
@@ -185,6 +185,6 @@ public sealed class FixtureEndpointHttpTests
     {
         using var stream = typeof(ApiFixtureResponses).Assembly.GetManifestResourceStream("Fixtures." + name)!;
         return JsonNode.Parse(stream)!["scenarios"]!.AsArray().Select(value => value!).ToArray();
-    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List")).ToArray();
+    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AdminAgents_Delete" or "AdminAgents_Versions" or "AdminAgents_GetVersion")).ToArray();
 
 }

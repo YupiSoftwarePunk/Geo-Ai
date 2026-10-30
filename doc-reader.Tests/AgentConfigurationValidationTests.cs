@@ -53,6 +53,10 @@ public sealed class AgentConfigurationValidationTests
     {
         public Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
             IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AgentVersion>> ListForAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
+        public Task<AgentVersion?> FindForAdministrationAsync(Guid actorId, Guid agentId, Guid? versionId, CancellationToken token) => throw new NotSupportedException();
+        public Task<IReadOnlyList<AgentVersion>?> ListVersionsAsync(Guid actorId, Guid agentId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
+        public Task<bool> DeleteAsync(Guid actorId, Guid agentId, string requestId, CancellationToken token) => throw new NotSupportedException();
         public int Calls { get; private set; }
         public Task<AgentVersion> SaveAsync(Guid actorId, Guid? agentId, AgentVersion configuration, string requestId, CancellationToken token)
         { Calls++; return Task.FromResult(configuration); }

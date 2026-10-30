@@ -6,6 +6,10 @@ namespace doc_reader.Tests;
 
 internal sealed class EmptyAgentStore : IAgentConfigurationStore, IAgentChatStore
 {
+    public Task<IReadOnlyList<AgentVersion>> ListForAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AgentVersion>>([]);
+    public Task<AgentVersion?> FindForAdministrationAsync(Guid actorId, Guid agentId, Guid? versionId, CancellationToken token) => Task.FromResult<AgentVersion?>(null);
+    public Task<IReadOnlyList<AgentVersion>?> ListVersionsAsync(Guid actorId, Guid agentId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AgentVersion>?>(null);
+    public Task<bool> DeleteAsync(Guid actorId, Guid agentId, string requestId, CancellationToken token) => Task.FromResult(false);
     public Task<IReadOnlyList<AgentResponse>> ListAvailableAsync(Guid userId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AgentResponse>>([]);
     public Task<AgentVersion?> GetAvailableAsync(Guid userId, Guid agentId, CancellationToken token) => Task.FromResult<AgentVersion?>(null);
     public Task<Chat?> CreateAsync(Guid ownerId, Guid agentId, string title, CancellationToken token) => Task.FromResult<Chat?>(null);

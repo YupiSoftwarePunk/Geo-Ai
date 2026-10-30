@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using doc_reader.Application.Options;
 using static doc_reader.Tests.HttpContractSchema;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
@@ -50,7 +51,7 @@ public sealed class OpenApiContractTests
             .Select(api => api.HttpMethod!.ToLowerInvariant() + " /" + api.RelativePath).Order().ToArray();
         var published = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key + " " + path.Key)).Order().ToArray();
         Assert.Equal(actual, published);
-        Assert.Equal(47, published.Length);
+        Assert.Equal(54, published.Length);
         var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Value!)).ToArray();
         Assert.Equal(operations.Length, operations.Select(operation => operation["operationId"]!.GetValue<string>()).Distinct().Count());
         foreach (var operation in operations)
@@ -67,7 +68,7 @@ public sealed class OpenApiContractTests
         Assert.DoesNotContain("unused", json);
         Assert.DoesNotContain("/tests/", json);
         Assert.NotNull(document["components"]!["schemas"]!["AgentResponse"]);
-        Assert.DoesNotContain("AgentConfigurationResponse", document["components"]!["schemas"]!.ToJsonString());
+        Assert.NotNull(document["components"]!["schemas"]!["AgentConfigurationResponse"]);
         foreach (var schema in document["components"]!["schemas"]!.AsObject()) BuildSchema(document, schema.Value!);
 
         // Export the tested document for frontend/integration consumers; no database or model process is needed.
@@ -102,6 +103,26 @@ public sealed class OpenApiContractTests
         Assert.False(IsValid(BuildSchema(document, chatId), JsonValue.Create(Guid.Empty.ToString())));
         AssertValid(BuildSchema(document, chatId), JsonValue.Create(Guid.NewGuid().ToString()));
         Assert.Contains("одного application/json", Operation(document, "/api/chats/{chatId}/messages", "post")["description"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Agent_configuration_schema_allows_empty_instructions_but_requires_status_and_valid_parameters()
+    {
+        await using var host = await TestHost.StartAsync();
+        var document = await ReadDocument(host);
+        var schema = BuildSchema(document, document["paths"]!["/api/admin/agents"]!["post"]!["requestBody"]!["content"]!["application/json"]!["schema"]!);
+        var request = PostgresAgentConfigurationTests.Request([], [], []) with { Description = "", SystemInstructions = "" };
+        var payload = JsonSerializer.SerializeToNode(request, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        AssertValid(schema, payload);
+        var invalid = payload.DeepClone();
+        invalid.AsObject().Remove("status");
+        Assert.False(IsValid(schema, invalid));
+        invalid = payload.DeepClone();
+        invalid["model"]!["temperature"] = -1;
+        Assert.False(IsValid(schema, invalid));
+        invalid = payload.DeepClone();
+        invalid["model"]!["contextTokens"] = 0;
+        Assert.False(IsValid(schema, invalid));
     }
 
     [Fact]

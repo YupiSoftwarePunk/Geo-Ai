@@ -79,6 +79,13 @@ public sealed class HttpFixtureTests
         await Capture(host, "documents.download-not-found", "admin", HttpMethod.Get, "/api/documents/40000000-0000-0000-0000-000000000001/download", "/api/documents/{documentId}/download");
         await Capture(host, "agents.empty", "admin", HttpMethod.Get, "/api/agents?limit=1", "/api/agents");
         await Capture(host, "agents.not-found", "admin", HttpMethod.Get, "/api/agents/30000000-0000-0000-0000-000000000001", "/api/agents/{agentId}");
+        await Capture(host, "admin-agents.empty", "admin", HttpMethod.Get, "/api/admin/agents?limit=1", "/api/admin/agents");
+        await Capture(host, "admin-agents.not-found", "admin", HttpMethod.Get, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
+        await Capture(host, "admin-agents.versions-not-found", "admin", HttpMethod.Get, "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions", "/api/admin/agents/{agentId}/versions");
+        await Capture(host, "admin-agents.version-not-found", "admin", HttpMethod.Get, "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions/30000000-0000-0000-0000-000000000002", "/api/admin/agents/{agentId}/versions/{versionId}");
+        await Capture(host, "admin-agents.invalid-create", "admin", HttpMethod.Post, "/api/admin/agents", "/api/admin/agents", "{}");
+        await Capture(host, "admin-agents.invalid-update", "admin", HttpMethod.Put, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}", "{}");
+        await Capture(host, "admin-agents.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
         await Capture(host, "agent-chats.agent-not-found", "admin", HttpMethod.Post, "/api/agent-chats", "/api/agent-chats", """{"agentId":"30000000-0000-0000-0000-000000000001","title":"Test"}""");
         await Capture(host, "agent-chats.empty", "admin", HttpMethod.Get, "/api/agent-chats?limit=1", "/api/agent-chats");
         await Capture(host, "agent-chats.not-found", "admin", HttpMethod.Get, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");

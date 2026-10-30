@@ -6,12 +6,69 @@ using doc_reader.Domain.Authorization;
 using doc_reader.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using doc_reader.Application.DTO.Agents;
+using Npgsql;
 
 namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentConfigurationStore
 {
     private static readonly string[] UserRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.UseAssignedAgents)).ToArray();
+
+    private IQueryable<AgentVersion> AdministrativeVersions(Guid actorId) => database.AgentVersions.AsNoTracking()
+        .Include(version => version.KnowledgeSources).Where(_ => database.Users.Any(user => user.Id == actorId && user.Role == SystemRoles.SystemAdmin));
+
+    private async Task RequireReaderAsync(Guid actorId, CancellationToken token)
+    {
+        if (!await database.Users.AnyAsync(user => user.Id == actorId && user.Role == SystemRoles.SystemAdmin, token)) throw new ResourceAccessDeniedException();
+    }
+
+    public async Task<IReadOnlyList<AgentVersion>> ListForAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token)
+    {
+        await RequireReaderAsync(actorId, token);
+        return await AdministrativeVersions(actorId).Where(version => !database.AgentVersions.Any(newer => newer.AgentId == version.AgentId && newer.Number > version.Number))
+            .OrderBy(version => version.AgentId).Skip(offset).Take(limit).ToArrayAsync(token);
+    }
+
+    public async Task<AgentVersion?> FindForAdministrationAsync(Guid actorId, Guid agentId, Guid? versionId, CancellationToken token)
+    {
+        await RequireReaderAsync(actorId, token);
+        var versions = AdministrativeVersions(actorId).Where(version => version.AgentId == agentId);
+        if (versionId.HasValue) return await versions.SingleOrDefaultAsync(version => version.Id == versionId.Value, token);
+        return await versions.OrderByDescending(version => version.Number).FirstOrDefaultAsync(token);
+    }
+
+    public async Task<IReadOnlyList<AgentVersion>?> ListVersionsAsync(Guid actorId, Guid agentId, int offset, int limit, CancellationToken token)
+    {
+        await RequireReaderAsync(actorId, token);
+        if (!await database.Agents.AnyAsync(agent => agent.Id == agentId, token)) return null;
+        return await AdministrativeVersions(actorId).Where(version => version.AgentId == agentId).OrderByDescending(version => version.Number)
+            .Skip(offset).Take(limit).ToArrayAsync(token);
+    }
+
+    public async Task<bool> DeleteAsync(Guid actorId, Guid agentId, string requestId, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
+        var agent = await database.Agents.FromSqlInterpolated($"SELECT * FROM agents WHERE \"Id\" = {agentId} FOR UPDATE").SingleOrDefaultAsync(token);
+        if (agent is null) return false;
+        if (await database.Chats.AnyAsync(chat => chat.AgentId == agentId, token)) throw new AgentInUseException();
+        try
+        {
+            var versions = database.AgentVersions.Where(version => version.AgentId == agentId).Select(version => version.Id);
+            await database.Set<AgentVersionKnowledgeSource>().Where(link => versions.Contains(link.AgentVersionId)).ExecuteDeleteAsync(token);
+            await database.AgentVersions.Where(version => version.AgentId == agentId).ExecuteDeleteAsync(token);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        {
+            // A concurrent chat insertion may win after the first check; the FK still protects history.
+            throw new AgentInUseException();
+        }
+        database.Agents.Remove(agent);
+        database.AuditEvents.Add(new() { ActorUserId = actorId, EntityType = "agent", EntityId = agentId.ToString(), Action = "agent.deleted", RequestId = requestId });
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return true;
+    }
 
     public async Task<AgentVersion> SaveAsync(Guid actorId, Guid? agentId, AgentVersion configuration, string requestId, CancellationToken token)
     {

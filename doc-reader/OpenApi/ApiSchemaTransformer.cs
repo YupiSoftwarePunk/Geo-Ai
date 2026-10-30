@@ -11,6 +11,7 @@ using doc_reader.Application.DTO.Validation;
 using doc_reader.Application.DTO.Administration;
 using doc_reader.Application.DTO.Processing;
 using doc_reader.Application.DTO.Documents;
+using doc_reader.Application.DTO.Agents;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -64,7 +65,7 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             {
                 if (parameter?.HasDefaultValue != true) (schema.Required ??= new HashSet<string>()).Add(name);
                 if (propertySchema.Type.HasValue) propertySchema.Type &= ~JsonSchemaType.Null;
-                if (property.PropertyType == typeof(string)) propertySchema.Pattern = @"\S";
+                if (property.PropertyType == typeof(string) && attributes.OfType<RequiredAttribute>().Any(required => !required.AllowEmptyStrings)) propertySchema.Pattern = @"\S";
             }
             foreach (var length in attributes.OfType<StringLengthAttribute>())
             {
@@ -106,6 +107,12 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             }
         }
 
+        if (type == typeof(AgentModelSettings) && schema.Properties["temperature"] is OpenApiSchema temperature)
+        {
+            var numeric = temperature.AnyOf?.OfType<OpenApiSchema>().FirstOrDefault(candidate => candidate.Type?.HasFlag(JsonSchemaType.Number) == true) ?? temperature;
+            numeric.Minimum = "0";
+            temperature.Description = "Конечная неотрицательная температура либо null; default не назначен.";
+        }
         if (type == typeof(ChatMessageResponse))
         {
             schema.Properties["id"] = MessageIdSchema();

@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-82 операции: 47 с бизнес-логикой и 35 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+82 операции: 54 с бизнес-логикой и 28 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 [Приёмка объектной авторизации BE-06](../../doc-reader.Application/Authorization/ObjectAuthorizationAcceptance.md): проверенные каналы, тесты и оставшиеся зависимости. Готовый фикстурный контракт не подтверждает выполнение операции над реальным ресурсом.
 
@@ -28,9 +28,9 @@ docker compose up -d --build --no-deps app
 
 Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
 
-В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Jobs_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 141 относится к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Jobs_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 107 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
 
-Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 47 реализованных операций работают с бизнес-логикой.
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 54 реализованные операции работают с бизнес-логикой.
 
 ## Схемы
 
@@ -51,6 +51,13 @@ docker compose up -d --build --no-deps app
 | GET | `/api/documents` | — | 200 DocumentResponse[], limit/offset |
 | GET | `/api/documents/{documentId}` | — | 200 DocumentResponse |
 | GET | `/api/documents/{documentId}/download` | — | 200 application/octet-stream, attachment |
+| GET | `/api/admin/agents` | — | 200 AgentConfigurationResponse[] |
+| POST | `/api/admin/agents` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 201 AgentConfigurationResponse |
+| GET | `/api/admin/agents/{agentId}` | — | 200 AgentConfigurationResponse |
+| PUT | `/api/admin/agents/{agentId}` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 200 AgentConfigurationResponse |
+| DELETE | `/api/admin/agents/{agentId}` | — | 204 JSON |
+| GET | `/api/admin/agents/{agentId}/versions` | — | 200 AgentVersionResponse[] |
+| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | — | 200 AgentVersionResponse |
 | GET | `/api/agents` | — | 200 AgentResponse[], limit/offset |
 | GET | `/api/agents/{agentId}` | — | 200 AgentResponse |
 | POST | `/api/agent-chats` | `{"agentId":"30000000-0000-0000-0000-000000000001","title":"Диалог с агентом"}` | 201 AgentChatResponse + Location |
@@ -120,8 +127,15 @@ POST /api/agent-chats требует сессию, пользовательск�
 
 История использует limit/beforeMessageId и строковые ID сообщений. История и экспорт повторно проверяют документы, provenance и доступ к агенту перед выдачей; отзыв документа или старая история без достоверных зависимостей — 403/access_denied без текста. Метаданные, переименование и удаление не читают документы. Отключение агента запрещает новые диалоги и генерацию, но оставляет архив владельцу с текущим назначением. Отзыв назначения агента закрывает также архив.
 
-Экспорт — полный UTF-8 text/plain в attachment chat-{chatId}.txt, Cache-Control: no-store, nosniff. Содержит свои сообщения и защищённые относительные ссылки документов без путей хранилища. Все сообщения проверяются до начала ответа; экспорт формируется в памяти, новые численные лимиты не назначены. Сохранённая ссылка снова проверяет права при скачивании. Отправка сообщений по версии агента и административный CRUD агента пока остаются заглушками. Общая модель не вызывается вместо закреплённой конфигурации; для создания нужны существующие агент, активная версия и назначения. UUID из фикстуры не создаёт эти данные.
+Экспорт — полный UTF-8 text/plain в attachment chat-{chatId}.txt, Cache-Control: no-store, nosniff. Содержит свои сообщения и защищённые относительные ссылки документов без путей хранилища. Все сообщения проверяются до начала ответа; экспорт формируется в памяти, новые численные лимиты не назначены. Сохранённая ссылка снова проверяет права при скачивании. Отправка сообщений по версии агента пока остаётся заглушкой. Общая модель не вызывается вместо закреплённой конфигурации; для создания нужны существующие агент, активная версия и назначения. UUID из фикстуры не создаёт эти данные.
 
+### Администрирование агентов и версии
+
+Все /api/admin/agents операции работают с PostgreSQL независимо от режима фикстур и доступны только admin. Список — последние конфигурации всех статусов, id ASC, limit/offset. Карточка — последняя версия; versions — number DESC с limit/offset. GET конкретной версии проверяет одновременно agentId и versionId; чужая версия и неизвестный агент дают 404/not_found.
+
+POST создаёт агента и версию 1, возвращает 201 и Location карточки. PUT добавляет новую неизменяемую версию, включая ACL и список источников. instructionsVersion — строковое представление номера конфигурации; автор/время/ID назначаются сервером. Старые диалоги остаются на прежней версии. Запрос принимает SaveAgentRequest из таблицы: непустые name/model.model/responseFormat, ненулевые списки и access, непустые UUID ссылок; contextTokens/maxOutputTokens положительны, temperature конечна и неотрицательна. Неизвестные ссылки — 409/conflict с откатом. Новых численных defaults не назначено; allowedTools и responseFormat пока сохраняются как настройки, исполнение ими не подтверждается.
+
+DELETE удаляет только агента без диалогов, его версии и назначения; запись agent.deleted остаётся в аудите. Диалоги ссылаются на версии, поэтому наличие любого диалога даёт 409/conflict. Для запрета новых диалогов при сохранении архива используйте PUT со status=disabled. Изменения и аудит атомарны. Новому агенту при необходимости явно задайте область подразделений через /departments: один ACL не открывает его руководителю.
 ### Роли и членство
 
 | Метод | URL | JSON-тело | Успешный ответ |
@@ -169,13 +183,6 @@ POST /api/agent-chats требует сессию, пользовательск�
 
 | Метод | URL | Роли | JSON-тело | Успешный ответ |
 |---|---|---|---|---|
-| GET | `/api/admin/agents` | admin | — | 200 AgentConfigurationResponse[] |
-| POST | `/api/admin/agents` | admin | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 201 AgentConfigurationResponse |
-| GET | `/api/admin/agents/{agentId}` | admin | — | 200 AgentConfigurationResponse |
-| PUT | `/api/admin/agents/{agentId}` | admin | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 200 AgentConfigurationResponse |
-| DELETE | `/api/admin/agents/{agentId}` | admin | — | 204 JSON |
-| GET | `/api/admin/agents/{agentId}/versions` | admin | — | 200 AgentVersionResponse[] |
-| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | admin | — | 200 AgentVersionResponse |
 | GET | `/api/admin/documents` | knowledge_admin/admin | — | 200 DocumentAdministrationResponse[] |
 | POST | `/api/admin/documents` | knowledge_admin/admin | `{"sourceFileId":"fixture-source-file","knowledgeSourceIds":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]}}` | 201 DocumentAdministrationResponse |
 | GET | `/api/admin/documents/{documentId}` | knowledge_admin/admin | — | 200 DocumentAdministrationResponse |

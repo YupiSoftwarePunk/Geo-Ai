@@ -128,6 +128,12 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Responses["201"].Headers!["Location"] = Header("Маршрут карточки созданного диалога, доступный только владельцу с текущим назначением на агента.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
             operation.Description += " Диалог сохраняется за текущим пользователем с последней активной назначенной версией агента. Исполнение агента остаётся отдельным сценарием.";
         }
+        if (action.ControllerName == "AdminAgents")
+        {
+            operation.Description += " Только admin. Изменение добавляет неизменяемую версию; прежние диалоги сохраняют свою привязку. Чтение версии проверяет одновременно agentId и versionId. DELETE без диалогов удаляет версии/назначения с атомарным аудитом; при наличии диалогов — 409/conflict.";
+            if (action.ActionName == "Create") operation.Responses["201"].Headers!["Location"] =
+                Header("URL карточки созданного агента.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        }
         if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });
