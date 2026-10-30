@@ -1,6 +1,6 @@
 # BE-06: карта HTTP-доступа
 
-Срез первого шага BE-06. Роль ограничивает действие; объектные проверки перечислены отдельно. Фикстуры возвращают только синтетические данные и не доказывают объектную авторизацию. Все изменяющие операции требуют CSRF. При AUTH_REQUIRE_HTTPS=true защищённые операции и auth требуют HTTPS.
+Текущий срез BE-06. Роль ограничивает действие; объектные проверки перечислены отдельно. Фикстуры возвращают только синтетические данные и не доказывают объектную авторизацию. Все изменяющие операции требуют CSRF. При AUTH_REQUIRE_HTTPS=true защищённые операции и auth требуют HTTPS.
 
 | Метод | Маршрут | Статус | Роли | Объектная граница |
 |---|---|---|---|---|
@@ -9,7 +9,7 @@
 | DELETE | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/admin/knowledge-sources/{sourceId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
-| DELETE | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| DELETE | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | DELETE | `/api/users/{userId}` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | GET | `/` | real | Без сессии | Нет пользовательского содержимого |
 | GET | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
@@ -40,9 +40,9 @@
 | GET | `/api/agents` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
 | GET | `/api/auth/csrf` | real | Без сессии | Учётная запись / действующая сессия |
 | GET | `/api/auth/me` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
-| GET | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
-| GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
-| GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| GET | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | GET | `/api/documents/{documentId}/download` | real | user, department_head, knowledge_admin, admin | ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла |
 | GET | `/api/documents/{documentId}` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/documents` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
@@ -66,10 +66,10 @@
 | POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
 | POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
 | POST | `/api/auth/logout` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
-| POST | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
-| POST | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| POST | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; живая сессия/роль и документы истории/поиска повторно проверяются перед моделью и выдачей |
+| POST | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | POST | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
-| POST | `/query` | real | user, department_head, knowledge_admin, admin | Актуальные права документов до/после поиска и генерации |
+| POST | `/query` | real | user, department_head, knowledge_admin, admin | Живая сессия/роль и актуальные права документов до/после поиска и генерации |
 | PUT | `/api/admin/agents/{agentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
 | PUT | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
