@@ -80,6 +80,8 @@ public sealed class AccessAssignmentServiceTests
 
     private sealed class RecordingStore : IAgentConfigurationStore, IKnowledgeSourceStore
     {
+        public Task<IReadOnlyList<KnowledgeSource>> ListManagedAsync(Guid actorId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
+        public Task<KnowledgeSource?> FindManagedAsync(Guid actorId, Guid sourceId, CancellationToken token) => throw new NotSupportedException();
         public Task<IReadOnlyList<doc_reader.Application.DTO.Agents.AgentResponse>> ListAvailableAsync(Guid userId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
         public Task<IReadOnlyList<AgentVersion>> ListForAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
         public Task<AgentVersion?> FindForAdministrationAsync(Guid actorId, Guid agentId, Guid? versionId, CancellationToken token) => throw new NotSupportedException();

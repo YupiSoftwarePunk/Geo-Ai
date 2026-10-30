@@ -1336,6 +1336,170 @@
       }
     },
     {
+      "id": "sources.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "operationId": "AdminKnowledgeSources_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-sources-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-sources-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "sources.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "operationId": "AdminKnowledgeSources_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-sources-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-sources-not-found"
+        }
+      }
+    },
+    {
+      "id": "sources.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "operationId": "AdminKnowledgeSources_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/knowledge-sources",
+        "headers": {
+          "X-Request-ID": "fixture-sources-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-sources-invalid-create",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sources.invalid-update",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "operationId": "AdminKnowledgeSources_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-sources-invalid-update",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-invalid-update",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-sources-invalid-update",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sources.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "operationId": "AdminKnowledgeSources_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-sources-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-sources-delete-not-found"
+        }
+      }
+    },
+    {
       "id": "agent-chats.agent-not-found",
       "precondition": "admin",
       "routeTemplate": "/api/agent-chats",

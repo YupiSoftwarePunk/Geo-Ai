@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-82 операции: 55 с бизнес-логикой и 27 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+82 операции: 60 с бизнес-логикой и 22 заглушки. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 [Приёмка объектной авторизации BE-06](../../doc-reader.Application/Authorization/ObjectAuthorizationAcceptance.md): проверенные каналы, тесты и оставшиеся зависимости. Готовый фикстурный контракт не подтверждает выполнение операции над реальным ресурсом.
 
@@ -28,9 +28,9 @@ docker compose up -d --build --no-deps app
 
 Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
 
-В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Jobs_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 98 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например Jobs_List.empty или Jobs_Get.failed; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 92 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
 
-Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 55 реализованных операций работают с бизнес-логикой.
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 60 реализованных операций работают с бизнес-логикой.
 
 ## Схемы
 
@@ -51,6 +51,11 @@ docker compose up -d --build --no-deps app
 | GET | `/api/documents` | — | 200 DocumentResponse[], limit/offset |
 | GET | `/api/documents/{documentId}` | — | 200 DocumentResponse |
 | GET | `/api/documents/{documentId}/download` | — | 200 application/octet-stream, attachment |
+| GET | `/api/admin/knowledge-sources` | — | 200 KnowledgeSourceResponse[] |
+| POST | `/api/admin/knowledge-sources` | `{"name":"Тестовый источник","description":"Синтетические данные, без подключения к NAS","isEnabled":true,"access":{"userIds":[],"groupIds":[]}}` | 201 KnowledgeSourceResponse |
+| GET | `/api/admin/knowledge-sources/{sourceId}` | — | 200 KnowledgeSourceResponse |
+| PUT | `/api/admin/knowledge-sources/{sourceId}` | `{"name":"Источник","description":"","isEnabled":false}` | 200 KnowledgeSourceResponse |
+| DELETE | `/api/admin/knowledge-sources/{sourceId}` | — | 204 без тела |
 | GET | `/api/admin/agents` | — | 200 AgentConfigurationResponse[] |
 | POST | `/api/admin/agents` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 201 AgentConfigurationResponse |
 | GET | `/api/admin/agents/{agentId}` | — | 200 AgentConfigurationResponse |
@@ -146,6 +151,15 @@ POST /api/agent-chats/{chatId}/messages принимает SendAgentMessageReque
 UseDocuments=true выбирает до чтения файлов только доступные пользователю документы из активных источников закреплённой версии, с независимым ACL/владением и областью руководителя. Нет доступных документов — 403; пустой извлечённый текст — no_readable_documents. Чужие источники и общий каталог не используются как fallback. Перед embedding, поиском, моделью и выдачей повторно проверяются живая сессия, роль, назначение, состояние агента, история и документы. UseDocuments=false также проверяет документные зависимости истории. Недоступные старые сообщения исключаются из нового контекста; отзыв после подготовки контекста прерывает запрос 403/access_denied.
 
 Ответ — один полный JSON сохранённого assistant со строковым ID и защищёнными documentLinks; streaming/SSE нет. Сначала сохраняются user и pending assistant, успех даёт completed, ошибка/отмена — failed без невыданного текста и технических исключений. Ошибка модели — 503/chat_generation_failed. Запись failed при отказе БД выполняется как отдельная попытка. Сообщения одного диалога сериализуются внутри одного backend-процесса; распределённая блокировка нескольких реплик не добавлена. История/экспорт также проверяют источники закреплённой версии. Уже отправленные данные нельзя отозвать задним числом.
+### Источники знаний
+
+/api/admin/knowledge-sources работает с PostgreSQL независимо от фикстур. GET списка/карточки и PUT метаданных доступны knowledge_admin и admin только по текущему прямому либо групповому назначению. В списке сначала применяется ACL, затем limit/offset; порядок — id ASC, отключённые источники доступны управляющему для повторного включения. Неизвестный/закрытый ID — одинаковый 404/not_found; другие роли — 403. Назначение источнику не открывает автоматически документы.
+
+POST — только admin, SaveKnowledgeSourceRequest с name/description/isEnabled/access. IsEnabled обязателен; description может быть пустой строкой, но не null. Создатель не получает назначения автоматически: если его нет в access, Location карточки после 201 вернёт 404 до явной выдачи доступа. Несуществующие ссылки ACL — 409 с откатом.
+
+PUT использует UpdateKnowledgeSourceRequest: name/description/isEnabled. Поля access/actorId из JSON не применяются; менять ACL можно только через PUT /{sourceId}/access с ролью admin. Ответ содержит фактически сохранённый AccessPolicy, а не переданный лишний JSON. Изменения автора/времени/версии назначаются сервером и не входят в публичный DTO.
+
+DELETE — только admin с назначением. Источник без связей удаляется вместе с его назначениями, аудит сохраняется. При ссылках документов, любых версий агентов или заданий — 409/conflict; используйте isEnabled=false для отключения без удаления истории. Операция и аудит атомарны; отзыв группы/прямого назначения действует при следующем чтении/изменении без нового входа.
 ### Роли и членство
 
 | Метод | URL | JSON-тело | Успешный ответ |
@@ -207,11 +221,6 @@ UseDocuments=true выбирает до чтения файлов только �
 | DELETE | `/api/admin/groups/{groupId}` | admin | — | 204 JSON |
 | POST | `/api/admin/jobs/retry` | knowledge_admin/admin | `{"jobId":"50000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
 | POST | `/api/admin/jobs` | knowledge_admin/admin | `{"documentId":"40000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
-| GET | `/api/admin/knowledge-sources` | knowledge_admin/admin | — | 200 KnowledgeSourceResponse[] |
-| POST | `/api/admin/knowledge-sources` | admin | `{"name":"Тестовый источник","description":"Синтетические данные, без подключения к NAS","isEnabled":true,"access":{"userIds":[],"groupIds":[]}}` | 201 KnowledgeSourceResponse |
-| GET | `/api/admin/knowledge-sources/{sourceId}` | knowledge_admin/admin | — | 200 KnowledgeSourceResponse |
-| PUT | `/api/admin/knowledge-sources/{sourceId}` | knowledge_admin/admin | `{"name":"Тестовый источник","description":"Синтетические данные, без подключения к NAS","isEnabled":true,"access":{"userIds":[],"groupIds":[]}}` | 200 KnowledgeSourceResponse |
-| DELETE | `/api/admin/knowledge-sources/{sourceId}` | admin | — | 204 JSON |
 | GET | `/api/admin/roles` | admin | — | 200 RoleResponse[] |
 | GET | `/api/admin/settings` | admin | — | 200 SystemSettingsResponse |
 | PUT | `/api/admin/settings` | admin | `{"maxFileSizeBytes":null,"modelTimeoutSeconds":null,"maxConcurrentJobs":null}` | 200 SystemSettingsResponse |

@@ -3,6 +3,7 @@ using doc_reader.Application.Authorization;
 using doc_reader.Application.Contracts;
 using doc_reader.Domain.Authorization;
 using doc_reader.Domain.Entities;
+using doc_reader.Application.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace doc_reader.Infrastructure.Persistence;
@@ -11,11 +12,30 @@ public sealed class EfKnowledgeSourceStore(ChatDbContext database) : IKnowledgeS
 {
     private static readonly string[] ManagerRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ManageAssignedKnowledge)).ToArray();
 
+    private IQueryable<KnowledgeSource> Managed(Guid actorId) => database.KnowledgeSources.AsNoTracking().Include(source => source.Users).Include(source => source.Groups)
+        .Where(source => database.Users.Any(user => user.Id == actorId && ManagerRoles.Contains(user.Role)) &&
+            (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access => database.GroupMemberships.Any(member => member.UserId == actorId && member.GroupId == access.GroupId))));
+    public async Task<IReadOnlyList<KnowledgeSource>> ListManagedAsync(Guid actorId, int offset, int limit, CancellationToken token) =>
+        await Managed(actorId).OrderBy(source => source.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+    public Task<KnowledgeSource?> FindManagedAsync(Guid actorId, Guid sourceId, CancellationToken token) => Managed(actorId).SingleOrDefaultAsync(source => source.Id == sourceId, token);
+    public async Task<bool> DeleteAsync(Guid actorId, Guid sourceId, string requestId, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
+        // Missing and unassigned sources are indistinguishable at the HTTP boundary.
+        var source = await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, sourceId, token);
+        if (await database.DocumentKnowledgeSources.AnyAsync(link => link.KnowledgeSourceId == sourceId, token) ||
+            await database.Set<AgentVersionKnowledgeSource>().AnyAsync(link => link.KnowledgeSourceId == sourceId, token) ||
+            await database.ProcessingJobs.AnyAsync(job => job.KnowledgeSourceId == sourceId, token)) throw new KnowledgeSourceInUseException();
+        database.KnowledgeSources.Remove(source);
+        AddAudit(actorId, sourceId, "knowledge_source.deleted", requestId, new { source.ChangeVersion });
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return true;
+    }
+
     public Task<bool> CanManageAsync(Guid userId, Guid sourceId, CancellationToken token) =>
-        database.KnowledgeSources.AnyAsync(source => source.Id == sourceId &&
-            database.Users.Any(user => user.Id == userId && ManagerRoles.Contains(user.Role)) &&
-            (source.Users.Any(access => access.UserId == userId) || source.Groups.Any(access =>
-                database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))), token);
+        Managed(userId).AnyAsync(source => source.Id == sourceId, token);
 
     public async Task<KnowledgeSource> UpdateAsync(Guid actorId, Guid sourceId, string name, string description, bool enabled,
         string requestId, CancellationToken token)
@@ -27,6 +47,8 @@ public sealed class EfKnowledgeSourceStore(ChatDbContext database) : IKnowledgeS
         source.Name = name.Trim(); source.Description = description; source.IsEnabled = enabled;
         source.ChangeVersion = checked(source.ChangeVersion + 1);
         source.UpdatedByUserId = actorId; source.UpdatedAtUtc = DateTime.UtcNow;
+        source.Users = await database.KnowledgeSourceUserAccess.AsNoTracking().Where(access => access.KnowledgeSourceId == sourceId).ToListAsync(token);
+        source.Groups = await database.KnowledgeSourceGroupAccess.AsNoTracking().Where(access => access.KnowledgeSourceId == sourceId).ToListAsync(token);
         await database.KnowledgeSources.Where(item => item.Id == sourceId).ExecuteUpdateAsync(setters => setters
             .SetProperty(item => item.Name, source.Name).SetProperty(item => item.Description, description)
             .SetProperty(item => item.IsEnabled, enabled).SetProperty(item => item.ChangeVersion, source.ChangeVersion)

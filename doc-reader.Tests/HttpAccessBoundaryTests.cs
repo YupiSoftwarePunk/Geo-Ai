@@ -222,7 +222,8 @@ public sealed class HttpAccessBoundaryTests
             "Documents" => "Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации",
             "AdminUsers" or "AdminGroups" or "AdminDepartments" => "Admin; валидация объектов и атомарный аудит",
             "AdminAgents" => "Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов",
-            "AdminKnowledgeSources" or "AdminDocuments" or "AuditEvents" => "Изменение ACL только admin; валидация объектов и аудит",
+            "AdminKnowledgeSources" => "Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений",
+            "AdminDocuments" or "AuditEvents" => "Изменение ACL только admin; валидация объектов и аудит",
             _ => throw new InvalidOperationException("Describe the object boundary for " + operation.Action.ControllerName)
         };
         return $"| {operation.Method} | `{operation.Path}` | {(fixture ? "fixture" : "real")} | {(isPublic ? "Без сессии" : string.Join(", ", Roles.Where(role => Allowed(operation.Endpoint, role))))} | {boundary} |";

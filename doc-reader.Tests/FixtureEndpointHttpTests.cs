@@ -31,7 +31,7 @@ public sealed class FixtureEndpointHttpTests
         await using var host = await TestHost.StartAsync();
         var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => endpoint.Metadata.GetMetadata<FixtureEndpointAttribute>() is not null).ToArray();
-        Assert.Equal(27, endpoints.Length);
+        Assert.Equal(22, endpoints.Length);
         var text = await host.Client.GetStringAsync("/openapi/fixtures.json");
         Assert.Empty(OpenApiDocument.Parse(text).Diagnostic!.Errors);
         var document = JsonNode.Parse(text)!;
@@ -94,7 +94,7 @@ public sealed class FixtureEndpointHttpTests
                 Assert.True(JsonNode.DeepEquals(body, text.Length == 0 ? null : JsonNode.Parse(text)), id);
             }
         }
-        Assert.Equal(98, scenarios.Length);
+        Assert.Equal(92, scenarios.Length);
         Assert.Empty(host.State.Chats);
     }
 
@@ -178,15 +178,14 @@ public sealed class FixtureEndpointHttpTests
                 "{\"access\":{\"userIds\":[],\"groupIds\":[]}}");
             Assert.Equal(HttpStatusCode.Forbidden, access.StatusCode);
         } // Actual admin success is checked with PostgreSQL, not a fixture response.
-        using var source = await host.SendAsync(HttpMethod.Post, "/api/admin/knowledge-sources",
-            "{\"name\":\"Fixture\",\"description\":\"\",\"isEnabled\":true,\"access\":{\"userIds\":[],\"groupIds\":[]}}");
-        Assert.Equal(role == "admin" ? HttpStatusCode.Created : HttpStatusCode.Forbidden, source.StatusCode);
+        using var source = await host.SendAsync(HttpMethod.Post, "/api/admin/knowledge-sources", "{}");
+        Assert.Equal(role == "admin" ? HttpStatusCode.BadRequest : HttpStatusCode.Forbidden, source.StatusCode);
     }
 
     private static JsonNode[] ReadScenarios() => new[] { "planned-api.json", "management-api.json" }.SelectMany(name =>
     {
         using var stream = typeof(ApiFixtureResponses).Assembly.GetManifestResourceStream("Fixtures." + name)!;
         return JsonNode.Parse(stream)!["scenarios"]!.AsArray().Select(value => value!).ToArray();
-    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AdminAgents_Delete" or "AdminAgents_Versions" or "AdminAgents_GetVersion" or "AgentMessages_Send")).ToArray();
+    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AdminAgents_Delete" or "AdminAgents_Versions" or "AdminAgents_GetVersion" or "AgentMessages_Send" or "AdminKnowledgeSources_List" or "AdminKnowledgeSources_Create" or "AdminKnowledgeSources_Get" or "AdminKnowledgeSources_Update" or "AdminKnowledgeSources_Delete")).ToArray();
 
 }

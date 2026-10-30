@@ -391,6 +391,7 @@ public sealed class PostgresAccessAdministrationHttpTests
             services.AddScoped(_ => Database.CreateContext());
             services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
+            services.AddScoped<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
             services.AddSingleton(new ApiFixtureOptions(true)); // Real commands must work even with fixture mode enabled.
         });

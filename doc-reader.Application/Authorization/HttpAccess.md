@@ -7,7 +7,7 @@
 | DELETE | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | DELETE | `/api/admin/documents/{documentId}/index` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| DELETE | `/api/admin/knowledge-sources/{sourceId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/knowledge-sources/{sourceId}` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | DELETE | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | DELETE | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | DELETE | `/api/users/{userId}` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
@@ -26,8 +26,8 @@
 | GET | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| GET | `/api/admin/knowledge-sources/{sourceId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/knowledge-sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/knowledge-sources/{sourceId}` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| GET | `/api/admin/knowledge-sources` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | GET | `/api/admin/roles` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
@@ -61,7 +61,7 @@
 | POST | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/jobs/retry` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| POST | `/api/admin/knowledge-sources` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/knowledge-sources` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | POST | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
 | POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
 | POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
@@ -80,9 +80,9 @@
 | PUT | `/api/admin/documents/{documentId}/sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | PUT | `/api/admin/groups/{groupId}/members` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | PUT | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| PUT | `/api/admin/knowledge-sources/{sourceId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/knowledge-sources/{sourceId}` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | PUT | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | PUT | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/users/{userId}/role` | real | admin | Admin; валидация объектов и атомарный аудит |

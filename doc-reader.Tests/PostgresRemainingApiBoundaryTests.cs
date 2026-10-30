@@ -55,6 +55,7 @@ public sealed class PostgresRemainingApiBoundaryTests
                 services.AddScoped<IAccountStore, EfAccountStore>();
                 services.AddScoped<IChatStore, EfChatStore>();
                 services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
+                services.AddScoped<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
                 services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
                 services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
                 services.AddSingleton(new ApiFixtureOptions(enabled));
@@ -117,7 +118,7 @@ public sealed class PostgresRemainingApiBoundaryTests
                     }
                     count++;
                 }
-            Assert.Equal(27, count);
+            Assert.Equal(22, count);
             Assert.Equal(before, await Snapshot(isolated));
             Assert.Equal(0, host.Generator.Calls);
         }

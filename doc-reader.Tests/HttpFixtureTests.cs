@@ -86,6 +86,11 @@ public sealed class HttpFixtureTests
         await Capture(host, "admin-agents.invalid-create", "admin", HttpMethod.Post, "/api/admin/agents", "/api/admin/agents", "{}");
         await Capture(host, "admin-agents.invalid-update", "admin", HttpMethod.Put, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}", "{}");
         await Capture(host, "admin-agents.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
+        await Capture(host, "sources.empty", "admin", HttpMethod.Get, "/api/admin/knowledge-sources?limit=1", "/api/admin/knowledge-sources");
+        await Capture(host, "sources.not-found", "admin", HttpMethod.Get, "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001", "/api/admin/knowledge-sources/{sourceId}");
+        await Capture(host, "sources.invalid-create", "admin", HttpMethod.Post, "/api/admin/knowledge-sources", "/api/admin/knowledge-sources", "{}");
+        await Capture(host, "sources.invalid-update", "admin", HttpMethod.Put, "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001", "/api/admin/knowledge-sources/{sourceId}", "{}");
+        await Capture(host, "sources.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001", "/api/admin/knowledge-sources/{sourceId}");
         await Capture(host, "agent-chats.agent-not-found", "admin", HttpMethod.Post, "/api/agent-chats", "/api/agent-chats", """{"agentId":"30000000-0000-0000-0000-000000000001","title":"Test"}""");
         await Capture(host, "agent-chats.empty", "admin", HttpMethod.Get, "/api/agent-chats?limit=1", "/api/agent-chats");
         await Capture(host, "agent-chats.not-found", "admin", HttpMethod.Get, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");
