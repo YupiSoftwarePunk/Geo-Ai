@@ -60,22 +60,22 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
     public async Task<string> QueryDocumentsAsync(
         string userQuestion,
         IReadOnlyList<SourceDocument> documents,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
-            await ValidateScopeAsync(documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var corpusHash = ComputeCorpusHash(documents);
             if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
             {
                 await EnsureCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken);
+                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
                 _indexedCorpusHash = corpusHash;
             }
 
-            await ValidateScopeAsync(documents, cancellationToken);
-            return await QueryIndexedAsync(userQuestion, documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            return await QueryIndexedAsync(userQuestion, documents, cancellationToken, validateAccess);
         }
         finally
         {
@@ -83,7 +83,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         }
     }
 
-    public Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default)
+    public async Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         var prompt = $"""
             Answer the user's request directly using your general knowledge. Do not use or refer to the documents folder.
@@ -91,7 +91,10 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             User request:
             {userPrompt}
             """;
-        return GenerateAnswerAsync(prompt, cancellationToken);
+        await ValidateRequestAsync([], validateAccess, cancellationToken);
+        var answer = await GenerateAnswerAsync(prompt, cancellationToken);
+        await ValidateRequestAsync([], validateAccess, cancellationToken);
+        return answer;
     }
 
     public async Task<ChatAnswer> AnswerInConversationAsync(
@@ -100,16 +103,18 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         bool useDocuments,
         IReadOnlyList<SourceDocument> documents,
         int? contextTokens = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         if (!useDocuments)
         {
+            await ValidateRequestAsync([], validateAccess, cancellationToken);
             var answerWithoutDocuments = await GenerateConversationAnswerAsync(
                 userQuestion,
                 history,
                 "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.",
                 contextTokens,
                 cancellationToken);
+            await ValidateRequestAsync([], validateAccess, cancellationToken);
             return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
         }
 
@@ -121,19 +126,19 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
-            await ValidateScopeAsync(documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var corpusHash = ComputeCorpusHash(documents);
             if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
             {
                 await EnsureCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken);
+                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
                 _indexedCorpusHash = corpusHash;
             }
 
             var retrievalQuery = string.Join("\n", history.TakeLast(6)
                 .Select(turn => $"{turn.Role}: {turn.Content}")
                 .Append($"user: {userQuestion}"));
-            await ValidateScopeAsync(documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
             {
                 Model = _options.Model.EmbeddingModel,
@@ -141,7 +146,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
             }, cancellationToken);
 
-            await ValidateScopeAsync(documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var searchResult = await _qdrant.QueryAsync(
                 _options.Vector.Collection,
                 queryEmbedding.Embeddings[0].ToArray(),
@@ -174,14 +179,14 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 {context}
                 """;
 
-            await ValidateScopeAsync(documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var answer = await GenerateConversationAnswerAsync(
                 userQuestion,
                 history,
                 systemPrompt,
                 contextTokens,
                 cancellationToken);
-            await ValidateScopeAsync(documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var sources = retrieved.Select(item => item.Source)
                 .Where(source => !string.IsNullOrWhiteSpace(source))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -196,7 +201,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
 
     internal async Task IngestDocumentsAsync(
         IReadOnlyList<SourceDocument> documents,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         var chunks = documents
             .SelectMany(document => ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
@@ -210,6 +215,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         foreach (var chunkBatch in chunks.Chunk(_options.Rag.EmbeddingBatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             OllamaSharp.Models.EmbedResponse embeddings;
             try
             {
@@ -244,6 +250,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 }
             }).ToList();
 
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             try
             {
                 await _qdrant.UpsertAsync(_options.Vector.Collection, points, cancellationToken: cancellationToken);
@@ -255,6 +262,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         }
         foreach (var document in documents)
         {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var obsolete = new Filter();
             obsolete.Must.Add(Conditions.MatchKeyword("document_identity", Identity(document)));
             obsolete.MustNot.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
@@ -263,7 +271,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
     }
 
     // --- QUERY PHASE ---
-    private async Task<string> QueryIndexedAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken)
+    private async Task<string> QueryIndexedAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
         var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
@@ -272,7 +280,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
         }, cancellationToken);
 
-        await ValidateScopeAsync(documents, cancellationToken);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var searchResult = await _qdrant.QueryAsync(
             _options.Vector.Collection,
             queryEmbedding.Embeddings[0].ToArray(),
@@ -313,9 +321,9 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             Question: {userQuestion}
             """;
 
-        await ValidateScopeAsync(documents, cancellationToken);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var answer = await GenerateAnswerAsync(prompt, cancellationToken);
-        await ValidateScopeAsync(documents, cancellationToken);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return answer;
     }
 
@@ -399,6 +407,12 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         return filter;
     }
 
+    private async Task ValidateRequestAsync(IReadOnlyList<SourceDocument> documents, Func<CancellationToken, Task>? validateAccess, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (validateAccess is not null) await validateAccess(token);
+        if (documents.Count > 0) await ValidateScopeAsync(documents, token);
+    }
     private Task ValidateScopeAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token)
     {
         if (_scopeValidator is not null) return _scopeValidator.ValidateAsync(documents, token);

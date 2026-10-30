@@ -121,6 +121,7 @@ public sealed class ChatMessageHttpTests
         builder.Services.AddSingleton<State>();
         builder.Services.AddSingleton<IChatStore>(provider => provider.GetRequiredService<State>());
         builder.Services.AddSingleton<ICurrentUser>(provider => provider.GetRequiredService<State>());
+        builder.Services.AddSingleton<IGenerationAccessValidator, AllowGenerationAccess>();
         builder.Services.AddSingleton<FakeGenerator>();
         builder.Services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<FakeGenerator>());
         builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments { Documents = [new("test.txt", "test document")] });

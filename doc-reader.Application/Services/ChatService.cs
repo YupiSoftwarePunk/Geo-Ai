@@ -17,7 +17,8 @@ public sealed class ChatService(
     PaginationOptions pagination,
     ILogger<ChatService> logger,
     ICurrentUser currentUser,
-    IDocumentLibrary documentLibrary)
+    IDocumentLibrary documentLibrary,
+    IGenerationAccessValidator access)
 {
     private Guid CurrentUserId => currentUser.UserId;
     private static readonly ChatMessageLock ChatLocks = new();
@@ -76,6 +77,8 @@ public sealed class ChatService(
                 return null;
             }
 
+            await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, cancellationToken);
+
             var hadUserMessages = await store.HasUserMessagesAsync(CurrentUserId, chatId, cancellationToken);
 
             var userMessage = new ChatMessage
@@ -129,8 +132,13 @@ public sealed class ChatService(
                     }
                 }
 
-                await documentLibrary.EnsureHistoryReadableAsync(historyEntities, cancellationToken);
-                if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, cancellationToken);
+                async Task Validate(CancellationToken token)
+                {
+                    await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, token);
+                    await documentLibrary.EnsureHistoryReadableAsync(historyEntities, token);
+                    if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, token);
+                }
+                await Validate(cancellationToken);
                 var references = historyEntities.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId).Distinct().ToArray();
                 foreach (var id in references)
                 {
@@ -144,10 +152,10 @@ public sealed class ChatService(
                     useDocuments,
                     documents,
                     contextTokens,
-                    cancellationToken);
+                    cancellationToken,
+                    Validate);
 
-                await documentLibrary.EnsureHistoryReadableAsync(historyEntities, cancellationToken);
-                if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, cancellationToken);
+                await Validate(cancellationToken);
                 if (result.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
                 DocumentLinks.FromSources(result.Sources, documents); // Reject ambiguous identifiers before persistence.
                 foreach (var id in documents.Where(document => document.DocumentId.HasValue && result.Sources.Contains(document.Source))
@@ -166,11 +174,16 @@ public sealed class ChatService(
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
                 await store.SaveAsync(cancellationToken);
+                await Validate(cancellationToken);
 
                 return ToResponse(assistantMessage, links[assistantMessage.Id]);
             }
             catch (Exception)
             {
+                // A failed final save/check must never persist the generated body on the fallback save.
+                assistantMessage.Content = string.Empty;
+                assistantMessage.Sources = [];
+                assistantMessage.DocumentsSearched = 0;
                 assistantMessage.Status = ChatMessageStatus.Failed;
                 assistantMessage.Error = "Не удалось получить ответ. Повторите запрос позже.";
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;

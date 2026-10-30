@@ -150,7 +150,8 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
                 (action.ControllerName == "Chats"
                     ? "При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed."
-                    : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.");
+                    : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.") +
+                " Сессия, текущая роль и зависимости документов повторно проверяются перед поиском/моделью и выдачей результата. Обнаруженный отзыв во время запроса — 403/access_denied без текста модели. Уже отправленные данные нельзя отозвать задним числом.";
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
     }

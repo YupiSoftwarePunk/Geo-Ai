@@ -48,16 +48,16 @@ public sealed class ChatServiceConcurrencyTests
 
     private static ChatService Service(ApplicationServicesTests.State state, IAnswerGenerator generator) =>
         new(state, generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments());
+            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess());
 
     private sealed class PausingGenerator : IAnswerGenerator
     {
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) => throw new NotSupportedException();
+        public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) => throw new NotSupportedException();
         public async Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history,
-            bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default)
+            bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
         {
             Entered.TrySetResult();
             await Continue.Task.WaitAsync(cancellationToken);

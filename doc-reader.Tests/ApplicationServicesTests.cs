@@ -18,7 +18,7 @@ public sealed class ApplicationServicesTests
     {
         var documents = new FakeDocuments();
         var generator = new FakeGenerator();
-        var result = await new QueryService(generator, documents).QueryAsync("hello", false, default);
+        var result = await new QueryService(generator, documents, new State(), new AllowGenerationAccess()).QueryAsync("hello", false, default);
         Assert.Equal("answer", result.Answer);
         Assert.False(result.UsedDocuments);
         Assert.Empty(result.Sources);
@@ -31,7 +31,7 @@ public sealed class ApplicationServicesTests
     {
         var documents = new FakeDocuments { Documents = [new("a.txt", "content"), new("b.txt", "more")] };
         var generator = new FakeGenerator();
-        var result = await new QueryService(generator, documents).QueryAsync("hello", true, default);
+        var result = await new QueryService(generator, documents, new State(), new AllowGenerationAccess()).QueryAsync("hello", true, default);
         Assert.True(result.UsedDocuments);
         Assert.Equal(2, result.DocumentsSearched);
         Assert.Equal(new[] { "a.txt", "b.txt" }, result.Sources);
@@ -42,7 +42,7 @@ public sealed class ApplicationServicesTests
     public async Task EmptyLibraryIsRejectedBeforeCallingGenerator()
     {
         var generator = new FakeGenerator();
-        await Assert.ThrowsAsync<NoReadableDocumentsException>(() => new QueryService(generator, new FakeDocuments()).QueryAsync("hello", true, default));
+        await Assert.ThrowsAsync<NoReadableDocumentsException>(() => new QueryService(generator, new FakeDocuments(), new State(), new AllowGenerationAccess()).QueryAsync("hello", true, default));
         Assert.Equal(0, generator.Calls);
     }
 
@@ -230,7 +230,7 @@ public sealed class ApplicationServicesTests
 
     private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments(), SessionLifetimeOptions.Default, TimeProvider.System, LoginProtectionOptions.Default);
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
-        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess());
 
     internal sealed class FakeDocuments : IDocumentLibrary
     {
@@ -256,15 +256,24 @@ public sealed class ApplicationServicesTests
         public IReadOnlyList<ConversationTurn> History { get; private set; } = [];
         public int? ContextTokens { get; private set; }
         public CancellationToken Token { get; private set; }
-        public Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default) { Calls++; return Error is null ? Task.FromResult("answer") : Task.FromException<string>(Error); }
-        public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default)
-        { Documents = documents; return QueryModelAsync(prompt, cancellationToken); }
-        public Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default)
+        public async Task<string> QueryModelAsync(string prompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
         {
+            if (validateAccess is not null) await validateAccess(cancellationToken);
+            Calls++; OnGenerate?.Invoke();
+            if (Error is not null) throw Error;
+            if (validateAccess is not null) await validateAccess(cancellationToken);
+            return "answer";
+        }
+        public Task<string> QueryDocumentsAsync(string prompt, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
+        { Documents = documents; return QueryModelAsync(prompt, cancellationToken, validateAccess); }
+        public async Task<ChatAnswer> AnswerInConversationAsync(string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments, IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
+        {
+            if (validateAccess is not null) await validateAccess(cancellationToken);
             Calls++; History = history; Documents = documents; ContextTokens = contextTokens; Token = cancellationToken;
             OnGenerate?.Invoke();
-            if (Error is not null) return Task.FromException<ChatAnswer>(Error);
-            return Task.FromResult(new ChatAnswer("answer", useDocuments, documents.Count, documents.Select(document => document.Source).ToArray()));
+            if (Error is not null) throw Error;
+            if (validateAccess is not null) await validateAccess(cancellationToken);
+            return new ChatAnswer("answer", useDocuments, documents.Count, documents.Select(document => document.Source).ToArray());
         }
     }
 
@@ -306,7 +315,8 @@ public sealed class ApplicationServicesTests
             Sessions.Add(session);
             return Task.FromResult(true);
         }
-        public Task SaveAsync(CancellationToken token) { LastSaveToken = token; return Task.CompletedTask; }
+        internal Action? OnSave { get; set; }
+        public Task SaveAsync(CancellationToken token) { LastSaveToken = token; OnSave?.Invoke(); return Task.CompletedTask; }
         public void AddAuthenticationEvent(AuditEvent entry) => AuthenticationEvents.Add(entry);
         public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) => Task.FromResult(Sessions.Any(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now));
         public Task RevokeSessionAsync(Guid sessionId, CancellationToken token, string? requestId = null, DateTime? occurredAtUtc = null)
