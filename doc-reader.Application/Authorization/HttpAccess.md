@@ -8,7 +8,7 @@
 | DELETE | `/api/admin/documents/{documentId}/index` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | DELETE | `/api/admin/knowledge-sources/{sourceId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| DELETE | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | DELETE | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
 | DELETE | `/api/users/{userId}` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | GET | `/` | real | Без сессии | Нет пользовательского содержимого |
@@ -32,10 +32,10 @@
 | GET | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| GET | `/api/agent-chats/{chatId}/export` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/agent-chats/{chatId}/messages` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/agent-chats` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agent-chats/{chatId}/export` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| GET | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, актуальный доступ к агенту и документам истории; повторная проверка перед выдачей |
+| GET | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| GET | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | GET | `/api/agents/{agentId}` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
 | GET | `/api/agents` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
 | GET | `/api/auth/csrf` | real | Без сессии | Учётная запись / действующая сессия |
@@ -53,7 +53,7 @@
 | GET | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
 | GET | `/health/live` | real | Без сессии | Нет пользовательского содержимого |
 | GET | `/health/ready` | real | Без сессии | Нет пользовательского содержимого |
-| PATCH | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PATCH | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | POST | `/api/admin/agents` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |

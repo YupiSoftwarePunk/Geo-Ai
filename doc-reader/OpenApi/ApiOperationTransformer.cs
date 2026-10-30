@@ -125,8 +125,8 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Responses["201"].Headers!["Location"] = Header("URL созданного диалога.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
         if (action.ControllerName == "AgentChats" && action.ActionName == "Create")
         {
-            operation.Responses["201"].Headers!["Location"] = Header("Маршрут созданного диалога; чтение пока остаётся явно помеченной заглушкой.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
-            operation.Description += " Диалог сохраняется за текущим пользователем с последней активной назначенной версией агента. Чтение/изменение/экспорт и исполнение агента пока остаются отдельными шагами.";
+            operation.Responses["201"].Headers!["Location"] = Header("Маршрут карточки созданного диалога, доступный только владельцу с текущим назначением на агента.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+            operation.Description += " Диалог сохраняется за текущим пользователем с последней активной назначенной версией агента. Исполнение агента остаётся отдельным сценарием.";
         }
         if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
@@ -139,6 +139,11 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             success.Headers!["Content-Disposition"] = Header("attachment; безопасное имя файла без каталогов.", new OpenApiSchema { Type = JsonSchemaType.String });
             success.Headers["X-Content-Type-Options"] = Header("nosniff", new OpenApiSchema { Type = JsonSchemaType.String });
             operation.Description += " Исходные байты зарегистрированного документа; повторная проверка прав и хэша перед выдачей. Закрытый/отсутствующий/изменённый файл — 404/not_found; недоступное хранилище — 503/service_unavailable. Кэширование, Range и условная выдача без повторной авторизации не используются.";
+        }
+        if (action.ControllerName == "AgentChats" && action.ActionName == "Export")
+        {
+            operation.Responses["200"].Headers!["Content-Disposition"] = Header("attachment; chat-{chatId}.txt, UTF-8.", new OpenApiSchema { Type = JsonSchemaType.String });
+            operation.Description += " Полная разрешённая история проверяется до начала ответа. Отзыв документа — 403/access_denied, чужой/недоступный диалог — 404/not_found. Выдаётся text/plain как attachment, без кэширования.";
         }
 
         if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))

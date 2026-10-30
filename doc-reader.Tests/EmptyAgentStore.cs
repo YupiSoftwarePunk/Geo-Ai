@@ -9,6 +9,11 @@ internal sealed class EmptyAgentStore : IAgentConfigurationStore, IAgentChatStor
     public Task<IReadOnlyList<AgentResponse>> ListAvailableAsync(Guid userId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AgentResponse>>([]);
     public Task<AgentVersion?> GetAvailableAsync(Guid userId, Guid agentId, CancellationToken token) => Task.FromResult<AgentVersion?>(null);
     public Task<Chat?> CreateAsync(Guid ownerId, Guid agentId, string title, CancellationToken token) => Task.FromResult<Chat?>(null);
+    public Task<IReadOnlyList<Chat>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<Chat>>([]);
+    public Task<Chat?> FindAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult<Chat?>(null);
+    public Task<Chat?> RenameAsync(Guid ownerId, Guid chatId, string title, CancellationToken token) => Task.FromResult<Chat?>(null);
+    public Task<bool> DeleteAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult(false);
+    public Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int? limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatMessage>?>(null);
     public Task<AgentVersion> SaveAsync(Guid actorId, Guid? agentId, AgentVersion configuration, string requestId, CancellationToken token) => throw new NotSupportedException();
     public Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token) => throw new NotSupportedException();
     public Task<IReadOnlyList<AgentVersion>> GetVersionsAsync(Guid actorId, Guid agentId, CancellationToken token) => throw new NotSupportedException();

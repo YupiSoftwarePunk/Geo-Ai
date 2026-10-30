@@ -1149,6 +1149,182 @@
       }
     },
     {
+      "id": "agent-chats.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats",
+      "operationId": "AgentChats_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "agent-chats.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}",
+      "operationId": "AgentChats_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.messages-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}/messages",
+      "operationId": "AgentMessages_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/messages",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-messages-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-messages-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-messages-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.export-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}/export",
+      "operationId": "AgentChats_Export",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/export",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-export-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-export-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-export-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.rename-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}",
+      "operationId": "AgentChats_Rename",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-rename-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "title": "New title"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-rename-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-rename-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}",
+      "operationId": "AgentChats_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-delete-not-found"
+        }
+      }
+    },
+    {
       "id": "chats.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/chats/{chatId}",

@@ -3,12 +3,54 @@ using doc_reader.Application.Contracts;
 using doc_reader.Domain.Authorization;
 using doc_reader.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class EfAgentChatStore(ChatDbContext database) : IAgentChatStore
 {
     private static readonly string[] UserRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.UseAssignedAgents)).ToArray();
+
+    // Existing history remains readable for an assigned owner even when the agent is disabled.
+    // Active latest version is additionally required by CreateAsync and future generation, not by archival reads.
+    private IQueryable<Chat> Accessible(Guid ownerId) => database.Chats.AsNoTracking().Where(chat =>
+        chat.UserId == ownerId && chat.AgentId != null && chat.AgentVersionId != null &&
+        database.Users.Any(user => user.Id == ownerId && UserRoles.Contains(user.Role) &&
+            (user.Role != SystemRoles.DepartmentHead || database.DepartmentSharedAgents.Any(shared => shared.AgentId == chat.AgentId) ||
+                database.AgentDepartments.Any(scope => scope.AgentId == chat.AgentId && database.UserDepartments.Any(member => member.UserId == ownerId && member.DepartmentId == scope.DepartmentId)))) &&
+        (database.AgentUserAccess.Any(access => access.AgentId == chat.AgentId && access.UserId == ownerId) ||
+            database.AgentGroupAccess.Any(access => access.AgentId == chat.AgentId && database.GroupMemberships.Any(member => member.UserId == ownerId && member.GroupId == access.GroupId))));
+
+    public async Task<IReadOnlyList<Chat>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) =>
+        await Accessible(ownerId).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+
+    public Task<Chat?> FindAsync(Guid ownerId, Guid chatId, CancellationToken token) => Accessible(ownerId).SingleOrDefaultAsync(chat => chat.Id == chatId, token);
+
+    public async Task<Chat?> RenameAsync(Guid ownerId, Guid chatId, string title, CancellationToken token)
+    {
+        var changed = await Accessible(ownerId).Where(chat => chat.Id == chatId).ExecuteUpdateAsync(update =>
+            update.SetProperty(chat => chat.Title, title).SetProperty(chat => chat.UpdatedAtUtc, DateTime.UtcNow), token);
+        return changed == 0 ? null : await FindAsync(ownerId, chatId, token);
+    }
+
+    public async Task<bool> DeleteAsync(Guid ownerId, Guid chatId, CancellationToken token) =>
+        await Accessible(ownerId).Where(chat => chat.Id == chatId).ExecuteDeleteAsync(token) != 0;
+
+    public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int? limit, CancellationToken token)
+    {
+        if (!await Accessible(ownerId).AnyAsync(chat => chat.Id == chatId, token)) return null;
+        if (await database.ChatMessages.AnyAsync(message => message.ChatId == chatId && !message.DocumentAccessTracked &&
+                (message.UsedDocuments || message.Sources.Length > 0), token)) throw new ResourceAccessDeniedException();
+        var accessibleIds = Accessible(ownerId).Select(chat => chat.Id);
+        var query = database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences).Where(message =>
+            message.ChatId == chatId && accessibleIds.Contains(message.ChatId));
+        if (beforeId.HasValue) query = query.Where(message => message.Id < beforeId.Value);
+        query = query.OrderByDescending(message => message.Id);
+        if (limit.HasValue) query = query.Take(limit.Value);
+        var messages = await query.ToArrayAsync(token);
+        Array.Reverse(messages);
+        return messages;
+    }
 
     public async Task<Chat?> CreateAsync(Guid ownerId, Guid agentId, string title, CancellationToken token)
     {

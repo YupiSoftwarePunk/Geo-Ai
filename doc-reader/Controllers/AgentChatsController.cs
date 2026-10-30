@@ -1,4 +1,3 @@
-using doc_reader.Api.Fixtures;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Pagination;
@@ -8,23 +7,27 @@ using Microsoft.AspNetCore.Mvc;
 using doc_reader.Application.Services;
 using doc_reader.Application.DTO.Errors;
 using doc_reader.Api.Errors;
+using doc_reader.Api.Pagination;
+using doc_reader.Api.Serialization;
 
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
-[ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.UseOwnChats)]
 [Route("api/agent-chats")]
-public sealed class AgentChatsController(ApiFixtureResponses fixtures, AgentChatService chats) : ControllerBase
+public sealed class AgentChatsController(AgentChatService chats, AgentChatExportWriter exportWriter) : ControllerBase
 {
     [HttpGet]
-    [FixtureEndpoint("AgentChats_List")]
-    [EndpointSummary("Заглушка: AgentChats List")]
+    [EndpointSummary("Получить страницу своих доступных агентских диалогов")]
     [ProducesResponseType<IReadOnlyList<AgentChatResponse>>(200)]
-    public IActionResult List([FromQuery(Name = "")] ListPageRequest page) => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    {
+        var result = await chats.ListAsync(page, token);
+        Response.SetPage(result);
+        return Ok(result.Items);
+    }
 
     [HttpPost]
-    [ApiExplorerSettings(GroupName = "v1")]
     [Authorize(Policy = Permissions.UseAssignedAgents)]
     [EndpointSummary("Создать свой диалог с доступным активным агентом")]
     [ProducesResponseType<AgentChatResponse>(201)]
@@ -36,26 +39,41 @@ public sealed class AgentChatsController(ApiFixtureResponses fixtures, AgentChat
     }
 
     [HttpGet("{chatId}")]
-    [FixtureEndpoint("AgentChats_Get")]
-    [EndpointSummary("Заглушка: AgentChats Get")]
+    [EndpointSummary("Получить свой доступный диалог с агентом")]
     [ProducesResponseType<AgentChatResponse>(200)]
-    public IActionResult Get([NotEmptyGuid] Guid chatId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Get([NotEmptyGuid] Guid chatId, CancellationToken token)
+    {
+        var chat = await chats.GetAsync(chatId, token);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(chat);
+    }
 
     [HttpPatch("{chatId}")]
-    [FixtureEndpoint("AgentChats_Rename")]
-    [EndpointSummary("Заглушка: AgentChats Rename")]
+    [EndpointSummary("Переименовать свой доступный диалог с агентом")]
     [ProducesResponseType<AgentChatResponse>(200)]
-    public IActionResult Rename([NotEmptyGuid] Guid chatId, RenameChatRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Rename([NotEmptyGuid] Guid chatId, RenameChatRequest request, CancellationToken token)
+    {
+        var chat = await chats.RenameAsync(chatId, request.Title, token);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(chat);
+    }
 
     [HttpDelete("{chatId}")]
-    [FixtureEndpoint("AgentChats_Delete")]
-    [EndpointSummary("Заглушка: AgentChats Delete")]
+    [EndpointSummary("Удалить свой доступный диалог с агентом")]
     [ProducesResponseType(204)]
-    public IActionResult Delete([NotEmptyGuid] Guid chatId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Delete([NotEmptyGuid] Guid chatId, CancellationToken token) =>
+        await chats.DeleteAsync(chatId, token) ? NoContent() : ApiErrors.ToResult(HttpContext, ApiErrors.NotFound);
 
     [HttpGet("{chatId}/export")]
-    [FixtureEndpoint("AgentChats_Export", Download = true)]
-    [EndpointSummary("Заглушка: AgentChats Export")]
+    [EndpointSummary("Экспортировать свою разрешённую историю диалога с агентом")]
     [ProducesResponseType<string>(200, "text/plain")]
-    public IActionResult Export([NotEmptyGuid] Guid chatId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Export([NotEmptyGuid] Guid chatId, CancellationToken token)
+    {
+        var export = await chats.ExportAsync(chatId, token);
+        if (export is null) return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(exportWriter.Write(HttpContext, export), "text/plain; charset=utf-8", $"chat-{chatId}.txt");
+    }
 }

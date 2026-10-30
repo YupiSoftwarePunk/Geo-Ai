@@ -80,6 +80,12 @@ public sealed class HttpFixtureTests
         await Capture(host, "agents.empty", "admin", HttpMethod.Get, "/api/agents?limit=1", "/api/agents");
         await Capture(host, "agents.not-found", "admin", HttpMethod.Get, "/api/agents/30000000-0000-0000-0000-000000000001", "/api/agents/{agentId}");
         await Capture(host, "agent-chats.agent-not-found", "admin", HttpMethod.Post, "/api/agent-chats", "/api/agent-chats", """{"agentId":"30000000-0000-0000-0000-000000000001","title":"Test"}""");
+        await Capture(host, "agent-chats.empty", "admin", HttpMethod.Get, "/api/agent-chats?limit=1", "/api/agent-chats");
+        await Capture(host, "agent-chats.not-found", "admin", HttpMethod.Get, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");
+        await Capture(host, "agent-chats.messages-not-found", "admin", HttpMethod.Get, $"/api/agent-chats/{ChatId}/messages", "/api/agent-chats/{chatId}/messages");
+        await Capture(host, "agent-chats.export-not-found", "admin", HttpMethod.Get, $"/api/agent-chats/{ChatId}/export", "/api/agent-chats/{chatId}/export");
+        await Capture(host, "agent-chats.rename-not-found", "admin", HttpMethod.Patch, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}", """{"title":"New title"}""");
+        await Capture(host, "agent-chats.delete-not-found", "admin", HttpMethod.Delete, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");
         await Capture(host, "chats.not-found", "admin", HttpMethod.Get, "/api/chats/10000000-0000-0000-0000-000000000099", "/api/chats/{chatId}");
         await Capture(host, "chats.invalid-uuid", "admin", HttpMethod.Get, "/api/chats/not-a-uuid", "/api/chats/{chatId}");
         await Capture(host, "messages.page-latest", "admin", HttpMethod.Get, $"/api/chats/{ChatId}/messages?limit=2", "/api/chats/{chatId}/messages");
