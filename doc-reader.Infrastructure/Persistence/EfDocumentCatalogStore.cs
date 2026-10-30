@@ -15,7 +15,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 {
     private static readonly string[] ReaderRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ReadAssignedDocuments)).ToArray();
 
-    private IQueryable<Document> Allowed(Guid userId)
+    internal IQueryable<Document> Allowed(Guid userId)
     {
         var departments = database.UserDepartments.Where(item => item.UserId == userId).Select(item => item.DepartmentId);
         var ownDocuments = database.DocumentDepartments.Where(item => departments.Contains(item.DepartmentId)).Select(item => item.DocumentId);

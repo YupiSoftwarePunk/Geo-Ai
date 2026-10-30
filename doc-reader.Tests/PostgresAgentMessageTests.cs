@@ -1,0 +1,203 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.DTO.Agents;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Services;
+using doc_reader.Domain.Entities;
+using doc_reader.Infrastructure.AI;
+using doc_reader.Infrastructure.Authentication;
+using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Documents;
+using doc_reader.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using Database = doc_reader.Tests.PostgresIdentityMigrationTests.IsolatedDatabase;
+using Host = doc_reader.Tests.ApiErrorHttpTests.TestHost;
+
+namespace doc_reader.Tests;
+
+[Trait("Category", "PostgreSQL")]
+public sealed class PostgresAgentMessageTests
+{
+    [PostgreSqlFact] public Task UserMessages() => VerifyAsync("user");
+    [PostgreSqlFact] public Task HeadMessages() => VerifyAsync("department_head");
+    [PostgreSqlFact] public Task KnowledgeAdministratorMessages() => VerifyAsync("knowledge_admin");
+    [PostgreSqlFact] public Task SystemAdministratorMessages() => VerifyAsync("admin");
+    [PostgreSqlFact] public Task AuditorCannotSendMessages() => VerifyAsync("auditor");
+
+    private static async Task VerifyAsync(string role)
+    {
+        await using var isolated = await Database.CreateAsync();
+        var actor = User("actor", role); var publisher = User("publisher", "admin");
+        var group = new AppGroup { Name = "assigned" }; var department = new Department { Name = "assigned" };
+        Guid sourceId, otherSourceId;
+        await using (var database = isolated.CreateContext())
+        {
+            await database.Database.MigrateAsync(); database.Users.AddRange(actor, publisher); database.Groups.Add(group); database.Departments.Add(department);
+            database.GroupMemberships.Add(new() { UserId = actor.Id, GroupId = group.Id });
+            database.UserDepartments.Add(new() { UserId = actor.Id, DepartmentId = department.Id });
+            await database.SaveChangesAsync();
+            var sources = new KnowledgeSourceService(new EfKnowledgeSourceStore(database));
+            sourceId = (await sources.SaveAsync(publisher.Id, null, "pinned", "", true, [], [], "seed-source", default)).Id;
+            otherSourceId = (await sources.SaveAsync(publisher.Id, null, "newer", "", true, [], [], "seed-source", default)).Id;
+            database.DepartmentSharedSources.AddRange(new() { KnowledgeSourceId = sourceId }, new() { KnowledgeSourceId = otherSourceId });
+            await database.SaveChangesAsync();
+        }
+        var request = PostgresAgentConfigurationTests.Request([], [group.Id], [sourceId]);
+        async Task<AgentVersion> Configure(Guid? id, SaveAgentRequest configuration)
+        {
+            await using var database = isolated.CreateContext();
+            return await new AgentConfigurationService(new EfAgentConfigurationStore(database)).SaveAsync(publisher.Id, id, configuration, "agent-send-config", default);
+        }
+        var pinned = await Configure(null, request);
+        await Configure(pinned.AgentId, request with { SystemInstructions = "NEWER_PRIVATE_INSTRUCTIONS", Model = request.Model with { Model = "newer-model" }, KnowledgeSourceIds = [otherSourceId] });
+        var chat = new Chat { UserId = actor.Id, AgentId = pinned.AgentId, AgentVersionId = pinned.Id, Title = "pinned chat", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        var foreign = new Chat { UserId = publisher.Id, AgentId = pinned.AgentId, AgentVersionId = pinned.Id, Title = "foreign", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        var ordinary = new Chat { UserId = actor.Id, Title = "ordinary", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        Document Doc(string name, Guid source, string content, bool grant) => new()
+        {
+            OwnerId = publisher.Id,
+            RelativePath = name,
+            ContentHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content))),
+            Users = grant ? [new() { UserId = actor.Id }] : [],
+            KnowledgeSources = [new() { KnowledgeSourceId = source }]
+        };
+        var allowed = Doc("pinned.txt", sourceId, "PINNED_ALLOWED_TEXT", true);
+        var outside = Doc("outside.txt", otherSourceId, "OUTSIDE_PINNED_SCOPE", true);
+        var denied = Doc("denied.txt", sourceId, "UNASSIGNED_CONTENT", false);
+        await using (var database = isolated.CreateContext())
+        {
+            database.Chats.AddRange(chat, foreign, ordinary); database.Documents.AddRange(allowed, outside, denied);
+            database.AgentDepartments.Add(new() { AgentId = pinned.AgentId, DepartmentId = department.Id });
+            database.DepartmentSharedDocuments.AddRange(new() { DocumentId = allowed.Id }, new() { DocumentId = outside.Id });
+            await database.SaveChangesAsync();
+        }
+        var port = int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")!);
+        using var model = new GenerationAccessTests.SyntheticModel();
+        await using var host = await Host.StartAsync(configureServices: services =>
+        {
+            services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IChatStore, EfChatStore>();
+            services.AddScoped<IAgentChatStore, EfAgentChatStore>(); services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
+            services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
+            services.AddSingleton<IAgentAnswerGenerator>(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>() with
+            {
+                Vector = new("agent-send-" + Guid.NewGuid().ToString("N"), 4),
+                Endpoints = provider.GetRequiredService<BackendOptions>().Endpoints with { QdrantHost = "127.0.0.1", QdrantGrpcPort = port }
+            }, model, provider.GetRequiredService<IDocumentScopeValidator>()));
+        });
+        // Unassigned/out-of-version files deliberately do not exist and must never be opened.
+        await File.WriteAllTextAsync(Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, allowed.RelativePath), "PINNED_ALLOWED_TEXT");
+        async Task Login()
+        {
+            using var response = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"actor","password":"AGENT_SEND_TEST_PASSWORD"}""");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        var path = $"/api/agent-chats/{chat.Id}/messages";
+        await Login();
+        if (role == "auditor")
+        {
+            using var response = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"test","useDocuments":false}""");
+            await Error(response, 403); Assert.Equal(0, model.GenerationCalls); return;
+        }
+        using (var invalid = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"   "}""")) await Error(invalid, 400);
+        foreach (var id in new[] { foreign.Id, ordinary.Id, Guid.NewGuid() })
+        { using var response = await host.SendAsync(HttpMethod.Post, $"/api/agent-chats/{id}/messages", """{"prompt":"test","useDocuments":false}"""); await Error(response, 404); }
+        using (var csrf = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"test","useDocuments":false}""", csrf: false)) await Error(csrf, 400);
+        Assert.Equal(0, model.GenerationCalls);
+        using (var basic = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"hello","useDocuments":false,"contextTokens":1024,"model":"forged-model","agentVersionId":"00000000-0000-0000-0000-000000000001"}"""))
+        { Assert.Equal(HttpStatusCode.OK, basic.StatusCode); Assert.False(basic.Headers.Contains("X-API-Implementation")); }
+        using (var payload = JsonDocument.Parse(model.Prompts.Last()))
+        {
+            Assert.Equal(pinned.Model, payload.RootElement.GetProperty("model").GetString());
+            var options = payload.RootElement.GetProperty("options"); Assert.Equal(8192, options.GetProperty("num_ctx").GetInt32());
+            Assert.Equal(1234, options.GetProperty("num_predict").GetInt32()); Assert.Equal(0.25, options.GetProperty("temperature").GetDouble());
+            var instructions = payload.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            Assert.Contains(pinned.SystemInstructions, instructions); Assert.Contains(pinned.ResponseFormat, instructions);
+            Assert.DoesNotContain("NEWER_PRIVATE_INSTRUCTIONS", instructions); Assert.False(payload.RootElement.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Array && tools.GetArrayLength() > 0);
+        }
+        using (var rag = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"use selected knowledge","useDocuments":true}"""))
+        {
+            Assert.Equal(HttpStatusCode.OK, rag.StatusCode);
+            var row = (await rag.Content.ReadFromJsonAsync<ChatMessageResponse>())!;
+            Assert.Equal(allowed.Id, Assert.Single(row.DocumentLinks).DocumentId);
+            Assert.Equal($"/api/documents/{allowed.Id}/download", row.DocumentLinks[0].DownloadUrl);
+        }
+        Assert.Contains("PINNED_ALLOWED_TEXT", model.Prompts.Last()); Assert.DoesNotContain("OUTSIDE_PINNED_SCOPE", model.Prompts.Last());
+        var beforeRevocation = model.GenerationCalls;
+        model.OnEmbed = async () => { await using var database = isolated.CreateContext(); await database.DocumentUserAccess.Where(access => access.DocumentId == allowed.Id).ExecuteDeleteAsync(); };
+        using (var revoked = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"revoke before search","useDocuments":true}""")) await Error(revoked, 403);
+        Assert.Equal(beforeRevocation, model.GenerationCalls);
+        await Failed(isolated, chat.Id);
+        model.OnEmbed = null;
+        await using (var database = isolated.CreateContext()) { database.DocumentUserAccess.Add(new() { DocumentId = allowed.Id, UserId = actor.Id }); await database.SaveChangesAsync(); }
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.OnGenerate = async () => { entered.TrySetResult(); await release.Task; };
+        var calls = model.GenerationCalls;
+        var first = host.SendAsync(HttpMethod.Post, path, """{"prompt":"first serialized","useDocuments":false}""");
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var second = host.SendAsync(HttpMethod.Post, path, """{"prompt":"second serialized","useDocuments":false}""");
+            Assert.Equal(calls + 1, model.GenerationCalls); release.TrySetResult();
+            using var secondResult = await second; Assert.Equal(HttpStatusCode.OK, secondResult.StatusCode);
+        }
+        finally { release.TrySetResult(); }
+        using (var firstResult = await first) Assert.Equal(HttpStatusCode.OK, firstResult.StatusCode);
+        using (var serialized = JsonDocument.Parse(model.Prompts.Last()))
+        {
+            var turns = serialized.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+            var firstIndex = Array.FindIndex(turns, turn => turn.GetProperty("content").GetString() == "first serialized");
+            Assert.True(firstIndex >= 0);
+            Assert.Equal("assistant", turns[firstIndex + 1].GetProperty("role").GetString());
+        }
+        model.OnGenerate = async () => { await using var database = isolated.CreateContext(); await database.KnowledgeSources.Where(source => source.Id == sourceId).ExecuteUpdateAsync(update => update.SetProperty(source => source.IsEnabled, false)); };
+        using (var revoked = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"revoked during model","useDocuments":false}""")) await Error(revoked, 403);
+        await Failed(isolated, chat.Id);
+        foreach (var suffix in new[] { "/messages", "/export" }) { using var history = await host.SendAsync(HttpMethod.Get, $"/api/agent-chats/{chat.Id}" + suffix); await Error(history, 403); }
+        await using (var database = isolated.CreateContext()) await database.KnowledgeSources.Where(source => source.Id == sourceId).ExecuteUpdateAsync(update => update.SetProperty(source => source.IsEnabled, true));
+        model.OnGenerate = () => throw new InvalidOperationException("PROVIDER_PRIVATE_ERROR");
+        using (var unavailable = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"provider fails","useDocuments":false}""")) await Error(unavailable, 503);
+        await Failed(isolated, chat.Id);
+        model.OnGenerate = async () => { await using var database = isolated.CreateContext(); await database.AuthSessions.Where(session => session.UserId == actor.Id).ExecuteDeleteAsync(); };
+        using (var logout = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"logout while answering","useDocuments":false}""")) await Error(logout, 403);
+        await Failed(isolated, chat.Id);
+        model.OnGenerate = null; await Login();
+        model.OnGenerate = async () => { await Configure(pinned.AgentId, request with { Status = AgentStatus.Disabled }); };
+        using (var disabled = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"disabled during model","useDocuments":false}""")) await Error(disabled, 403);
+        await Failed(isolated, chat.Id);
+        calls = model.GenerationCalls;
+        using (var disabled = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"still disabled","useDocuments":false}""")) await Error(disabled, 404);
+        Assert.Equal(calls, model.GenerationCalls);
+        await Configure(pinned.AgentId, request);
+        model.OnGenerate = async () => { await using var database = isolated.CreateContext(); await database.GroupMemberships.Where(member => member.UserId == actor.Id).ExecuteDeleteAsync(); };
+        using (var revoked = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"assignment revoked","useDocuments":false}""")) await Error(revoked, 403);
+        await Failed(isolated, chat.Id);
+        using (var revoked = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"no assignment","useDocuments":false}""")) await Error(revoked, 404);
+        await using var final = isolated.CreateContext();
+        Assert.Equal(pinned.Id, (await final.Chats.SingleAsync(row => row.Id == chat.Id)).AgentVersionId);
+        Assert.False(await final.ChatMessages.AnyAsync(message => message.ChatId == foreign.Id || message.ChatId == ordinary.Id));
+    }
+    private static async Task Failed(Database isolated, Guid chat)
+    {
+        await using var database = isolated.CreateContext();
+        var row = await database.ChatMessages.Where(message => message.ChatId == chat && message.Role == ChatMessageRole.Assistant).OrderByDescending(message => message.Id).FirstAsync();
+        Assert.Equal(ChatMessageStatus.Failed, row.Status); Assert.Empty(row.Content); Assert.Empty(row.Sources);
+    }
+    private static async Task Error(HttpResponseMessage response, int status)
+    {
+        Assert.Equal(status, (int)response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        foreach (var secret in new[] { "FIRST_PRIVATE_INSTRUCTIONS", "NEWER_PRIVATE_INSTRUCTIONS", "PINNED_ALLOWED_TEXT", "MODEL_PRIVATE_RESPONSE", "PROVIDER_PRIVATE_ERROR", "AGENT_SEND_TEST_PASSWORD" }) Assert.DoesNotContain(secret, body);
+        using var json = JsonDocument.Parse(body); Assert.Equal(response.Headers.GetValues("X-Request-ID").Single(), json.RootElement.GetProperty("requestId").GetString());
+    }
+    private static AppUser User(string name, string role)
+    {
+        var user = new AppUser { Username = name, NormalizedUsername = name.ToUpperInvariant(), Role = role };
+        user.PasswordHash = new UserPasswordHasher().Hash(user, "AGENT_SEND_TEST_PASSWORD"); return user;
+    }
+}

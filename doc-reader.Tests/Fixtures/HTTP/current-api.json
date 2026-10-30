@@ -1454,6 +1454,41 @@
       }
     },
     {
+      "id": "agent-chats.send-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}/messages",
+      "operationId": "AgentMessages_Send",
+      "request": {
+        "method": "POST",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/messages",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-send-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "test",
+          "useDocuments": false
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-send-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-send-not-found"
+        }
+      }
+    },
+    {
       "id": "agent-chats.export-not-found",
       "precondition": "admin",
       "routeTemplate": "/api/agent-chats/{chatId}/export",

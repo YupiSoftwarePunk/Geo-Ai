@@ -36,6 +36,7 @@ public sealed class PostgresAgentChatReadTests
         var firstGroup = new AppGroup { Name = "first" }; var secondGroup = new AppGroup { Name = "second" };
         var department = new Department { Name = "department" };
         var document = new Document { OwnerId = publisher.Id, RelativePath = "PRIVATE_FOLDER/report.txt", ContentHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("SOURCE_TEXT"))) };
+        Guid sourceId;
         await using (var database = isolated.CreateContext())
         {
             await database.Database.MigrateAsync();
@@ -48,12 +49,17 @@ public sealed class PostgresAgentChatReadTests
             database.DocumentUserAccess.Add(new() { DocumentId = document.Id, UserId = actor.Id });
             database.DepartmentSharedDocuments.Add(new() { DocumentId = document.Id });
             await database.SaveChangesAsync();
+            var source = await new KnowledgeSourceService(new EfKnowledgeSourceStore(database)).SaveAsync(publisher.Id, null, "history-source", "", true, [], [], "seed-history-source", default);
+            sourceId = source.Id;
+            database.DocumentKnowledgeSources.Add(new() { DocumentId = document.Id, KnowledgeSourceId = sourceId });
+            database.DepartmentSharedSources.Add(new() { KnowledgeSourceId = sourceId });
+            await database.SaveChangesAsync();
         }
         async Task<AgentVersion> Save(Guid? id, bool assigned, AgentStatus status = AgentStatus.Active)
         {
             await using var database = isolated.CreateContext();
             return await new AgentConfigurationService(new EfAgentConfigurationStore(database)).SaveAsync(publisher.Id, id,
-                PostgresAgentConfigurationTests.Request([publisher.Id], assigned ? [firstGroup.Id, secondGroup.Id] : [], []) with { Status = status }, "agent-history", default);
+                PostgresAgentConfigurationTests.Request([publisher.Id], assigned ? [firstGroup.Id, secondGroup.Id] : [], [sourceId]) with { Status = status }, "agent-history", default);
         }
         var version = await Save(null, true); var hiddenVersion = await Save(null, false);
         var now = DateTime.UtcNow;

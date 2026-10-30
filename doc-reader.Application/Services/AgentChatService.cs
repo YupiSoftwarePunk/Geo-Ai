@@ -7,7 +7,7 @@ using doc_reader.Domain.Entities;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination)
+public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments)
 {
     public async Task<PageResult<AgentChatResponse>> ListAsync(ListPageRequest page, CancellationToken token)
     {
@@ -34,9 +34,12 @@ public sealed class AgentChatService(IAgentChatStore store, ICurrentUser current
 
     public async Task<PageResult<ChatMessageResponse>?> GetMessagesAsync(Guid chatId, MessagePageRequest page, CancellationToken token)
     {
+        var chat = await store.FindAsync(currentUser.UserId, chatId, token);
+        if (chat is null) return null;
         var limit = pagination.GetLimit(page.Limit);
         var messages = await store.GetMessagesAsync(currentUser.UserId, chatId, page.GetBeforeId(), limit + 1, token);
         if (messages is null) return null;
+        await agentDocuments.ValidateHistoryAsync(chat.AgentVersionId!.Value, messages, token);
         var links = await documents.GetDocumentLinksAsync(messages, token);
         if (await store.FindAsync(currentUser.UserId, chatId, token) is null) return null;
         return PageResult.FromMessages(messages, limit, message => ChatService.ToResponse(message, links[message.Id]));
@@ -48,6 +51,7 @@ public sealed class AgentChatService(IAgentChatStore store, ICurrentUser current
         if (chat is null) return null;
         var messages = await store.GetMessagesAsync(currentUser.UserId, chatId, null, null, token);
         if (messages is null) return null;
+        await agentDocuments.ValidateHistoryAsync(chat.AgentVersionId!.Value, messages, token);
         var links = await documents.GetDocumentLinksAsync(messages, token);
         if (await store.FindAsync(currentUser.UserId, chatId, token) is null) return null;
         return new(ToResponse(chat), messages.Select(message => ChatService.ToResponse(message, links[message.Id])).ToArray());

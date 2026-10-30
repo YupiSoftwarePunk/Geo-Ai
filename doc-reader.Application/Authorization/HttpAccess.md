@@ -33,7 +33,7 @@
 | GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
 | GET | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/agent-chats/{chatId}/export` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
-| GET | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, актуальный доступ к агенту и документам истории; повторная проверка перед выдачей |
+| GET | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
 | GET | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | GET | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | GET | `/api/agents/{agentId}` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
@@ -62,7 +62,7 @@
 | POST | `/api/admin/jobs/retry` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | POST | `/api/admin/knowledge-sources` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| POST | `/api/agent-chats/{chatId}/messages` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
 | POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
 | POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
 | POST | `/api/auth/logout` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |

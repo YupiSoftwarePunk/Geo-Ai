@@ -1,0 +1,82 @@
+using doc_reader.Application.Contracts;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Models;
+using doc_reader.Application.Options;
+using doc_reader.Domain.Entities;
+using Microsoft.Extensions.Logging;
+
+namespace doc_reader.Application.Services;
+
+public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
+    IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger)
+{
+    private static readonly ChatMessageLock Locks = new();
+
+    public async Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token)
+    {
+        using var lease = await Locks.AcquireAsync(chatId, token);
+        var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
+        if (conversation is null) return null;
+        var version = conversation.Version;
+        await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
+        var history = await documents.FilterHistoryAsync(version.Id, await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token), token);
+        var user = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.User, Content = prompt, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Completed, DocumentAccessTracked = true };
+        var assistant = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.Assistant, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Pending, DocumentAccessTracked = true };
+        store.AddMessages(user, assistant);
+        conversation.Chat.UpdatedAtUtc = DateTime.UtcNow;
+        await store.SaveAsync(token);
+        try
+        {
+            var corpus = useDocuments ? await documents.LoadAsync(version.Id, token) : Array.Empty<SourceDocument>();
+            if (useDocuments && corpus.Count == 0) throw new NoReadableDocumentsException("No readable agent documents.");
+            async Task Validate(CancellationToken cancellation)
+            {
+                await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, cancellation);
+                await documents.ValidateHistoryAsync(version.Id, history, cancellation);
+                if (corpus.Count > 0) await documents.ValidateAsync(version.Id, corpus, cancellation);
+            }
+            await Validate(token);
+            var inherited = history.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId).Distinct().ToArray();
+            AddReferences(inherited);
+            var answer = await generator.AnswerForAgentAsync(new(version.Model, version.SystemInstructions, version.ResponseFormat,
+                version.ContextTokens, version.Temperature, version.MaxOutputTokens), prompt,
+                history.Select(message => new ConversationTurn(message.Role == ChatMessageRole.User ? "user" : "assistant", message.Content)).ToArray(),
+                useDocuments, corpus, Validate, token);
+            await Validate(token);
+            if (string.IsNullOrWhiteSpace(answer.Answer)) throw new InvalidOperationException("Empty model answer.");
+            if (answer.Sources.Any(source => !corpus.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
+            DocumentLinks.FromSources(answer.Sources, corpus);
+            AddReferences(corpus.Where(document => answer.Sources.Contains(document.Source)).Select(document => document.DocumentId!.Value).Except(inherited).Distinct());
+            assistant.Sources = answer.Sources.ToArray();
+            var documentLinks = await links.GetDocumentLinksAsync([assistant], token);
+            assistant.Content = answer.Answer;
+            assistant.UsedDocuments = answer.UsedDocuments;
+            assistant.DocumentsSearched = answer.DocumentsSearched;
+            assistant.Status = ChatMessageStatus.Completed;
+            assistant.CreatedAtUtc = DateTime.UtcNow;
+            conversation.Chat.UpdatedAtUtc = assistant.CreatedAtUtc;
+            await store.SaveAsync(token);
+            await Validate(token);
+            return ChatService.ToResponse(assistant, documentLinks[assistant.Id]);
+
+            void AddReferences(IEnumerable<Guid> ids)
+            {
+                foreach (var id in ids)
+                {
+                    user.DocumentReferences.Add(new() { MessageId = user.Id, DocumentId = id });
+                    assistant.DocumentReferences.Add(new() { MessageId = assistant.Id, DocumentId = id });
+                }
+            }
+        }
+        catch
+        {
+            assistant.Content = ""; assistant.Sources = []; assistant.DocumentsSearched = 0;
+            assistant.Status = ChatMessageStatus.Failed; assistant.Error = "Не удалось получить ответ. Повторите запрос позже.";
+            assistant.CreatedAtUtc = DateTime.UtcNow; conversation.Chat.UpdatedAtUtc = assistant.CreatedAtUtc;
+            try { await store.SaveAsync(CancellationToken.None); }
+            catch (Exception exception) { logger.LogError("Failed to record agent response state with {ExceptionType} for {ChatId}.", exception.GetType().Name, chatId); }
+            throw;
+        }
+    }
+}

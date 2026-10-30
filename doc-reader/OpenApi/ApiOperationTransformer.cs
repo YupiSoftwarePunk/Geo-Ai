@@ -158,6 +158,8 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
                     ? "При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed."
                     : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.") +
                 " Сессия, текущая роль и зависимости документов повторно проверяются перед поиском/моделью и выдачей результата. Обнаруженный отзыв во время запроса — 403/access_denied без текста модели. Уже отправленные данные нельзя отозвать задним числом.";
+        if (action.ControllerName == "AgentMessages" && action.ActionName == "Send")
+            operation.Description = "Синхронный полный JSON сохранённого assistant. Используются закреплённые модель/инструкции/параметры и источники версии. Настройки тела не заменяют конфигурацию. Текущий ACL, роль, сессия и документы проверяются до поиска/модели и после генерации; отзыв — 403/access_denied без текста, ошибка модели — 503/chat_generation_failed. Инструменты не исполняются; responseFormat передаётся как инструкция, без гарантии структурированного вывода.";
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
     }

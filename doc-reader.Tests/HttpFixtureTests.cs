@@ -90,6 +90,7 @@ public sealed class HttpFixtureTests
         await Capture(host, "agent-chats.empty", "admin", HttpMethod.Get, "/api/agent-chats?limit=1", "/api/agent-chats");
         await Capture(host, "agent-chats.not-found", "admin", HttpMethod.Get, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");
         await Capture(host, "agent-chats.messages-not-found", "admin", HttpMethod.Get, $"/api/agent-chats/{ChatId}/messages", "/api/agent-chats/{chatId}/messages");
+        await Capture(host, "agent-chats.send-not-found", "admin", HttpMethod.Post, $"/api/agent-chats/{ChatId}/messages", "/api/agent-chats/{chatId}/messages", """{"prompt":"test","useDocuments":false}""");
         await Capture(host, "agent-chats.export-not-found", "admin", HttpMethod.Get, $"/api/agent-chats/{ChatId}/export", "/api/agent-chats/{chatId}/export");
         await Capture(host, "agent-chats.rename-not-found", "admin", HttpMethod.Patch, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}", """{"title":"New title"}""");
         await Capture(host, "agent-chats.delete-not-found", "admin", HttpMethod.Delete, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");

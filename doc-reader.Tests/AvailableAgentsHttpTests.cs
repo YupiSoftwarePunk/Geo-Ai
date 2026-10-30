@@ -39,7 +39,6 @@ public sealed class AvailableAgentsHttpTests
         var fixtures = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/fixtures.json"))!;
         Assert.Null(fixtures["paths"]!["/api/agents"]);
         Assert.Null(fixtures["paths"]!["/api/agent-chats"]);
-        Assert.NotNull(fixtures["paths"]!["/api/agent-chats/{chatId}/messages"]!["post"]);
-        Assert.Null(fixtures["paths"]!["/api/agent-chats/{chatId}/messages"]!["get"]);
+        Assert.Null(fixtures["paths"]!["/api/agent-chats/{chatId}/messages"]);
     }
 }

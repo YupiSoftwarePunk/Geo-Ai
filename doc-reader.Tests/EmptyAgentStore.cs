@@ -4,8 +4,12 @@ using doc_reader.Domain.Entities;
 
 namespace doc_reader.Tests;
 
-internal sealed class EmptyAgentStore : IAgentConfigurationStore, IAgentChatStore
+internal sealed class EmptyAgentStore : IAgentConfigurationStore, IAgentChatStore, IAgentMessageStore
 {
+    public Task<doc_reader.Application.Models.AgentConversation?> FindExecutableAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult<doc_reader.Application.Models.AgentConversation?>(null);
+    public Task<IReadOnlyList<ChatMessage>> GetHistoryAsync(Guid ownerId, Guid chatId, long excludedId, int limit, CancellationToken token) => throw new NotSupportedException();
+    public void AddMessages(params ChatMessage[] messages) => throw new NotSupportedException();
+    public Task SaveAsync(CancellationToken token) => throw new NotSupportedException();
     public Task<IReadOnlyList<AgentVersion>> ListForAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AgentVersion>>([]);
     public Task<AgentVersion?> FindForAdministrationAsync(Guid actorId, Guid agentId, Guid? versionId, CancellationToken token) => Task.FromResult<AgentVersion?>(null);
     public Task<IReadOnlyList<AgentVersion>?> ListVersionsAsync(Guid actorId, Guid agentId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<AgentVersion>?>(null);

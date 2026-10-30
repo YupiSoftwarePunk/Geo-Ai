@@ -13,7 +13,7 @@ using Qdrant.Client.Grpc;
 
 namespace doc_reader.Infrastructure.AI;
 
-public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
+public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 {
     private readonly OllamaApiClient _ollama;
     private readonly QdrantClient _qdrant;
@@ -97,13 +97,20 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         return answer;
     }
 
-    public async Task<ChatAnswer> AnswerInConversationAsync(
-        string userQuestion,
-        IReadOnlyList<ConversationTurn> history,
-        bool useDocuments,
-        IReadOnlyList<SourceDocument> documents,
-        int? contextTokens = null,
-        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
+    public Task<ChatAnswer> AnswerInConversationAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
+        IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
+        AnswerConversationCoreAsync(userQuestion, history, useDocuments, documents, contextTokens, cancellationToken, validateAccess, null);
+
+    public Task<ChatAnswer> AnswerForAgentAsync(AgentGenerationSettings settings, string prompt, IReadOnlyList<ConversationTurn> history,
+        bool useDocuments, IReadOnlyList<SourceDocument> documents, Func<CancellationToken, Task> validateAccess, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(settings.Model) || settings.Temperature is double temperature && (!double.IsFinite(temperature) || temperature < 0 || temperature > float.MaxValue))
+            throw new InvalidOperationException("Unsupported agent model settings.");
+        return AnswerConversationCoreAsync(prompt, history, useDocuments, documents, settings.ContextTokens, token, validateAccess, settings);
+    }
+
+    private async Task<ChatAnswer> AnswerConversationCoreAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
+        IReadOnlyList<SourceDocument> documents, int? contextTokens, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess, AgentGenerationSettings? settings)
     {
         if (!useDocuments)
         {
@@ -111,9 +118,9 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             var answerWithoutDocuments = await GenerateConversationAnswerAsync(
                 userQuestion,
                 history,
-                "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.",
+                SystemPrompt("Answer the user's request directly using your general knowledge. Do not use or refer to any documents.", settings),
                 contextTokens,
-                cancellationToken);
+                cancellationToken, settings);
             await ValidateRequestAsync([], validateAccess, cancellationToken);
             return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
         }
@@ -183,9 +190,9 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             var answer = await GenerateConversationAnswerAsync(
                 userQuestion,
                 history,
-                systemPrompt,
+                SystemPrompt(systemPrompt, settings),
                 contextTokens,
-                cancellationToken);
+                cancellationToken, settings);
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var sources = retrieved.Select(item => item.Source)
                 .Where(source => !string.IsNullOrWhiteSpace(source))
@@ -353,7 +360,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         IReadOnlyList<ConversationTurn> history,
         string systemPrompt,
         int? contextTokens,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, AgentGenerationSettings? settings = null)
     {
         var messages = new List<OllamaSharp.Models.Chat.Message>
         {
@@ -369,13 +376,14 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         var responseBuilder = new System.Text.StringBuilder();
         await foreach (var stream in _ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
         {
-            Model = _options.Model.ChatModel,
+            Model = settings?.Model ?? _options.Model.ChatModel,
             Messages = messages,
             Stream = false,
             KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = contextTokens ?? _contextLength }
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = settings?.ContextTokens ?? contextTokens ?? _contextLength, Temperature = (float?)settings?.Temperature, NumPredict = settings?.MaxOutputTokens }
         }, cancellationToken))
         {
+            if (stream?.Message?.ToolCalls?.Any() == true) throw new InvalidOperationException("External tools are unavailable.");
             if (!string.IsNullOrEmpty(stream?.Message?.Content))
             {
                 responseBuilder.Append(stream.Message.Content);
@@ -385,6 +393,9 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         return responseBuilder.ToString();
     }
 
+    private static string SystemPrompt(string baseline, AgentGenerationSettings? settings) => settings is null ? baseline :
+        settings.SystemInstructions + "\n\nResponse format:\n" + settings.ResponseFormat + "\n\n" + baseline +
+        "\n\nExternal tools are unavailable. Do not claim to have executed tools or external actions.";
     // --- CHUNKING LOGIC ---
     private List<string> ChunkText(string text, int chunkSize, int overlap)
     {

@@ -1,4 +1,4 @@
-using doc_reader.Api.Fixtures;
+using doc_reader.Application.Exceptions;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Pagination;
@@ -13,13 +13,11 @@ using doc_reader.Application.DTO.Errors;
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
-[ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.UseOwnChats)]
 [Route("api/agent-chats/{chatId}/messages")]
-public sealed class AgentMessagesController(ApiFixtureResponses fixtures, AgentChatService chats) : ControllerBase
+public sealed class AgentMessagesController(AgentChatService chats, AgentMessageService messages, ILogger<AgentMessagesController> logger) : ControllerBase
 {
     [HttpGet]
-    [ApiExplorerSettings(GroupName = "v1")]
     [EndpointSummary("Получить страницу разрешённой истории своего диалога с агентом")]
     [ProducesResponseType<IReadOnlyList<ChatMessageResponse>>(200)]
     [ProducesResponseType<ApiErrorResponse>(404)]
@@ -32,8 +30,24 @@ public sealed class AgentMessagesController(ApiFixtureResponses fixtures, AgentC
     }
 
     [HttpPost]
-    [FixtureEndpoint("AgentMessages_Send")]
-    [EndpointSummary("Заглушка: AgentMessages Send")]
+    [EndpointSummary("Отправить сообщение с закреплённой конфигурацией агента")]
     [ProducesResponseType<ChatMessageResponse>(200)]
-    public IActionResult Send([NotEmptyGuid] Guid chatId, SendChatMessageRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Send([NotEmptyGuid] Guid chatId, SendAgentMessageRequest request, CancellationToken token)
+    {
+        try
+        {
+            var result = await messages.SendAsync(chatId, request.Prompt!, request.UseDocuments, token);
+            return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
+        }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+        catch (NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            logger.LogError("Agent generation failed with {ExceptionType} for {ChatId}.", exception.GetType().Name, chatId);
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
+        }
+    }
 }

@@ -46,6 +46,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<UserRoleService>();
         builder.Services.AddScoped<AgentConfigurationService>();
         builder.Services.AddScoped<AgentChatService>();
+        builder.Services.AddScoped<AgentMessageService>();
         builder.Services.AddSingleton<doc_reader.Api.Serialization.AgentChatExportWriter>();
         builder.Services.AddScoped<KnowledgeSourceService>();
         builder.Services.AddScoped<DocumentCatalogService>();

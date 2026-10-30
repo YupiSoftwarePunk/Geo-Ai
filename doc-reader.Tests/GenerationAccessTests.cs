@@ -68,6 +68,7 @@ public sealed class GenerationAccessTests
     {
         internal bool Allowed { get; set; } = true;
         public Task ValidateAsync(Guid user, Guid session, Guid? chat, CancellationToken token) => Allowed ? Task.CompletedTask : throw new ResourceAccessDeniedException();
+        public Task ValidateAgentAsync(Guid user, Guid session, Guid chat, Guid version, CancellationToken token) => ValidateAsync(user, session, null, token);
     }
 
     internal sealed class SyntheticModel : HttpMessageHandler
