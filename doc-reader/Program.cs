@@ -5,7 +5,6 @@ using doc_reader.Infrastructure.Health;
 using doc_reader.Infrastructure.Hosting;
 using doc_reader.Api.Configuration;
 using doc_reader.Api.OpenApi;
-using Microsoft.AspNetCore.HttpOverrides;
 
 try
 {
@@ -33,20 +32,6 @@ catch (ApplicationConfigurationException exception)
     Environment.ExitCode = 1;
     return;
 }
-var trustedProxyNetworks = builder.Configuration["TRUSTED_PROXY_NETWORKS"];
-if (!string.IsNullOrWhiteSpace(trustedProxyNetworks))
-{
-    builder.Services.Configure<ForwardedHeadersOptions>(options =>
-    {
-        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-        options.ForwardLimit = 1;
-        options.RequireHeaderSymmetry = true;
-        options.KnownProxies.Clear();
-        options.KnownIPNetworks.Clear();
-        foreach (var network in trustedProxyNetworks.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-    });
-}
 
 string connectionString;
 HealthProbeOptions healthProbes;
@@ -55,6 +40,7 @@ try
 {
     connectionString = DatabaseConfiguration.GetConnectionString(builder.Configuration);
     backendOptions = BackendOptions.Read(builder.Configuration, builder.Environment.ContentRootPath);
+    builder.Services.AddBackendForwardedHeaders(builder.Configuration);
     healthProbes = HealthProbeOptions.FromConfiguration(builder.Configuration, backendOptions.Endpoints);
     backendOptions.Storage.Prepare();
 }
@@ -68,7 +54,6 @@ catch (ApplicationConfigurationException exception)
 builder.AddBackend(connectionString, backendOptions, healthProbes);
 
 var app = builder.Build();
-if (!string.IsNullOrWhiteSpace(trustedProxyNetworks)) app.UseForwardedHeaders();
 
 try
 {

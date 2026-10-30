@@ -214,11 +214,12 @@ public sealed class ApiErrorHttpTests
         public FakeGenerator Generator => generator;
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
+        internal string CookieHeader => _cookies.GetCookieHeader(client.BaseAddress!);
 
         public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null,
             doc_reader.Application.Options.SessionLifetimeOptions? sessionLifetime = null,
             doc_reader.Application.Options.LoginProtectionOptions? loginProtection = null,
-            ILoggerProvider? logProvider = null, bool requireHttps = false)
+            ILoggerProvider? logProvider = null, bool requireHttps = false, string? trustedProxyNetworks = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
@@ -232,6 +233,8 @@ public sealed class ApiErrorHttpTests
             options.Storage.Prepare();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
             builder.WebHost.UseTestServer();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["TRUSTED_PROXY_NETWORKS"] = trustedProxyNetworks });
+            builder.Services.AddBackendForwardedHeaders(builder.Configuration);
             builder.AddBackend("Host=127.0.0.1;Database=unused;Username=test", options, HealthProbeOptions.FromConfiguration(new ConfigurationBuilder().Build(), options.Endpoints));
             builder.Services.AddControllers().AddApplicationPart(typeof(doc_reader.Api.Controllers.AuthController).Assembly);
             var state = new State();

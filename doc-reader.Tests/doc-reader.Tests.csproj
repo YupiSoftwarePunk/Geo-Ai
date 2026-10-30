@@ -27,6 +27,7 @@
     <None Include="../doc-reader/Fixtures/planned-api.json" Link="Fixtures/HTTP/planned-api.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../doc-reader/Fixtures/management-api.json" Link="Fixtures/HTTP/management-api.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../doc-reader/OpenApi/Api.md" Link="Fixtures/HTTP/Api.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../doc-reader.Application/Authorization/HttpAccess.md" Link="HttpAccess.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../doc-reader/OpenApi/PlannedApi.md" Link="Fixtures/HTTP/PlannedApi.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

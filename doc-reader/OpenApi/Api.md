@@ -6,7 +6,7 @@
 
 Базовый адрес — адрес вашего backend; в локальном Compose это обычно https://localhost:3443 через сайт или http://localhost:5080 напрямую. Учитывайте AUTH_REQUIRE_HTTPS: для реального входа используйте согласованный HTTPS-адрес.
 
-При AUTH_REQUIRE_HTTPS=true все четыре /api/auth/* операции по HTTP возвращают 403/access_denied до чтения credentials и проверки cookie. Перенаправления нет; cookie и сессия не создаются. /health/live и схемы /openapi/*.json остаются доступны по HTTP. Остальные HTTP-каналы дополнительно проверяются в BE-06.
+При AUTH_REQUIRE_HTTPS=true все защищённые операции и четыре /api/auth/* операции по HTTP возвращают 403/access_denied до чтения credentials и проверки cookie, включая режим фикстур. Перенаправления нет; cookie и сессия не создаются. Корень сервиса, health и схемы /openapi/*.json остаются доступны по HTTP. X-Forwarded-Proto учитывается только от явно настроенных TRUSTED_PROXY_NETWORKS, совместно с X-Forwarded-For и для одного ближайшего proxy. Не задавайте сети клиентов как доверенные proxy. Пустой список из разделителей и некорректные CIDR отклоняются при запуске без вывода значений.
 
 - GET /api/auth/csrf выдаёт token и cookie; POST /api/auth/login принимает логин/пароль. После входа получите новый CSRF-token.
 - Отправляйте настоящую сессионную cookie (в браузере credentials: include). POST/PUT/PATCH/DELETE требуют X-CSRF-TOKEN и соответствующую cookie. Значения токенов из JSON-фикстур для входа не подходят.

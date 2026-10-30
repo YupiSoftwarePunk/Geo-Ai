@@ -1,0 +1,90 @@
+# BE-06: карта HTTP-доступа
+
+Срез первого шага BE-06. Роль ограничивает действие; объектные проверки перечислены отдельно. Фикстуры возвращают только синтетические данные и не доказывают объектную авторизацию. Все изменяющие операции требуют CSRF. При AUTH_REQUIRE_HTTPS=true защищённые операции и auth требуют HTTPS.
+
+| Метод | Маршрут | Статус | Роли | Объектная граница |
+|---|---|---|---|---|
+| DELETE | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/documents/{documentId}/index` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/knowledge-sources/{sourceId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| DELETE | `/api/users/{userId}` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/` | real | Без сессии | Нет пользовательского содержимого |
+| GET | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/agents/{agentId}/versions` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/agents` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/audit-events/{eventId}` | fixture | admin, auditor | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/audit-events` | fixture | admin, auditor | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/documents/{documentId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/knowledge-sources/{sourceId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/knowledge-sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/roles` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/agent-chats/{chatId}/export` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agent-chats/{chatId}/messages` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agent-chats` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agents/{agentId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/agents` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/auth/csrf` | real | Без сессии | Учётная запись / действующая сессия |
+| GET | `/api/auth/me` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
+| GET | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| GET | `/api/documents/{documentId}/download` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/documents/{documentId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/documents` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/jobs/{jobId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/users/{userId}/chats/{chatId}/messages` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/api/users/{userId}/chats` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/health/live` | real | Без сессии | Нет пользовательского содержимого |
+| GET | `/health/ready` | real | Без сессии | Нет пользовательского содержимого |
+| PATCH | `/api/agent-chats/{chatId}` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/agents` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/jobs/retry` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/jobs` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/knowledge-sources` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/agent-chats/{chatId}/messages` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/agent-chats` | fixture | user, department_head, knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
+| POST | `/api/auth/logout` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
+| POST | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| POST | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории и RAG проверяются отдельно |
+| POST | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| POST | `/query` | real | user, department_head, knowledge_admin, admin | Актуальные права документов до/после поиска и генерации |
+| PUT | `/api/admin/agents/{agentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/agents/{agentId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/audit-events/{eventId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/documents/{documentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/documents/{documentId}/enabled` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/documents/{documentId}/sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/groups/{groupId}/members` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/knowledge-sources/{sourceId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/users/{userId}/role` | real | admin | Admin; валидация объектов и атомарный аудит |
+
+Обе схемы /openapi/v1.json и /openapi/fixtures.json публичны, доступны по HTTP и не читают содержимое ресурсов. Health и корень сервиса также публичны; csrf/login публичны только в смысле отсутствия сессии. Неизвестные маршруты защищает fallback: без сессии 401, с сессией 404.
