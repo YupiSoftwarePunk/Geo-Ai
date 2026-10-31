@@ -7,11 +7,11 @@ public static class HealthServiceExtensions
     public static IServiceCollection AddServiceHealth(this IServiceCollection services, HealthProbeOptions probes)
     {
         services.AddHttpClient("health-probes", client => client.Timeout = Timeout.InfiniteTimeSpan)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false });
         services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"], timeout: probes.Timeout)
-            .Add(new HealthCheckRegistration("ollama", provider =>
+            .Add(new HealthCheckRegistration(probes.InferenceName, provider =>
                 new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.OllamaEndpoint),
                 HealthStatus.Unhealthy, ["ready"], probes.Timeout))
             .Add(new HealthCheckRegistration("qdrant", provider =>

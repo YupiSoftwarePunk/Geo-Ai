@@ -1,0 +1,41 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Models;
+
+namespace doc_reader.Infrastructure.AI;
+
+internal sealed class OpenAiTextGenerationClient(HttpClient http, int contextLength) : ITextGenerationClient
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    public Task<string> GenerateAsync(string prompt, TextGenerationOptions options, CancellationToken token) => ChatAsync([new("user", prompt)], options, token);
+    public async Task<string> ChatAsync(IReadOnlyList<ConversationTurn> messages, TextGenerationOptions options, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(options.Model) || options.ContextTokens != contextLength || options.MaxOutputTokens is <= 0 ||
+            options.MaxOutputTokens > contextLength || options.Temperature is double t && (!double.IsFinite(t) || t < 0) ||
+            messages.Count == 0 || messages.Any(m => m.Role is not ("system" or "user" or "assistant") || m.Content is null))
+            throw new InvalidOperationException("Unsupported local inference parameters.");
+        try
+        {
+            using var content = JsonContent.Create(new { model = options.Model, messages, stream = false, temperature = options.Temperature, max_tokens = options.MaxOutputTokens }, options: Json);
+            using var response = await http.PostAsync("chat/completions", content, token);
+            if (!response.IsSuccessStatusCode) throw new HttpRequestException("Local inference request failed.", null, response.StatusCode);
+            using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(token), cancellationToken: token);
+            var choices = body.RootElement.GetProperty("choices");
+            if (choices.GetArrayLength() != 1) throw InvalidResponse();
+            var choice = choices[0]; var message = choice.GetProperty("message");
+            if (choice.GetProperty("finish_reason").GetString() != "stop" || message.GetProperty("role").GetString() != "assistant" ||
+                message.TryGetProperty("tool_calls", out var tools) && tools.ValueKind != JsonValueKind.Null && tools.GetArrayLength() != 0 ||
+                message.TryGetProperty("function_call", out var function) && function.ValueKind != JsonValueKind.Null ||
+                message.TryGetProperty("refusal", out var refusal) && refusal.ValueKind != JsonValueKind.Null && !string.IsNullOrEmpty(refusal.GetString())) throw InvalidResponse();
+            var answer = message.GetProperty("content").GetString();
+            if (string.IsNullOrWhiteSpace(answer)) throw InvalidResponse();
+            return answer;
+        }
+        catch (HttpRequestException exception) { throw new HttpRequestException("Local inference request failed.", null, exception.StatusCode); }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
+        { throw InvalidResponse(); }
+    }
+    private static InvalidOperationException InvalidResponse() => new("Invalid local inference response.");
+}

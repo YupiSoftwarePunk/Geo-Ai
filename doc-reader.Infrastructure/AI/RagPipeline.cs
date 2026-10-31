@@ -15,8 +15,9 @@ namespace doc_reader.Infrastructure.AI;
 
 public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 {
-    private readonly OllamaApiClient _ollama;
+    private readonly OllamaApiClient? _ollama;
     private readonly ITextGenerationClient _textClient;
+    private OllamaApiClient EmbeddingClient => _ollama ?? throw new InvalidOperationException("Embedding transport is not configured for this provider.");
     private readonly QdrantClient _qdrant;
     private readonly int _contextLength;
     private readonly SemaphoreSlim _indexGate = new(1, 1);
@@ -24,28 +25,37 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
     private readonly doc_reader.Infrastructure.Configuration.BackendOptions _options;
     private readonly IDocumentScopeValidator? _scopeValidator;
 
-    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, new OllamaErrorHandler()) { }
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options)) { }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator)
-        : this(options, new OllamaErrorHandler(), scopeValidator) { }
+        : this(options, ModelHandler(options), scopeValidator) { }
+
+    private static HttpMessageHandler ModelHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
+        options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.Ollama ? new OllamaErrorHandler() : new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
 
     internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null)
     {
         _options = options;
         _scopeValidator = scopeValidator;
         _contextLength = options.Model.ContextLength;
-        var ollamaHttpClient = new HttpClient(modelHandler)
+        var modelHttpClient = new HttpClient(modelHandler)
         {
-            BaseAddress = options.Endpoints.Ollama,
+            BaseAddress = options.Inference.BaseUrl ?? options.Endpoints.Ollama,
             Timeout = options.Model.RequestTimeout
         };
-        _ollama = new OllamaApiClient(ollamaHttpClient);
-        _textClient = new OllamaTextGenerationClient(_ollama, options.Model);
+        if (options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi)
+            _textClient = new OpenAiTextGenerationClient(modelHttpClient, _contextLength);
+        else
+        {
+            _ollama = new OllamaApiClient(modelHttpClient);
+            _textClient = new OllamaTextGenerationClient(_ollama, options.Model);
+        }
         _qdrant = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
     }
 
     private async Task EnsureCollectionAsync(CancellationToken cancellationToken = default)
     {
+        if (_ollama is null) throw new InvalidOperationException("Embedding transport is not configured for this provider.");
         if (await _qdrant.CollectionExistsAsync(_options.Vector.Collection, cancellationToken)) return;
         try
         {
@@ -146,7 +156,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
                 .Select(turn => $"{turn.Role}: {turn.Content}")
                 .Append($"user: {userQuestion}"));
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+            var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
             {
                 Model = _options.Model.EmbeddingModel,
                 Input = new List<string> { retrievalQuery },
@@ -226,7 +236,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
             OllamaSharp.Models.EmbedResponse embeddings;
             try
             {
-                embeddings = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+                embeddings = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
                 {
                     Model = _options.Model.EmbeddingModel,
                     Input = chunkBatch.Select(chunk => chunk.Text).ToList(),
@@ -280,7 +290,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
     // --- QUERY PHASE ---
     private async Task<string> QueryIndexedAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
-        var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+        var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
             Model = _options.Model.EmbeddingModel,
             Input = new List<string> { userQuestion },

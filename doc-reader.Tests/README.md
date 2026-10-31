@@ -1125,3 +1125,24 @@ Application содержит ITextGenerationClient и TextGenerationOptions бе
 | `git diff --check` | exit 0 |
 
 OpenAI-совместимый transport, выбор провайдера, безопасность внешних адресов/credentials, ограниченная очередь/конечные deadline и финальный smoke настоящей модели пока не реализованы этим шагом. BE-07 не закрывается, пункты чек-листа не отмечаются. Frontend/конфигурация пользователя/миграции и рабочий контейнер не менялись. Read-only поиск ссылок на ollama/11434/chat-completions в ds-client/src совпадений не показал; полноценное подтверждение сетевого пути браузера остаётся частью финальной приёмки, этот поиск его не заменяет.
+
+## BE-07, шаг 2: OpenAI-совместимый chat transport и выбор провайдера — 31.10.2026
+
+OpenAiTextGenerationClient реализует ITextGenerationClient и POST chat/completions по явному API base URL; Generate отображается в chat user-message. Конфигурация INFERENCE_PROVIDER=ollama/openai выбирает транспорт RagPipeline. Native поведение по умолчанию сохранено. Модель/температура/выходной лимит и системное сообщение/история передаются без Ollama-расширений. OpenAI профиль требует явных model alias, контекста runtime и конечного HTTP timeout; отличающийся контекст отвергается до HTTP, не игнорируется молча. Контекст/alias старых версий агентов автоматически не меняются.
+
+OpenAI URL в этом шаге ограничен буквальным loopback IP без credentials/query/fragment; production HTTP handler не использует redirect, ambient proxy или cookies. Парсер возвращает только один непустой assistant content с finish_reason=stop; повреждённые, пустые, частичные и tool/function ответы отвергаются. HTTP ошибки не включают provider body/внутренний exception. Credentials пока не подключены. Полная адресная политика для обоих провайдеров — следующий шаг: native OLLAMA_URL всё ещё требует ужесточения.
+
+Health openai использует BASE_URL/models под именем inference вместо ollama; остальные зависимости не объявляются здоровыми автоматически. START_LOCAL_SERVICES=true отклоняется, supervisor не запускает Ollama/vLLM. RAG с новым провайдером явно недоступен до отдельного embedding transport: нет скрытого fallback в Ollama/обращения к Qdrant. Native Ollama RAG сохранён. Документированное переключение относится к host-backend; Compose/VS container topology и реальная .env не менялись.
+
+24 OpenAiTextGenerationClientTests проверяют payload/UTF-8/алиас/параметры, API path prefix, выбор транспорта в настоящем RagPipeline, контроль доступа до/после ответа и отзыв во время вызова, отказ RAG без embedding, выбранный health, отмену и следующий запрос, HTTP 302/401/429/500 без provider body, malformed/empty/partial/tool responses, неподдерживаемый контекст до сети, безопасную валидацию конфигурации. Первый узкий прогон выявил пропущенный разрешающий scope double в RAG-тесте; он добавлен, production-граница доступа не ослаблялась. Повторный полный прогон прошёл.
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --no-restore --verbosity quiet --logger 'trx;LogFileName=be07-openai.trx'` | 469 успешно, 0 ошибок; 141 PostgreSQL-тест пропущен без отдельного окружения |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 141 успешно, 0 ошибок/пропусков; временные PostgreSQL/Qdrant удалены |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `git diff --check` | exit 0 |
+
+В HTTP-тестах используется синтетический runtime. vLLM и большие веса не устанавливались, работа настоящей модели не подтверждается. Очередь, общий deadline, новые HTTP-коды и inference secrets/LAN policy остаются следующими шагами; BE-07 не закрывается. Отмена HTTP не является доказательством мгновенной остановки GPU на реальном runtime. Frontend, БД/миграции, конфигурация пользователя и работающий контейнер не менялись. Настройки/ограничения — [LocalModel.md](../doc-reader.Infrastructure/AI/LocalModel.md); протокол — [официальная документация vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/).
+
+Release-сборка dotnet build doc-reader.slnx -c Release --no-restore — 0 предупреждений и 0 ошибок.

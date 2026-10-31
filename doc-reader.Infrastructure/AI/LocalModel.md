@@ -8,7 +8,7 @@
 
 §10 запрещает внешние API моделей без отдельного письменного согласования; inference не публикуется в Интернет. Полные диалоги не добавляются в технические логи без согласованной политики. Фиксированные скорость и нагрузка до измерений не обещаются.
 
-## Текущее состояние
+## Исходный аудит перед реализацией
 
 Есть OllamaSharp, параметры модели/контекста/GPU/keep-alive, CancellationToken, защищённые чат/агент и RAG, терминальное сохранение failed при сбоях. Ранее транспорт Generate/Chat находился непосредственно в RagPipeline. SemaphoreSlim в индексации защищает индексирование, но не является общей очередью inference. Тайм-аут Ollama допускает infinite; внешние OLLAMA_URL с выключенным START_LOCAL_SERVICES не блокируются. OpenAI-совместимого адаптера нет. OllamaErrorHandler может включать текст провайдера в исключение — перед введением credentials требуется безопасная диагностика, включая логи.
 
@@ -49,3 +49,32 @@
 Добавлены ITextGenerationClient и TextGenerationOptions в Application; OllamaTextGenerationClient в Infrastructure обслуживает прежние /api/generate и /api/chat. RagPipeline формирует сообщения/параметры и вызывает контракт; embeddings пока остаются native Ollama. Передача модели, системного сообщения, истории, контекста, GPU, keep-alive, temperature и max output сохраняется. Внешние tool calls не исполняются.
 
 Этот шаг не добавляет OpenAI transport, конечные deadline, очередь или запрет внешних адресов; эти пункты BE-07 пока не отмечаются. Проверки и их фактические результаты — в серверном протоколе. Работающий контейнер и конфигурация пользователя не изменяются.
+
+## Шаг 2: OpenAI-совместимый chat transport
+
+Реализован OpenAiTextGenerationClient с POST chat/completions относительно явного API base URL (включая префикс), model/messages/stream=false/temperature/max_tokens. Старый Generate отображается в chat с одним user-сообщением; системная инструкция/история агента сохраняются обычным разговорным путём. Не отправляются Ollama options/keep_alive/GPU, tools или credentials. Протокол сверялся с [официальной документацией vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/). Для chat модель на сервере должна иметь корректный chat template.
+
+Настройки host-backend (`dotnet run`, окружение или его .env):
+
+| Ключ | Значение/поведение |
+|---|---|
+| INFERENCE_PROVIDER | ollama по умолчанию; openai — новый режим, остальные значения отклоняются |
+| INFERENCE_BASE_URL | Обязательный API base URL openai, например http://127.0.0.1:8000/v1/. В этом шаге только буквальный loopback IP IPv4/IPv6, HTTP(S), без userinfo/query/fragment. DNS-имена и LAN пока не включены |
+| INFERENCE_MODEL | Обязательный served model alias openai; глобальная модель /query и обычного чата, агент сохраняет свой model alias закреплённой версии |
+| INFERENCE_CONTEXT_LENGTH | Обязательная положительная величина, согласованная с контекстом runtime. Используется как фиксированный профиль, а не несуществующее стандартное поле num_ctx |
+| INFERENCE_REQUEST_TIMEOUT_SECONDS | Обязательный конечный положительный HTTP timeout openai; не SLA и не общий deadline RAG/очереди |
+| START_LOCAL_SERVICES | Только false для openai. Backend не устанавливает/не запускает vLLM или Ollama |
+
+Контекст OpenAI-совместимого runtime настраивается на сервере (например max-model-len vLLM). Backend не обещает менять его на каждый запрос: другое ContextTokens отклоняется до HTTP. Ограничение действует и для контекста агента; профиль агента/запроса нужно согласовать с подключённым сервером. MaxOutputTokens при наличии положителен и не превышает контекст. Если он не задан, используются настройки runtime; новый численный default не назначен. Локального tokenizer/проверки полного числа токенов prompt пока нет; сверхлимитный prompt может быть отклонён runtime. Политика пределов и HTTP-коды уточняются шагами 4–5.
+
+Возвращается только единственный непустой assistant content с finish_reason=stop. Пустой/некорректный JSON, несколько choices, частичный length-ответ, отказ, function/tool calls отклоняются; инструменты не исполняются. HTTP status сохраняется во внутреннем HttpRequestException, provider body/внутренний exception не включаются. Отмена передаётся HTTP и парсеру. Автоматические redirect для production OpenAI handler выключены.
+
+В readiness вместо ollama появляется inference, probe — BASE_URL/models без redirect; PostgreSQL/Qdrant остаются прежними обязательными probe. Это доступность HTTP, не подтверждение загруженного alias или успешного inference. Сервис, требующий ключа, до шага credentials вернёт отказ/Unhealthy, не ложный успех.
+
+RAG/индексация в openai-режиме явно отклоняются до обращения к векторному индексу/embeddings: подходящий embedding transport ещё не подключён. Backend не делает скрытый fallback в Ollama и не запускает второй runtime. Native ollama остаётся прежним режимом chat+RAG. Для RAG с vLLM нужна отдельная согласованная embedding-конфигурация/адаптер; смена embedding-модели/размерности требует переиндексирования.
+
+.env.example описывает переключение host-процесса. Существующие Compose/Visual Studio container-профили остаются Ollama-прототипом и не объявляются готовым vLLM-развёртыванием. Новый .env ключ сам по себе не передаёт настройки в Compose environment. Переключение контейнерной топологии/сети/Qdrant — DO-02; реальные .env, weights, frontend и запущенный контейнер этого шага не менялись.
+
+Очередь и общий deadline, новые безопасные HTTP-коды, credentials и LAN endpoint policy остаются следующими шагами. Native OLLAMA_URL всё ещё требует отдельного ужесточения шага 3. Фактические проверки записываются в серверном протоколе; vLLM/реальная модель этим шагом не запускались.
+
+HTTP-отмена не объявляется доказательством немедленного прекращения вычислений GPU: поведение реального runtime при disconnect проверяется отдельно в smoke. Production OpenAI handler не следует redirect, не использует ambient HTTP proxy и cookie; health-probes также не используют proxy/cookie. Credentials пока не добавлены. Переключение провайдера не перепривязывает сохранённые версии агентов: их model alias и контекст должны поддерживаться новым runtime, иначе запрос завершается отказом, а не скрытой заменой настроек.

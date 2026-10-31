@@ -63,33 +63,44 @@ public sealed record StorageOptions(string DocumentRoot, string KeyPath)
 public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Model, VectorOptions Vector, RagOptions Rag,
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
+    public InferenceOptions Inference { get; init; } = InferenceOptions.Native;
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
     public SessionLifetimeOptions Sessions { get; init; } = SessionLifetimeOptions.Default;
     public LoginProtectionOptions LoginProtection { get; init; } = LoginProtectionOptions.Default;
 
     public static BackendOptions Read(IConfiguration configuration, string contentRoot)
     {
+        var inference = InferenceOptions.Read(configuration);
+        if (inference.Provider == InferenceProvider.OpenAi &&
+            (string.IsNullOrWhiteSpace(configuration["INFERENCE_MODEL"]) || configuration["INFERENCE_CONTEXT_LENGTH"] is null))
+            throw ConfigurationValue.Error("INFERENCE_MODEL/INFERENCE_CONTEXT_LENGTH", "must be explicitly configured for openai");
         var endpoints = ServiceEndpoints.Read(configuration);
         var model = ConfigurationValue.Name(configuration, "OLLAMA_MODEL", "qwen3.5:4b", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
         var embedding = ConfigurationValue.Name(configuration, "OLLAMA_EMBEDDING_MODEL", "nomic-embed-text", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
         var keepAlive = configuration["OLLAMA_KEEP_ALIVE"] ?? "-1m";
         if (!Regex.IsMatch(keepAlive, @"\A(?:0|-1|-?(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s|m|h))+)\z"))
             throw ConfigurationValue.Error("OLLAMA_KEEP_ALIVE", "must be a duration such as 30m, 0 to unload, or -1m to retain the model");
-        var timeout = configuration["OLLAMA_REQUEST_TIMEOUT_SECONDS"] is null or "infinite"
+        var timeoutKey = inference.Provider == InferenceProvider.OpenAi ? "INFERENCE_REQUEST_TIMEOUT_SECONDS" : "OLLAMA_REQUEST_TIMEOUT_SECONDS";
+        if (inference.Provider == InferenceProvider.OpenAi && configuration[timeoutKey] is null or "infinite")
+            throw ConfigurationValue.Error(timeoutKey, "must be explicitly configured as finite positive seconds for openai");
+        var timeout = configuration[timeoutKey] is null or "infinite"
             ? Timeout.InfiniteTimeSpan
-            : TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "OLLAMA_REQUEST_TIMEOUT_SECONDS", 0, 1, int.MaxValue / 1000));
+            : TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, timeoutKey, 0, 1, int.MaxValue / 1000));
         var chunkSize = ConfigurationValue.Integer(configuration, "RAG_CHUNK_SIZE", 500, 1);
         var overlap = ConfigurationValue.Integer(configuration, "RAG_CHUNK_OVERLAP", 50, 0);
         if (overlap >= chunkSize)
             throw ConfigurationValue.Error("RAG_CHUNK_OVERLAP", "must be less than RAG_CHUNK_SIZE");
         var startLocal = ConfigurationValue.Boolean(configuration, "START_LOCAL_SERVICES", false);
+        if (startLocal && inference.Provider == InferenceProvider.OpenAi)
+            throw ConfigurationValue.Error("START_LOCAL_SERVICES", "must be false for an externally managed OpenAI-compatible runtime");
         // The bundled supervisor starts services in this container, not on a remote host.
         if (startLocal && (!endpoints.Ollama.IsLoopback || endpoints.Ollama.Scheme != "http" || endpoints.Ollama.AbsolutePath != "/" ||
             !(endpoints.QdrantHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
               System.Net.IPAddress.TryParse(endpoints.QdrantHost.Trim('[', ']'), out var address) && System.Net.IPAddress.IsLoopback(address))))
             throw ConfigurationValue.Error("START_LOCAL_SERVICES", "requires loopback OLLAMA_URL (HTTP, no path prefix) and QDRANT_HOST; disable it for external services");
         return new(endpoints,
-            new(model, embedding, ConfigurationValue.Integer(configuration, "OLLAMA_CONTEXT_LENGTH", 4096, 1), keepAlive,
+            new(inference.Provider == InferenceProvider.OpenAi ? ConfigurationValue.Name(configuration, "INFERENCE_MODEL", "", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z") : model,
+                embedding, ConfigurationValue.Integer(configuration, inference.Provider == InferenceProvider.OpenAi ? "INFERENCE_CONTEXT_LENGTH" : "OLLAMA_CONTEXT_LENGTH", 4096, 1), keepAlive,
                 ConfigurationValue.Integer(configuration, "OLLAMA_GPU_LAYERS", 999, 0), timeout),
             new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
                 ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),
@@ -99,6 +110,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
         {
+            Inference = inference,
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
                 (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1))),
