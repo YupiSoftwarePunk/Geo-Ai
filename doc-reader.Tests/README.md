@@ -1088,3 +1088,22 @@ PostgresIdentityCatalogHttpTests проверяет оба режима фикс
 | `git diff --check` | exit 0 |
 
 Сборка dotnet build doc-reader.slnx --configuration Release --no-restore: 0 предупреждений и 0 ошибок.
+
+## BE-06: финальная проверка исходной границы — 31.10.2026
+
+[Итоговый протокол](../doc-reader.Application/Authorization/ObjectAuthorizationAcceptance.md) перепроверен по исходному плану: BE-06 — авторизация действующих API и недопущение обхода через незавершённые маршруты, а не автоматическая реализация полного административного CRUD/worker. Прежняя оценка остатка только по числу fixture ошибочно расширяла объём карточки. Сохранены 72 реальные операции и 10 явно незавершённых; функциональность последних не объявляется готовой и остаётся отдельной работой.
+
+PostgresRemainingApiBoundaryTests дополнен попыткой подмены настоящего GET документа и download заголовками Documents_Get.success/Documents_Download.success. Для пяти ролей в обоих режимах доступ к чужому документу по-прежнему запрещён, нет fixture-заголовков/приватных данных. Существующий сценарий дополнительно проверяет все 10 незавершённых маршрутов: в обычном режиме 501 либо отказ роли, в режиме фикстур только синтетический контракт; состояние доменных данных и аудита не меняется, модель не вызывается. Рабочие чтения, ссылки/экспорт, текущие ACL и отзыв до/после поиска/модели проверяются остальной матрицей.
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --no-restore --verbosity quiet --logger 'trx;LogFileName=be06-acceptance.trx'` | 440 успешно; 141 PostgreSQL-тест пропущен без отдельного окружения |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 141 успешно, 0 ошибок/пропусков; временные сервисы удалены |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `git diff --check` | exit 0 |
+| `docker compose build app` | exit 0, образ собран |
+| `docker compose up -d --no-deps --wait app` | exit 0, healthy |
+| `/health/live`, `/health/ready` | Healthy, Healthy |
+| OpenAPI запущенного образа | 72 основные операции, 10 fixtures |
+
+BE-06 подготовлена к финальному ревью/закрытию в исходном объёме. Полные операции документов, настройки, статус системы и worker не подменены фикстурами как готовой реализацией. Реальные модели, качество ответов и SLA не проверялись. Бизнес-логика/миграции и frontend этой подзадачей не менялись; контейнер backend пересобран, тома не удалены. При AUTH_REQUIRE_HTTPS=true защищённые API вызываются через настроенный HTTPS-вход. Отметки внешнего чек-листа делает пользователь после ревью.

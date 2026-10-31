@@ -95,6 +95,21 @@ public sealed class PostgresRemainingApiBoundaryTests
             using (var foreign = await host.SendAsync(HttpMethod.Get, $"/api/documents/{document.Id}"))
                 await Error(foreign, role == "auditor" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound);
 
+            // A client-selected fixture must never replace authorization on real data routes.
+            foreach (var (url, scenario) in new[] { ($"/api/documents/{document.Id}", "Documents_Get.success"),
+                         ($"/api/documents/{document.Id}/download", "Documents_Download.success") })
+            {
+                host.Client.DefaultRequestHeaders.Add("X-Fixture-Scenario", scenario);
+                try
+                {
+                    using var response = await host.SendAsync(HttpMethod.Get, url);
+                    await Error(response, role == "auditor" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound);
+                    Assert.False(response.Headers.Contains("X-API-Implementation"));
+                    Assert.False(response.Headers.Contains("X-Fixture-Scenario"));
+                }
+                finally { host.Client.DefaultRequestHeaders.Remove("X-Fixture-Scenario"); }
+            }
+
             var fixtures = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/fixtures.json"))!;
             var count = 0;
             foreach (var path in fixtures["paths"]!.AsObject())
