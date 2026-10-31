@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { CanceledError } from "axios";
 import type { CsrfTokenResponse } from "./generated";
 
 export const apiClient = axios.create({
@@ -7,7 +7,18 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
+let sessionRequests = new AbortController();
+
+/** Discard requests belonging to the previous identity, including pending CSRF exchanges. */
+export function resetApiSession() {
+  sessionRequests.abort();
+  sessionRequests = new AbortController();
+}
+
 apiClient.interceptors.request.use(async (config) => {
+  config.signal = config.signal
+    ? AbortSignal.any([config.signal as AbortSignal, sessionRequests.signal])
+    : sessionRequests.signal;
   // Each HTTP exchange, including the CSRF exchange, gets its own correlation ID.
   config.headers.set("X-Request-ID", crypto.randomUUID());
   if (!["get", "head", "options"].includes(config.method?.toLowerCase() ?? "get")) {
@@ -20,7 +31,11 @@ apiClient.interceptors.request.use(async (config) => {
   return config;
 });
 
-apiClient.interceptors.response.use((response) => response, (error) => {
+apiClient.interceptors.response.use((response) => {
+  if (response.config.signal?.aborted) throw new CanceledError();
+  return response;
+}, (error) => {
+  if (error.config?.signal?.aborted) return Promise.reject(new CanceledError());
   if (error.response?.status === 401 && error.config?.url !== "/api/auth/login") {
     window.dispatchEvent(new Event("session-expired"));
   }

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { isAxiosError } from "axios";
 import { accountsApi, apiErrorText, type Account } from "../api";
 
 import { ErrorState } from "../components/AsyncState";
@@ -7,26 +8,38 @@ import { PasswordInput } from "../components/PasswordInput";
 
 export const LoginPage = ({
   onLogin,
+  notice,
 }: {
   onLogin: (account: Account) => void;
+  notice?: string;
 }) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitting = useRef(false);
 
   const login = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (submitting.current) return;
+    if (!username.trim() || !password) {
+      setError("Введите логин и пароль.");
+      return;
+    }
+    submitting.current = true;
     setBusy(true);
     setError("");
+    const submittedPassword = password;
+    setPassword("");
     try {
-      const account = await accountsApi.login(username, password);
-      setPassword("");
+      const account = await accountsApi.login(username.trim(), submittedPassword);
       onLogin(account);
     } catch (error) {
-      setError(apiErrorText(error));
+      setError(isAxiosError(error) && error.response?.status === 401 && !error.response.data?.title
+        ? "Неверный логин или пароль. " + apiErrorText(error)
+        : apiErrorText(error));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -42,6 +55,7 @@ export const LoginPage = ({
           <BookSearch size={30} strokeWidth={1.5} aria-hidden="true" />
           <h1 className="self-center">Doc Reader</h1>
         </div>
+        {notice && <p role="status">{notice}</p>}
         <label className="flex flex-col gap-1 text-sm">
           Логин
           <input

@@ -87,7 +87,7 @@ test('login_errors_csrf_success_and_logout_use_shared_client', async ({ page }) 
   await expect(page.getByRole('alert')).toContainText(body('auth.invalid-credentials').requestId);
   await page.getByLabel('Пароль', { exact: true }).fill('fixture-only-password');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Ваш диалог' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Как пользоваться чатом' })).toBeVisible();
   await page.getByRole('button', { name: 'Мой аккаунт', exact: true }).click();
   await page.getByRole('button', { name: 'Выйти из аккаунта', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();

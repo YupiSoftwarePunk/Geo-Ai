@@ -9,6 +9,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { AccountPage } from "./pages/AccountPage";
 import { accountsApi, apiErrorText, type Account } from "./api";
+import { resetApiSession } from "./api/client";
 
 import { EmptyState, ErrorState, LoadingState } from "./components/AsyncState";
 
@@ -16,10 +17,18 @@ function App() {
   const [account, setAccount] = useState<Account | null>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [notice, setNotice] = useState("");
+
+  const endSession = (message: string) => {
+    resetApiSession();
+    setAccount(null);
+    setNotice(message);
+    window.history.replaceState(null, "", "/login");
+  };
 
   useEffect(() => {
     const controller = new AbortController();
-    const expired = () => setAccount(null);
+    const expired = () => endSession("Сессия завершена. Войдите снова.");
     window.addEventListener("session-expired", expired);
     void accountsApi
       .me(controller.signal)
@@ -46,12 +55,16 @@ function App() {
         }} /> : <LoadingState>Проверка входа…</LoadingState>}
       </main>
     );
-  if (!account) return <LoginPage onLogin={setAccount} />;
+  if (!account) return <LoginPage notice={notice} onLogin={(nextAccount) => {
+    resetApiSession();
+    setNotice("");
+    setAccount(nextAccount);
+  }} />;
   return (
     <SignedInApp
       key={account.id}
       account={account}
-      onLogout={() => setAccount(null)}
+      onLogout={() => endSession("Вы вышли из аккаунта.")}
     />
   );
 }

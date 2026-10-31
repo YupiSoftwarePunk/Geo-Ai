@@ -24,11 +24,21 @@ npm run preview
 ## Routes and API boundary
 
 Routes: `/chat`, `/guide`, `/account`, `/admin/accounts`. `/` and `/login`
-open the guide after sign-in; anonymous users see the login form while their
-requested URL is retained. Deep links, reload, Back and Forward work. Visited
+open the guide after sign-in. A 401 or successful logout returns to `/login`
+with an explanation, and the next sign-in opens the guide. Deep links, reload,
+Back and Forward work. Visited
 screens stay mounted to preserve draft messages when navigating. The admin
 page mounts only for an admin; the backend remains responsible for authorization.
 Unknown routes and denied admin routes show Russian messages.
+
+Login validates required fields and blank usernames, blocks duplicate submits,
+and clears and masks the password immediately on submission (including failed
+attempts). Invalid credentials, network failures and server failures have
+distinct messages. Credentials are sent only in the login POST body and are
+not persisted in browser storage or application logs. Logout failure keeps the
+session visible with an error so the user can retry server-side logout.
+Successful logout and expiry unmount all user pages and cancel outstanding API
+requests, removing drafts, history and account state before another sign-in.
 
 Browser requests use the single Axios client in `src/api/client.ts` and the
 same-origin `/backend` proxy. Set `VITE_API_BASE_URL` to a same-origin path only.
@@ -80,4 +90,4 @@ updates them and the build rejects stale generated output. See
 
 The referenced `ТЗ ИИ11.docx` is not present in this repository. This frontend
 was checked against the task checklist and the available BE-02 implemented
-contract and fixtures; sections 2 and 8 of the source DOCX remain unverified.
+contract and fixtures; sections 2, 7 and 8 of the source DOCX remain unverified.
