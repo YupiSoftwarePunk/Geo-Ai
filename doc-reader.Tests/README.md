@@ -1107,3 +1107,21 @@ PostgresRemainingApiBoundaryTests дополнен попыткой подмен
 | OpenAPI запущенного образа | 72 основные операции, 10 fixtures |
 
 BE-06 подготовлена к финальному ревью/закрытию в исходном объёме. Полные операции документов, настройки, статус системы и worker не подменены фикстурами как готовой реализацией. Реальные модели, качество ответов и SLA не проверялись. Бизнес-логика/миграции и frontend этой подзадачей не менялись; контейнер backend пересобран, тома не удалены. При AUTH_REQUIRE_HTTPS=true защищённые API вызываются через настроенный HTTPS-вход. Отметки внешнего чек-листа делает пользователь после ревью.
+
+## BE-07, шаг 1: рабочее ТЗ и граница транспорта — 31.10.2026
+
+[Рабочее ТЗ/очередность BE-07](../doc-reader.Infrastructure/AI/LocalModel.md) сверено с карточкой и §§2, 10 полного ТЗ. Цель — vLLM/OpenAI-совместимый API на согласованном сервере; текущая Ollama/qwen3.5:4b остаётся разрешённым пользователем локальным прототипом. Письменное согласование внешних API не заменяется конфигурационным флагом. Ни большие веса, ни дополнительные runtime не устанавливались. ollama list в текущем app-контейнере подтвердил qwen3.5:4b и nomic-embed-text:latest; это не проверка inference или завершения DO-02.
+
+Application содержит ITextGenerationClient и TextGenerationOptions без SDK/адресов/credentials. Infrastructure/OllamaTextGenerationClient реализует прежние generate/chat и сбор текста ответа. RagPipeline формирует системное сообщение, историю, prompt и параметры и обращается к контракту; embeddings пока остаются native Ollama. Параметры модели/контекста, GPU, keep-alive, temperature, max output и запрет неожиданных tool calls сохранены. Проверки сессии/прав до и после внешних вызовов, поисковый scope и сохранение сообщений не переносились и не удалялись.
+
+Пять новых OllamaTextGenerationClientTests проверяют UTF-8/русский запрос-ответ и native URL/параметры для generate/chat, отмену уже выполняющегося HTTP-вызова и успешный следующий вызов на том же клиенте, отказ unexpected tool call без выполнения инструмента. Ответы runtime синтетические. Полная прежняя PostgreSQL/Qdrant-матрица повторно проверяет чат/агента, закреплённые параметры и отзыв доступа.
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --no-restore --verbosity quiet --logger 'trx;LogFileName=be07-transport.trx'` | 445 успешно, 0 ошибок; 141 PostgreSQL-тест пропущен без отдельного окружения |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 141 успешно, 0 ошибок/пропусков; временные PostgreSQL/Qdrant удалены |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `dotnet build doc-reader.slnx -c Release --no-restore` | 0 предупреждений, 0 ошибок |
+| `git diff --check` | exit 0 |
+
+OpenAI-совместимый transport, выбор провайдера, безопасность внешних адресов/credentials, ограниченная очередь/конечные deadline и финальный smoke настоящей модели пока не реализованы этим шагом. BE-07 не закрывается, пункты чек-листа не отмечаются. Frontend/конфигурация пользователя/миграции и рабочий контейнер не менялись. Read-only поиск ссылок на ollama/11434/chat-completions в ds-client/src совпадений не показал; полноценное подтверждение сетевого пути браузера остаётся частью финальной приёмки, этот поиск его не заменяет.

@@ -16,9 +16,9 @@ namespace doc_reader.Infrastructure.AI;
 public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 {
     private readonly OllamaApiClient _ollama;
+    private readonly ITextGenerationClient _textClient;
     private readonly QdrantClient _qdrant;
     private readonly int _contextLength;
-    private readonly string _keepAlive;
     private readonly SemaphoreSlim _indexGate = new(1, 1);
     private string? _indexedCorpusHash;
     private readonly doc_reader.Infrastructure.Configuration.BackendOptions _options;
@@ -34,13 +34,13 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         _options = options;
         _scopeValidator = scopeValidator;
         _contextLength = options.Model.ContextLength;
-        _keepAlive = options.Model.KeepAlive;
         var ollamaHttpClient = new HttpClient(modelHandler)
         {
             BaseAddress = options.Endpoints.Ollama,
             Timeout = options.Model.RequestTimeout
         };
         _ollama = new OllamaApiClient(ollamaHttpClient);
+        _textClient = new OllamaTextGenerationClient(_ollama, options.Model);
         _qdrant = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
     }
 
@@ -334,63 +334,18 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         return answer;
     }
 
-    private async Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken)
-    {
-        var responseBuilder = new System.Text.StringBuilder();
-        await foreach (var stream in _ollama.GenerateAsync(new OllamaSharp.Models.GenerateRequest
-        {
-            Model = _options.Model.ChatModel,
-            Prompt = prompt,
-            Stream = false,
-            KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = _contextLength }
-        }, cancellationToken))
-        {
-            if (stream?.Response != null)
-            {
-                responseBuilder.Append(stream.Response);
-            }
-        }
+    private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken) =>
+        _textClient.GenerateAsync(prompt, new(_options.Model.ChatModel, _contextLength), cancellationToken);
 
-        return responseBuilder.ToString();
-    }
-
-    private async Task<string> GenerateConversationAnswerAsync(
-        string userQuestion,
-        IReadOnlyList<ConversationTurn> history,
-        string systemPrompt,
-        int? contextTokens,
+    private Task<string> GenerateConversationAnswerAsync(
+        string userQuestion, IReadOnlyList<ConversationTurn> history, string systemPrompt, int? contextTokens,
         CancellationToken cancellationToken, AgentGenerationSettings? settings = null)
     {
-        var messages = new List<OllamaSharp.Models.Chat.Message>
-        {
-            new(new OllamaSharp.Models.Chat.ChatRole("system"), systemPrompt)
-        };
-        messages.AddRange(history.Select(turn => new OllamaSharp.Models.Chat.Message(
-            new OllamaSharp.Models.Chat.ChatRole(turn.Role),
-            turn.Content)));
-        messages.Add(new OllamaSharp.Models.Chat.Message(
-            new OllamaSharp.Models.Chat.ChatRole("user"),
-            userQuestion));
-
-        var responseBuilder = new System.Text.StringBuilder();
-        await foreach (var stream in _ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
-        {
-            Model = settings?.Model ?? _options.Model.ChatModel,
-            Messages = messages,
-            Stream = false,
-            KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = settings?.ContextTokens ?? contextTokens ?? _contextLength, Temperature = (float?)settings?.Temperature, NumPredict = settings?.MaxOutputTokens }
-        }, cancellationToken))
-        {
-            if (stream?.Message?.ToolCalls?.Any() == true) throw new InvalidOperationException("External tools are unavailable.");
-            if (!string.IsNullOrEmpty(stream?.Message?.Content))
-            {
-                responseBuilder.Append(stream.Message.Content);
-            }
-        }
-
-        return responseBuilder.ToString();
+        var messages = new List<ConversationTurn> { new("system", systemPrompt) };
+        messages.AddRange(history);
+        messages.Add(new("user", userQuestion));
+        return _textClient.ChatAsync(messages, new(settings?.Model ?? _options.Model.ChatModel,
+            settings?.ContextTokens ?? contextTokens ?? _contextLength, settings?.Temperature, settings?.MaxOutputTokens), cancellationToken);
     }
 
     private static string SystemPrompt(string baseline, AgentGenerationSettings? settings) => settings is null ? baseline :
