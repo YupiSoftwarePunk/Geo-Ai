@@ -1386,6 +1386,60 @@
       }
     },
     {
+      "id": "audit.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/audit-events",
+      "operationId": "AuditEvents_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/audit-events?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-audit-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-audit-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "audit.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/audit-events/{eventId}",
+      "operationId": "AuditEvents_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/audit-events/80000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-audit-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-audit-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-audit-not-found"
+        }
+      }
+    },
+    {
       "id": "jobs.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/jobs/{jobId}",

@@ -88,6 +88,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "admin-agents.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
         await Capture(host, "sources.empty", "admin", HttpMethod.Get, "/api/admin/knowledge-sources?limit=1", "/api/admin/knowledge-sources");
         await Capture(host, "jobs.empty", "admin", HttpMethod.Get, "/api/jobs?limit=1", "/api/jobs");
+        await Capture(host, "audit.empty", "admin", HttpMethod.Get, "/api/admin/audit-events?limit=1", "/api/admin/audit-events");
+        await Capture(host, "audit.not-found", "admin", HttpMethod.Get, "/api/admin/audit-events/80000000-0000-0000-0000-000000000001", "/api/admin/audit-events/{eventId}");
         await Capture(host, "jobs.not-found", "admin", HttpMethod.Get, "/api/jobs/90000000-0000-0000-0000-000000000001", "/api/jobs/{jobId}");
         await Capture(host, "jobs.invalid-create", "admin", HttpMethod.Post, "/api/admin/jobs", "/api/admin/jobs", "{}");
         await Capture(host, "jobs.retry-not-found", "admin", HttpMethod.Post, "/api/admin/jobs/retry", "/api/admin/jobs/retry", """{"jobId":"90000000-0000-0000-0000-000000000001"}""");

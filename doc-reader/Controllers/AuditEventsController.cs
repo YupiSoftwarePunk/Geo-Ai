@@ -1,4 +1,6 @@
-using doc_reader.Api.Fixtures;
+using doc_reader.Api.Errors;
+using doc_reader.Api.Pagination;
+using doc_reader.Application.Options;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
 using doc_reader.Application.DTO.Agents;
@@ -14,22 +16,28 @@ using Microsoft.AspNetCore.Mvc;
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
-[ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ReadAssignedAudit)]
 [Route("api/admin/audit-events")]
-public sealed class AuditEventsController(ApiFixtureResponses fixtures, AuditService audit, ICurrentUser currentUser) : ControllerBase
+public sealed class AuditEventsController(AuditService audit, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
     [HttpGet]
-    [FixtureEndpoint("AuditEvents_List")]
-    [EndpointSummary("Заглушка: AuditEvents List")]
+    [EndpointSummary("Получить страницу назначенных событий аудита")]
     [ProducesResponseType<IReadOnlyList<AuditEventResponse>>(200)]
-    public IActionResult List([FromQuery(Name = "")] ListPageRequest page) => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    {
+        var result = await audit.ListAsync(currentUser.UserId, page, pagination, token);
+        Response.SetPage(result); return Ok(result.Items);
+    }
 
     [HttpGet("{eventId}")]
-    [FixtureEndpoint("AuditEvents_Get")]
-    [EndpointSummary("Заглушка: AuditEvents Get")]
+    [EndpointSummary("Получить событие с текущим назначением аудита")]
     [ProducesResponseType<AuditEventResponse>(200)]
-    public IActionResult Get([NotEmptyGuid] Guid eventId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Get([NotEmptyGuid] Guid eventId, CancellationToken token)
+    {
+        var entry = await audit.GetAsync(currentUser.UserId, eventId, token);
+        return entry is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(entry);
+    }
 
     [HttpPut("{eventId}/access")]
     [ApiExplorerSettings(GroupName = "v1")]

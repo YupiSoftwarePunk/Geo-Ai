@@ -12,13 +12,27 @@ public sealed class EfAuditStore(ChatDbContext database) : IAuditStore
 {
     private static readonly string[] ReaderRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ReadAssignedAudit)).ToArray();
 
+    private IQueryable<AuditEvent> Assigned(Guid userId) => database.AuditEvents.AsNoTracking().Where(entry =>
+        database.Users.Any(user => user.Id == userId && ReaderRoles.Contains(user.Role)) &&
+        (database.AuditUserAccess.Any(access => access.AuditEventId == entry.Id && access.UserId == userId) ||
+         database.AuditGroupAccess.Any(access => access.AuditEventId == entry.Id && database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))))
+        .Select(entry => new AuditEvent
+        {
+            Id = entry.Id,
+            ActorUserId = entry.ActorUserId,
+            Action = entry.Action,
+            EntityType = entry.EntityType,
+            EntityId = entry.EntityId,
+            OccurredAtUtc = entry.OccurredAtUtc,
+            RequestId = entry.RequestId
+        });
+
+    public Task<AuditEvent?> FindAssignedAsync(Guid userId, Guid eventId, CancellationToken token) => Assigned(userId).SingleOrDefaultAsync(entry => entry.Id == eventId, token);
+
     public async Task<IReadOnlyList<AuditEvent>> ReadAssignedAsync(Guid userId, int offset, int limit, CancellationToken token)
     {
         if (offset < 0 || limit <= 0) throw new ArgumentException("Invalid audit page.");
-        return await database.AuditEvents.AsNoTracking().Where(entry =>
-            database.Users.Any(user => user.Id == userId && ReaderRoles.Contains(user.Role)) &&
-            (database.AuditUserAccess.Any(access => access.AuditEventId == entry.Id && access.UserId == userId) ||
-             database.AuditGroupAccess.Any(access => access.AuditEventId == entry.Id && database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == userId))))
+        return await Assigned(userId)
             .OrderByDescending(entry => entry.OccurredAtUtc).ThenBy(entry => entry.Id).Skip(offset).Take(limit).ToArrayAsync(token);
     }
 

@@ -17,8 +17,8 @@
 | GET | `/api/admin/agents/{agentId}/versions` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | GET | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | GET | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
-| GET | `/api/admin/audit-events/{eventId}` | fixture | admin, auditor | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/audit-events` | fixture | admin, auditor | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/audit-events/{eventId}` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
+| GET | `/api/admin/audit-events` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
 | GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/documents/{documentId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
@@ -73,7 +73,7 @@
 | PUT | `/api/admin/agents/{agentId}/access` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | PUT | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
-| PUT | `/api/admin/audit-events/{eventId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/audit-events/{eventId}/access` | real | admin | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
 | PUT | `/api/admin/documents/{documentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
 | PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/documents/{documentId}/enabled` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |

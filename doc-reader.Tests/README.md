@@ -2,9 +2,9 @@
 
 OpenAPI и экспорт независимого HTTP-контракта: [OpenApi/README.md](../doc-reader/OpenApi/README.md). Протокол этой подзадачи приведён в конце файла.
 
-[HTTP-фикстуры и передаваемый комплект](Fixtures/HTTP/README.md): 96 сценариев для 64 действующих операций; экспорт контракта проверяется HttpFixtureTests без внешних сервисов.
+[HTTP-фикстуры и передаваемый комплект](Fixtures/HTTP/README.md): 98 сценариев для 66 действующих операций; экспорт контракта проверяется HttpFixtureTests без внешних сервисов.
 
-18 контроллерных операций-заглушек описаны в [справочнике API](../doc-reader/OpenApi/Api.md). FixtureEndpointHttpTests проверяет их маршруты и 61 активный сценарий, JSON Schema, аутентификацию/роли, CSRF, выключенный режим и сохранение реального чата. Все 247 прежних примеров сохранены как данные контракта; подключённые реальные операции больше их не воспроизводят. PlannedHttpContractTests продолжает проверять базовый контракт BE-02 (26 операций, 219 сценариев); реализованные операции отдельно присутствуют в основном OpenAPI.
+16 контроллерных операций-заглушек описаны в [справочнике API](../doc-reader/OpenApi/Api.md). FixtureEndpointHttpTests проверяет их маршруты и 52 активных сценария, JSON Schema, аутентификацию/роли, CSRF, выключенный режим и сохранение реального чата. Все 247 прежних примеров сохранены как данные контракта; подключённые реальные операции больше их не воспроизводят. PlannedHttpContractTests продолжает проверять базовый контракт BE-02 (26 операций, 219 сценариев); реализованные операции отдельно присутствуют в основном OpenAPI.
 
 Требуется .NET 10 SDK. Из корня репозитория:
 
@@ -1032,3 +1032,38 @@ ProcessingResultMapper выдаёт те же безопасные статус�
 Фоновый обработчик не подключён: 202 подтверждает сохранённую очередь, не индексацию NAS/Qdrant. Публичных claim/complete нет; /api/admin/documents/{documentId}/refresh остаётся отдельной заглушкой. Настоящая модель не проверялась. Frontend, рабочая БД и контейнер приложения не менялись. Следующая отдельная подзадача — чтение аудита; BE-06 целиком не закрывается.
 
 Дополнительно: dotnet build doc-reader.slnx --configuration Release --no-restore — 0 предупреждений/ошибок; git diff --check — exit 0.
+
+## BE-06: чтение аудита и контейнер — 31.10.2026
+
+GET /api/admin/audit-events и GET /api/admin/audit-events/{eventId} подключены к AuditService/EfAuditStore. Admin/auditor требуют отдельного назначения события; авторство и системная роль сами по себе не открывают журнал. Прямой/групповой ACL и роль проверяются в SQL до пагинации (OccurredAtUtc DESC, Id ASC); неизвестный/закрытый ID даёт одинаковый 404. Projection не загружает Changes, DTO его не выдаёт. Два PostgresAuditHttpTests проверяют оба режима фикстур, пять ролей, пагинацию, скрытые/подставленные ID, отсутствие Changes, несколько групп, отзыв и прямое назначение.
+
+66 реальных операций, 16 заглушек; 98 текущих HTTP-примеров, 52 активных сценария фикстур. Девять прежних сценариев чтения аудита остаются историческими. Чек-лист BE-06 целиком не отмечается: нужно закончить оставшиеся реальные каналы и повторить общую приёмку.
+
+Контейнер: Docker Engine первоначально был выключен; Docker Desktop запущен. docker compose build app и docker compose up -d --no-deps app завершились успешно. docker compose ps app — healthy, 127.0.0.1:5080; GET http://localhost:5080/health/live и /health/ready — Healthy. Frontend не пересобирался, тома не удалялись. Модель синтетическая в тестах; индексационный worker не подключён.
+
+Первичный прогон выявил устаревшие ожидания исторического контракта/карты и тестовую регистрацию IAuditStore в административном хосте. Исправлено. Параллельная сборка тестов была остановлена блокировкой DLL Windows; повторные прогоны выполняются последовательно.
+
+Оставшиеся операции (полные URL/тела — в справочнике API):
+
+| Метод | Маршрут | Статус | Роли | Граница |
+|---|---|---|---|---|
+| DELETE | `/api/admin/documents/{documentId}/index` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/documents/{documentId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/roles` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/groups` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/documents/{documentId}/enabled` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/documents/{documentId}/sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/groups/{groupId}` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+
+Проверка развёрнутого образа: основной OpenAPI содержит 66 операций. AUTH_REQUIRE_HTTPS=true, прямой HTTP защищённого /api/admin/audit-events возвращает 403/access_denied; live/ready доступны и Healthy. Для защищённого API требуется настроенный HTTPS-вход. Проверки форматирования/анализаторов — exit 0, обычные тесты — 440 успешно (139 PostgreSQL пропущены без отдельного окружения).
+
+Повторный pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1: 139 успешно, 0 ошибок/пропусков. Временные сервисы удалены; рабочий контейнер healthy. git diff --check — exit 0.

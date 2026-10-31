@@ -38,7 +38,7 @@ public sealed class PlannedHttpContractTests
         {
             Assert.Contains(item.Path, routes);
             var implemented = current["paths"]![item.Path]?[item.Method.ToLowerInvariant()];
-            if (item.Id is "AdminUsers_SetRole" or "AdminDocuments_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AgentMessages_Send" or "Jobs_List" or "Jobs_Get" or "AdminJobs_Retry") Assert.NotNull(implemented);
+            if (item.Id is "AdminUsers_SetRole" or "AdminDocuments_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AgentMessages_Send" or "Jobs_List" or "Jobs_Get" or "AdminJobs_Retry" or "AuditEvents_List" or "AuditEvents_Get") Assert.NotNull(implemented);
             else Assert.Null(implemented);
             var operation = document["paths"]![item.Path]![item.Method.ToLowerInvariant()]!;
             Assert.Equal(item.Id, operation["operationId"]!.GetValue<string>());
