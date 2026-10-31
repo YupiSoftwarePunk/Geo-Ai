@@ -1411,6 +1411,189 @@
       }
     },
     {
+      "id": "groups.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups",
+      "operationId": "AdminGroups_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-groups-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-groups-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "groups.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "operationId": "AdminGroups_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-groups-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-groups-not-found"
+        }
+      }
+    },
+    {
+      "id": "groups.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups",
+      "operationId": "AdminGroups_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/groups",
+        "headers": {
+          "X-Request-ID": "fixture-groups-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-groups-invalid-create",
+          "errors": {
+            "name": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "groups.invalid-update",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "operationId": "AdminGroups_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-groups-invalid-update",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-invalid-update",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-groups-invalid-update",
+          "errors": {
+            "name": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "groups.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "operationId": "AdminGroups_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-groups-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-groups-delete-not-found"
+        }
+      }
+    },
+    {
+      "id": "roles.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/roles",
+      "operationId": "AdminRoles_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/roles?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-roles-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-roles-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
       "id": "audit.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/audit-events/{eventId}",

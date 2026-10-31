@@ -221,6 +221,7 @@ public sealed class HttpAccessBoundaryTests
             "Documents" when operation.Action.ActionName == "Download" => "ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла",
             "Documents" => "Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации",
             "AdminUsers" or "AdminGroups" or "AdminDepartments" => "Admin; валидация объектов и атомарный аудит",
+            "AdminRoles" => "Admin; чтение справочника ролей без изменения полномочий",
             "AdminAgents" => "Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов",
             "AdminKnowledgeSources" => "Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений",
             "Jobs" or "AdminJobs" => "Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом",

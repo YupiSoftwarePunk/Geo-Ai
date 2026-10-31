@@ -1,4 +1,5 @@
-using doc_reader.Api.Fixtures;
+using doc_reader.Api.Pagination;
+using doc_reader.Application.Exceptions;
 using doc_reader.Api.Errors;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
@@ -13,40 +14,58 @@ using Microsoft.AspNetCore.Mvc;
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
-[ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageUsers)]
 [Route("api/admin/groups")]
-public sealed class AdminGroupsController(ApiFixtureResponses fixtures, GroupMembershipService membership, ICurrentUser currentUser) : ControllerBase
+public sealed class AdminGroupsController(IdentityCatalogService catalog, GroupMembershipService membership, ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
-    [FixtureEndpoint("AdminGroups_List")]
-    [EndpointSummary("Заглушка: AdminGroups List")]
+    [EndpointSummary("Получить страницу групп")]
     [ProducesResponseType<IReadOnlyList<GroupResponse>>(200)]
-    public IActionResult List([FromQuery(Name = "")] ListPageRequest page) => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    {
+        var result = await catalog.ListGroupsAsync(currentUser.UserId, page, token); Response.SetPage(result); return Ok(result.Items);
+    }
 
     [HttpPost]
-    [FixtureEndpoint("AdminGroups_Create")]
-    [EndpointSummary("Заглушка: AdminGroups Create")]
+    [EndpointSummary("Создать пустую группу")]
     [ProducesResponseType<GroupResponse>(201)]
-    public IActionResult Create(SaveGroupRequest request) => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> Create(SaveGroupRequest request, CancellationToken token)
+    {
+        var group = await catalog.SaveGroupAsync(currentUser.UserId, null, request.Name, HttpContext.TraceIdentifier, token);
+        return CreatedAtAction(nameof(Get), new { groupId = group.Id }, group);
+    }
 
     [HttpGet("{groupId}")]
-    [FixtureEndpoint("AdminGroups_Get")]
-    [EndpointSummary("Заглушка: AdminGroups Get")]
+    [EndpointSummary("Получить группу и текущий состав")]
     [ProducesResponseType<GroupResponse>(200)]
-    public IActionResult Get([NotEmptyGuid] Guid groupId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Get([NotEmptyGuid] Guid groupId, CancellationToken token)
+    {
+        var group = await catalog.FindGroupAsync(currentUser.UserId, groupId, token);
+        return group is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(group);
+    }
 
     [HttpPut("{groupId}")]
-    [FixtureEndpoint("AdminGroups_Update")]
-    [EndpointSummary("Заглушка: AdminGroups Update")]
+    [EndpointSummary("Изменить имя группы без изменения членства")]
     [ProducesResponseType<GroupResponse>(200)]
-    public IActionResult Update([NotEmptyGuid] Guid groupId, SaveGroupRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Update([NotEmptyGuid] Guid groupId, SaveGroupRequest request, CancellationToken token)
+    {
+        try { return Ok(await catalog.SaveGroupAsync(currentUser.UserId, groupId, request.Name, HttpContext.TraceIdentifier, token)); }
+        catch (KeyNotFoundException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+    }
 
     [HttpDelete("{groupId}")]
-    [FixtureEndpoint("AdminGroups_Delete")]
-    [EndpointSummary("Заглушка: AdminGroups Delete")]
+    [EndpointSummary("Удалить группу без ресурсных назначений")]
     [ProducesResponseType(204)]
-    public IActionResult Delete([NotEmptyGuid] Guid groupId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> Delete([NotEmptyGuid] Guid groupId, CancellationToken token)
+    {
+        try { await catalog.DeleteGroupAsync(currentUser.UserId, groupId, HttpContext.TraceIdentifier, token); return NoContent(); }
+        catch (KeyNotFoundException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (GroupInUseException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+    }
 
     [HttpPut("{groupId}/members")]
     [ApiExplorerSettings(GroupName = "v1")]

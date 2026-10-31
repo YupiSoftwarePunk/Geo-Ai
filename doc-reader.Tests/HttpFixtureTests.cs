@@ -89,6 +89,12 @@ public sealed class HttpFixtureTests
         await Capture(host, "sources.empty", "admin", HttpMethod.Get, "/api/admin/knowledge-sources?limit=1", "/api/admin/knowledge-sources");
         await Capture(host, "jobs.empty", "admin", HttpMethod.Get, "/api/jobs?limit=1", "/api/jobs");
         await Capture(host, "audit.empty", "admin", HttpMethod.Get, "/api/admin/audit-events?limit=1", "/api/admin/audit-events");
+        await Capture(host, "groups.empty", "admin", HttpMethod.Get, "/api/admin/groups?limit=1", "/api/admin/groups");
+        await Capture(host, "groups.not-found", "admin", HttpMethod.Get, "/api/admin/groups/60000000-0000-0000-0000-000000000001", "/api/admin/groups/{groupId}");
+        await Capture(host, "groups.invalid-create", "admin", HttpMethod.Post, "/api/admin/groups", "/api/admin/groups", "{}");
+        await Capture(host, "groups.invalid-update", "admin", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001", "/api/admin/groups/{groupId}", "{}");
+        await Capture(host, "groups.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/groups/60000000-0000-0000-0000-000000000001", "/api/admin/groups/{groupId}");
+        await Capture(host, "roles.empty", "admin", HttpMethod.Get, "/api/admin/roles?limit=1", "/api/admin/roles");
         await Capture(host, "audit.not-found", "admin", HttpMethod.Get, "/api/admin/audit-events/80000000-0000-0000-0000-000000000001", "/api/admin/audit-events/{eventId}");
         await Capture(host, "jobs.not-found", "admin", HttpMethod.Get, "/api/jobs/90000000-0000-0000-0000-000000000001", "/api/jobs/{jobId}");
         await Capture(host, "jobs.invalid-create", "admin", HttpMethod.Post, "/api/admin/jobs", "/api/admin/jobs", "{}");

@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-82 операции: 66 с бизнес-логикой и 16 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+82 операции: 72 с бизнес-логикой и 10 заглушек. Статус указан в таблицах. Backend-карточки BE-01–BE-09 сверены на доступной доске Kaiten; поиск других BE-карточек их не показал. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 [Приёмка объектной авторизации BE-06](../../doc-reader.Application/Authorization/ObjectAuthorizationAcceptance.md): проверенные каналы, тесты и оставшиеся зависимости. Готовый фикстурный контракт не подтверждает выполнение операции над реальным ресурсом.
 
@@ -28,9 +28,9 @@ docker compose up -d --build --no-deps app
 
 Для dotnet run задайте ту же переменную в окружении процесса. Чтобы выключить режим, установите false и перезапустите backend; для Compose пересоздайте app. Изменение .env само по себе не меняет уже работающий процесс.
 
-В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например AdminSettings_Get.success; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 52 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
+В режиме фикстур возвращается X-API-Implementation: fixture. По умолчанию выбирается сценарий OperationId.success. Заголовок X-Fixture-Scenario выбирает конкретный сценарий этой операции, например AdminSettings_Get.success; чужой/неизвестный ID — 400. Имена и примеры запросов находятся в Fixtures/planned-api.json и Fixtures/management-api.json. Из 247 сохранённых сценариев 38 относятся к оставшимся заглушкам; прежние примеры ролей и членства сохранены как данные контракта.
 
-Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 66 реализованных операций работают с бизнес-логикой.
+Фикстуры статические: изменения не сохраняются, задания не выполняются, очередь и зависимости не опрашиваются. Переход по offset/cursor выбирает сохранённую следующую/пустую страницу; это не выборка данных. Ответы используют фиксированные синтетические UUID; берите ID из ответов/примеров, не ожидайте отражения произвольного ID из URL. Cookies не воспроизводятся, requestId ошибок формируется для текущего запроса. Роли, вход, CSRF и ограничения формата запросов проверяются настоящим конвейером; назначения отдельных объектов фикстурами не моделируются. 72 реализованные операции работают с бизнес-логикой.
 
 ## Схемы
 
@@ -57,6 +57,12 @@ docker compose up -d --build --no-deps app
 | GET | `/api/jobs/{jobId}` | — | 200 ProcessingJobResponse |
 | GET | `/api/admin/audit-events` | — | 200 AuditEventResponse[] |
 | GET | `/api/admin/audit-events/{eventId}` | — | 200 AuditEventResponse |
+| GET | `/api/admin/groups` | — | 200 GroupResponse[] |
+| POST | `/api/admin/groups` | `{"name":"Тестовая группа"}` | 201 GroupResponse |
+| GET | `/api/admin/groups/{groupId}` | — | 200 GroupResponse |
+| PUT | `/api/admin/groups/{groupId}` | `{"name":"Тестовая группа"}` | 200 GroupResponse |
+| DELETE | `/api/admin/groups/{groupId}` | — | 204 без тела |
+| GET | `/api/admin/roles` | — | 200 RoleResponse[] |
 | GET | `/api/admin/knowledge-sources` | — | 200 KnowledgeSourceResponse[] |
 | POST | `/api/admin/knowledge-sources` | `{"name":"Тестовый источник","description":"Синтетические данные, без подключения к NAS","isEnabled":true,"access":{"userIds":[],"groupIds":[]}}` | 201 KnowledgeSourceResponse |
 | GET | `/api/admin/knowledge-sources/{sourceId}` | — | 200 KnowledgeSourceResponse |
@@ -232,12 +238,6 @@ DELETE — только admin с назначением. Источник без
 | PUT | `/api/admin/documents/{documentId}/sources` | knowledge_admin/admin | `{"knowledgeSourceIds":["70000000-0000-0000-0000-000000000001"]}` | 200 DocumentAdministrationResponse |
 | POST | `/api/admin/documents/{documentId}/refresh` | knowledge_admin/admin | — | 202 ProcessingJobResponse |
 | DELETE | `/api/admin/documents/{documentId}/index` | knowledge_admin/admin | — | 204 JSON |
-| GET | `/api/admin/groups` | admin | — | 200 GroupResponse[] |
-| POST | `/api/admin/groups` | admin | `{"name":"Тестовая группа"}` | 201 GroupResponse |
-| GET | `/api/admin/groups/{groupId}` | admin | — | 200 GroupResponse |
-| PUT | `/api/admin/groups/{groupId}` | admin | `{"name":"Тестовая группа"}` | 200 GroupResponse |
-| DELETE | `/api/admin/groups/{groupId}` | admin | — | 204 JSON |
-| GET | `/api/admin/roles` | admin | — | 200 RoleResponse[] |
 | GET | `/api/admin/settings` | admin | — | 200 SystemSettingsResponse |
 | PUT | `/api/admin/settings` | admin | `{"maxFileSizeBytes":null,"modelTimeoutSeconds":null,"maxConcurrentJobs":null}` | 200 SystemSettingsResponse |
 | GET | `/api/admin/status` | admin | — | 200 SystemStatusResponse |
@@ -245,3 +245,9 @@ DELETE — только admin с назначением. Источник без
 Без тела в таблице означает отсутствие JSON-тела. Заглушки удаления возвращают 204 без содержимого. Бизнес-реализация каждого контроллера остаётся соответствующей backend-карточкой; эта регистрация не закрывает её приёмку.
 
 Чтение аудита реально: admin/auditor и отдельный текущий ACL события (прямой/группы), фильтрация до offset/limit, occurredAtUtc DESC/id ASC. Авторство и admin не дают неявного чтения. Неизвестный/закрытый eventId — 404. Changes не загружается и не выдаётся; отзыв применяется к следующему чтению.
+
+### Группы и справочник ролей
+
+GET/POST /api/admin/groups, GET/PUT/DELETE /api/admin/groups/{groupId} и GET /api/admin/roles работают с PostgreSQL в обоих режимах фикстур, только для admin. GET группы возвращает текущий состав. Создание/переименование принимает только name (непустое после Trim); членство, ID и автор из лишних JSON-полей не применяются. POST возвращает 201 с Location. Имена групп не уникальны: идентичность определяется UUID. Переименование не меняет состав или назначения; членство — отдельный PUT /members.
+
+Списки используют общие limit/offset; порядок id ASC, административная роль фильтруется до пагинации. Неизвестная группа — 404/not_found. DELETE возвращает 409/conflict при наличии назначений агенту, источнику, документу или аудиту: сначала явно снять назначения. Иначе удаляются группа и её членство, другие группы/подразделения не затрагиваются. Изменения атомарны с аудитом; ошибка аудита откатывает всю команду. Роли читаются из справочника PostgreSQL (пять системных ролей); endpoint не изменяет их или права пользователя.

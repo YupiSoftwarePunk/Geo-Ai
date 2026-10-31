@@ -118,7 +118,7 @@ public sealed class PostgresRemainingApiBoundaryTests
                     }
                     count++;
                 }
-            Assert.Equal(16, count);
+            Assert.Equal(10, count);
             Assert.Equal(before, await Snapshot(isolated));
             Assert.Equal(0, host.Generator.Calls);
         }

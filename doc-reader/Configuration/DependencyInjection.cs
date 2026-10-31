@@ -43,6 +43,7 @@ public static class DependencyInjection
         builder.Services.AddSingleton(backendOptions.LoginProtection);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<GroupMembershipService>();
+        builder.Services.AddScoped<IdentityCatalogService>();
         builder.Services.AddScoped<UserRoleService>();
         builder.Services.AddScoped<AgentConfigurationService>();
         builder.Services.AddScoped<AgentChatService>();
