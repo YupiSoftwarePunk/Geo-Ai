@@ -40,3 +40,43 @@ Docker Desktop's Linux engine was unavailable. The 141 skipped tests require
 isolated PostgreSQL/Qdrant services; live migrations, container startup, GPU/model
 inference and deployed TLS were not verified. No application database or existing
 container storage was changed. No push or merge request is part of this merge.
+
+## Backend branch verification, 2026-11-01
+
+`deniska.plotnikov/backend-dev` pulled `origin/yarik.fomin/frontend-dev`
+from `5b1784e` to `017df20` by fast-forward. No conflicts or new merge commit;
+the backend parent is preserved. No commit or push was made during verification.
+
+One integration defect was found and corrected with Denis's approval:
+`ChatPage` sent a hidden `contextTokens=1000000`, while the real request DTO
+accepts 1024–4096. The UI now omits this optional field and uses backend context
+configuration. The browser regression checks the actual outgoing message body.
+
+| Check | Actual result |
+| --- | --- |
+| `dotnet test doc-reader.slnx --configuration Release --logger "trx;LogFileName=frontend-merge-audit.trx" --logger "console;verbosity=quiet"` | 526 passed; 141 PostgreSQL tests skipped in this run and executed separately below |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 141 passed, none skipped; disposable PostgreSQL/Qdrant, synthetic inference |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | Passed |
+| `pwsh -NoProfile -File scripts/verify-merge-setup.ps1` | Passed using temporary configuration and mocked Docker |
+| Frontend `npm ci`, `npm run build`, `npm run lint` | Passed after installing the updated lock-file dependencies; build includes API type consistency check |
+| Frontend `npm run test:e2e` | 21 passed after installing Playwright Chromium; tests use the fixture server, not deployed inference |
+| `git diff --check` | Passed |
+
+Authorization is unchanged: an administrator can use their own chats but cannot
+read another user's conversations. `AccountService.GetChatsAsync/GetMessagesAsync`
+enforce the current user ID; `ChatOwnershipHttpTests` and
+`PostgresChatOwnershipTests` cover all five roles, including the administrator.
+The frontend's other-account history button is inconsistent with this policy;
+its visibility/error wording remains follow-up work for the frontend owner.
+Do not remove ownership checks to make that button succeed.
+
+Remaining limits and follow-up:
+
+- `npm audit --json` reports one high advisory in transitive `follow-redirects`
+  (`GHSA-mrwp-f3q8-3g9p`). Dependencies were not updated during this integration fix.
+- Merged runtime configuration defaults to two managed Ollama workers for
+  Qwen3.5. Actual memory use, model inference and concurrent runtime behavior
+  require a hardware test; synthetic concurrency tests do not prove capacity.
+- Existing application/frontend containers were healthy when inspected, but were
+  not rebuilt. Their status is not verification of this newly merged code.
+  No application database, credentials, persistent storage or model weights were changed.

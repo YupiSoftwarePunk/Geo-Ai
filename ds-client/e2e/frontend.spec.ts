@@ -7,9 +7,11 @@ const body = (id: string) => fixtures.scenarios.find((item: { id: string }) => i
 test('fixture_success_uses_backend_and_preserves_string_ids', async ({ page }) => {
   const requests: string[] = [];
   const ids: string[] = [];
+  const messageBodies: unknown[] = [];
   page.on('request', (request) => {
     requests.push(request.url());
     if (request.url().includes('/backend/')) ids.push(request.headers()['x-request-id']);
+    if (request.method() === 'POST' && request.url().endsWith('/messages')) messageBodies.push(request.postDataJSON());
   });
   await page.goto('/__fixtures/success');
   const messages = body('messages.page-latest');
@@ -19,6 +21,8 @@ test('fixture_success_uses_backend_and_preserves_string_ids', async ({ page }) =
   await page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
   await expect(page.getByText(body('messages.completed').content, { exact: true })).toBeVisible();
   await expect(page.getByRole('article')).toHaveCount(3);
+  // Leave model context to the backend; hidden UI defaults must not break its DTO validation.
+  expect(messageBodies).toEqual([{ prompt: 'Проверка ответа', useDocuments: false }]);
   expect(requests.every(url => new URL(url).origin === 'http://127.0.0.1:5175')).toBe(true);
   expect(ids.length).toBeGreaterThan(3);
   expect(ids.every(id => /^[A-Za-z0-9_.-]{1,64}$/.test(id))).toBe(true);

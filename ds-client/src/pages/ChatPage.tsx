@@ -25,7 +25,6 @@ export const ChatPage = () => {
   const [chatId, setChatId] = useState<string>();
   const [prompt, setPrompt] = useState("");
   const [useDocuments, setUseDocuments] = useState(false);
-  const [contextTokens, setContextTokens] = useState(1000000);
   const [messageBeingSent, setMessageBeingSent] = useState(false);
   const [streamingReply, setStreamingReply] = useState("");
   const [sendingPrompt, setSendingPrompt] = useState("");
@@ -131,7 +130,7 @@ export const ChatPage = () => {
       }
       reply = await chatsApi.sendMessage(
         activeChatId,
-        { prompt: content, useDocuments, contextTokens },
+        { prompt: content, useDocuments },
         controller.signal,
         (delta) => setStreamingReply((current) => current + delta),
       );
@@ -342,28 +341,6 @@ export const ChatPage = () => {
                 <ArrowUp className="size-5" />
               )}
             </button>
-          </div>
-          <div className="context-control" hidden>
-            <label htmlFor="context-tokens">Контекст</label>
-            <output htmlFor="context-tokens">
-              {contextTokens.toLocaleString("ru-RU")} токенов
-            </output>
-            <input
-              id="context-tokens"
-              type="range"
-              min={1000}
-              max={1000000}
-              step={1000}
-              value={contextTokens}
-              onChange={(event) => setContextTokens(Number(event.target.value))}
-              disabled={busy}
-              aria-describedby="context-tokens-help"
-              aria-valuetext={`${contextTokens.toLocaleString("ru-RU")} токенов`}
-            />
-            <p id="context-tokens-help" className="sr-only">
-              История, документы и ответ. Больше контекст — больше памяти
-              видеокарты.
-            </p>
           </div>
         </div>
       </form>
