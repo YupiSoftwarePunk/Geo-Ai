@@ -91,7 +91,7 @@ public sealed class BackendOptionsTests
     {
         var error = Assert.Throws<ApplicationConfigurationException>(() => BackendOptions.Read(
             Config(("START_LOCAL_SERVICES", "true"), ("OLLAMA_URL", "http://example.internal")), Root));
-        Assert.Contains("START_LOCAL_SERVICES", error.Message);
+        Assert.Contains("OLLAMA_URL", error.Message); // Address policy now rejects this before supervisor startup.
         Assert.DoesNotContain("example.internal", error.Message);
     }
 

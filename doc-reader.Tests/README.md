@@ -1146,3 +1146,36 @@ Health openai использует BASE_URL/models под именем inference
 В HTTP-тестах используется синтетический runtime. vLLM и большие веса не устанавливались, работа настоящей модели не подтверждается. Очередь, общий deadline, новые HTTP-коды и inference secrets/LAN policy остаются следующими шагами; BE-07 не закрывается. Отмена HTTP не является доказательством мгновенной остановки GPU на реальном runtime. Frontend, БД/миграции, конфигурация пользователя и работающий контейнер не менялись. Настройки/ограничения — [LocalModel.md](../doc-reader.Infrastructure/AI/LocalModel.md); протокол — [официальная документация vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/openai_compatible_server/).
 
 Release-сборка dotnet build doc-reader.slnx -c Release --no-restore — 0 предупреждений и 0 ошибок.
+
+## BE-07, шаг 3: адреса inference и credentials (01.11.2026)
+
+После слияния веток сохранены native streaming, параллельные worker и проверки
+BE-06. Общая политика обоих провайдеров теперь разрешает только loopback IP и
+точное localhost; адрес соединения закреплён без DNS. Публичные/LAN/link-local/
+unspecified адреса, URI credentials/query/fragment и переход на другой origin
+отклоняются. Transport не использует redirect, ambient proxy/cookies и сохраняет
+обычную TLS-проверку. Ключ берётся из серверной конфигурации/secret file,
+передаётся в Authorization runtime и его health probe, не передаётся в Qdrant.
+ToString/JSON, HTTP-ошибки и native stream errors не раскрывают тестовый секрет;
+inference health HTTP logging отключён. SDK-ошибки отделены от access callbacks.
+
+`InferenceSecurityTests` проверяет оба провайдера и опасные адреса, IPv4/IPv6,
+пустой/инъекционный token, разрешённый origin, исключения без provider text,
+действительное TCP-соединение через localhost и отказ от redirect. Health-тесты
+проверяют bearer для обоих провайдеров, отсутствие его у Qdrant и в захваченных
+логах/health-ответе; secret-file тест проверяет приоритет нового `_FILE` ключа.
+Старый тест supervisor обновлён: удалённый адрес теперь отклоняется раньше,
+с диагностикой `OLLAMA_URL`, а не `START_LOCAL_SERVICES`.
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet test doc-reader.slnx --configuration Release --no-restore --logger 'trx;LogFileName=be07-inference-security.trx' --logger 'console;verbosity=quiet'` | 547 успешно, 0 ошибок; 141 PostgreSQL-тест требует отдельного окружения |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 141 успешно, 0 ошибок/пропусков; временные PostgreSQL/Qdrant удалены |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `git diff --check` | exit 0 |
+
+Настоящая модель и GPU не проверялись: локальный HTTP runtime в тестах
+синтетический. Рабочий контейнер, секреты, пользовательская .env, frontend и
+миграции не менялись. LAN/внешний inference пока запрещён, Compose-доставка нового
+секрета отдельно в DO-02. Очередь/deadline/HTTP-коды и итоговая приёмка остаются;
+BE-07 полностью не закрывается. Подробности — [LocalModel.md](../doc-reader.Infrastructure/AI/LocalModel.md).

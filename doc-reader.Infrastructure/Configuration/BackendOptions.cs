@@ -17,6 +17,7 @@ public sealed record ServiceEndpoints(Uri Ollama, string QdrantHost, int QdrantH
             ollama.UserInfo.Length > 0 || ollama.Query.Length > 0 || ollama.Fragment.Length > 0)
             throw ConfigurationValue.Error("OLLAMA_URL", "must be an absolute HTTP(S) URL without credentials, query or fragment");
         var host = configuration["QDRANT_HOST"] ?? "localhost";
+        InferenceEndpointPolicy.Validate(ollama, "OLLAMA_URL");
         if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
             throw ConfigurationValue.Error("QDRANT_HOST", "must be a hostname or IP address without a scheme or path");
         return new(ollama, host,

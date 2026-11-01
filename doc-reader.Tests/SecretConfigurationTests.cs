@@ -13,6 +13,7 @@ public sealed class SecretConfigurationTests : IDisposable
     [Theory]
     [InlineData("ConnectionStrings:ChatDatabase")]
     [InlineData("INITIAL_ADMIN_PASSWORD")]
+    [InlineData("INFERENCE_API_KEY")]
     [InlineData("Kestrel:Certificates:Default:Password")]
     public void MountedSecretOverridesDirectValueAndOnlyTrimsLineEndings(string key)
     {

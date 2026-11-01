@@ -1,4 +1,7 @@
 using System.Text;
+using System.Text.Json;
+using System.Runtime.CompilerServices;
+using OllamaSharp.Models.Exceptions;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Models;
 using doc_reader.Infrastructure.Configuration;
@@ -13,7 +16,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
     public async Task<string> GenerateAsync(string prompt, TextGenerationOptions options, CancellationToken token)
     {
         var result = new StringBuilder();
-        await foreach (var response in client.GenerateAsync(new GenerateRequest
+        await foreach (var response in SafeResponses(client.GenerateAsync(new GenerateRequest
         {
             Model = options.Model,
             Prompt = prompt,
@@ -21,7 +24,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
             Think = runtime.Think,
             KeepAlive = runtime.KeepAlive,
             Options = Options(options)
-        }, token))
+        }, token), token))
             if (response?.Response is not null) result.Append(response.Response);
         return RequireAnswer(result.ToString());
     }
@@ -31,7 +34,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
     {
         var result = new StringBuilder();
         var completed = false;
-        await foreach (var response in client.ChatAsync(new ChatRequest
+        await foreach (var response in SafeResponses(client.ChatAsync(new ChatRequest
         {
             Model = options.Model,
             Messages = messages.Select(message => new Message(new ChatRole(message.Role), message.Content)).ToArray(),
@@ -39,7 +42,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
             Think = runtime.Think,
             KeepAlive = runtime.KeepAlive,
             Options = Options(options)
-        }, token))
+        }, token), token))
         {
             if (response?.Done == true) completed = true;
             if (response?.Message?.ToolCalls?.Any() == true) throw new InvalidOperationException("External tools are unavailable.");
@@ -55,6 +58,22 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
 
     private static string RequireAnswer(string answer) => !string.IsNullOrWhiteSpace(answer)
         ? answer : throw new InvalidOperationException("The model completed without an answer.");
+
+    private static async IAsyncEnumerable<T> SafeResponses<T>(IAsyncEnumerable<T> responses, [EnumeratorCancellation] CancellationToken token)
+    {
+        await using var enumerator = responses.GetAsyncEnumerator(token);
+        while (true)
+        {
+            bool next;
+            try { next = await enumerator.MoveNextAsync(); }
+            catch (HttpRequestException exception) { throw new HttpRequestException("Local inference request failed.", null, exception.StatusCode); }
+            catch (Exception exception) when (exception is OllamaException or ResponseError or JsonException or IOException)
+            { throw new InvalidOperationException("Invalid local inference response."); }
+            if (!next) yield break;
+            // Access checks and callbacks execute outside the transport catch boundary.
+            yield return enumerator.Current;
+        }
+    }
 
     private RequestOptions Options(TextGenerationOptions options) => new()
     {

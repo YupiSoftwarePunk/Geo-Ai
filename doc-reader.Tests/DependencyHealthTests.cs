@@ -52,6 +52,12 @@ public sealed class DependencyHealthTests
             await Task.Delay(Timeout.Infinite, token);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }));
+        services.AddHttpClient("inference-health-probes").ConfigurePrimaryHttpMessageHandler(() => new StubHandler(async (_, token) =>
+        {
+            Interlocked.Increment(ref calls);
+            await Task.Delay(Timeout.Infinite, token);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }));
         using var provider = services.BuildServiceProvider();
         var health = provider.GetRequiredService<HealthCheckService>();
         Assert.Equal(HealthStatus.Healthy, (await health.CheckHealthAsync(r => r.Tags.Contains("live"))).Status);
@@ -90,7 +96,7 @@ public sealed class DependencyHealthTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddServiceHealth(HealthProbeOptions.FromConfiguration(configuration, options.Endpoints), options);
-        services.AddHttpClient("health-probes").ConfigurePrimaryHttpMessageHandler(() => new StubHandler((request, _) =>
+        services.AddHttpClient("inference-health-probes").ConfigurePrimaryHttpMessageHandler(() => new StubHandler((request, _) =>
             Task.FromResult(new HttpResponseMessage(request.RequestUri!.Port == 11435 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK))));
         using var provider = services.BuildServiceProvider();
         var health = provider.GetRequiredService<HealthCheckService>();

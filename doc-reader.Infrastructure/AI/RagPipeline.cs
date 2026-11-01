@@ -33,7 +33,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         : this(options, ModelHandler(options), scopeValidator) { }
 
     private static HttpMessageHandler ModelHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
-        options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.Ollama ? new OllamaErrorHandler() : new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
+        new InferenceHttpHandler(options.Inference.BaseUrl is { } endpoint ? [endpoint] : options.OllamaWorkerEndpoints, options.Inference.Credential);
 
     internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null)
     {
@@ -260,7 +260,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                throw new InvalidOperationException("Ollama failed to embed document text: " + exception.Message, exception);
+                throw new InvalidOperationException("Local inference failed to embed document text.");
             }
 
             if (embeddings.Embeddings.Count != chunkBatch.Length)
@@ -436,41 +436,4 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private sealed class OllamaErrorHandler : DelegatingHandler
-    {
-        public OllamaErrorHandler() : base(new HttpClientHandler())
-        {
-        }
-
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            var response = await base.SendAsync(request, cancellationToken);
-            if (response.IsSuccessStatusCode)
-            {
-                return response;
-            }
-
-            var statusCode = response.StatusCode;
-            var reasonPhrase = response.ReasonPhrase;
-            var body = response.Content is null
-                ? string.Empty
-                : await response.Content.ReadAsStringAsync(cancellationToken);
-            response.Dispose();
-
-            const int maxErrorBodyLength = 2000;
-            if (body.Length > maxErrorBodyLength)
-            {
-                body = body[..maxErrorBodyLength] + "…";
-            }
-
-            var endpoint = request.RequestUri?.AbsolutePath ?? "unknown endpoint";
-            var detail = string.IsNullOrWhiteSpace(body) ? reasonPhrase : body;
-            throw new HttpRequestException(
-                $"Ollama {request.Method} {endpoint} returned HTTP {(int)statusCode} ({reasonPhrase}): {detail}",
-                inner: null,
-                statusCode);
-        }
-    }
 }
