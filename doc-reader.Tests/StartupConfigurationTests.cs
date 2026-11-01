@@ -48,6 +48,22 @@ public sealed class StartupConfigurationTests
     }
 
     [Theory]
+    [InlineData("ConnectionStrings__ChatDatabase_FILE")]
+    [InlineData("INITIAL_ADMIN_PASSWORD_FILE")]
+    [InlineData("Kestrel__Certificates__Default__Password_FILE")]
+    public async Task UnreadableSecretStopsSafelyBeforeDatabaseAccess(string key)
+    {
+        var result = await RunAsync("Host=127.0.0.1;Port=1;Database=audit;Username=audit",
+            setting: new(key, "AUDIT_SYNTHETIC_SECRET"));
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Configuration error:", result.Output);
+        Assert.Contains("secret file", result.Output);
+        Assert.DoesNotContain("AUDIT_SYNTHETIC_SECRET", result.Output);
+        Assert.DoesNotContain("Unhandled exception", result.Output);
+        Assert.DoesNotContain("Microsoft.EntityFrameworkCore", result.Output);
+    }
+
+    [Theory]
     [InlineData("OLLAMA_MODEL", "SYNTHETIC_SECRET --flag")]
     [InlineData("OLLAMA_NUM_PARALLEL", "0")]
     [InlineData("OLLAMA_MAX_QUEUE", "0")]
@@ -86,6 +102,9 @@ public sealed class StartupConfigurationTests
             start.Environment.Remove(DatabaseConfiguration.EnvironmentKey);
             start.Environment.Remove("ConnectionStrings:ChatDatabase");
             start.Environment.Remove("DATABASE_CONNECTION_STRING");
+            foreach (var key in new[] { "ConnectionStrings__ChatDatabase_FILE", "ConnectionStrings:ChatDatabase_FILE",
+                "INITIAL_ADMIN_PASSWORD_FILE", "Kestrel__Certificates__Default__Password_FILE", "Kestrel:Certificates:Default:Password_FILE" })
+                start.Environment.Remove(key);
             start.Environment["DOTNET_ENVIRONMENT"] = "Production";
             start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
             start.Environment["START_LOCAL_SERVICES"] = "false";

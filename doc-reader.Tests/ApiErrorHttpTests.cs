@@ -71,6 +71,20 @@ public sealed class ApiErrorHttpTests
     }
 
     [Fact]
+    public async Task ConfigurationAuthorDeletionReturnsSafeConflictAndPreservesTheAccount()
+    {
+        await using var host = await TestHost.StartAsync();
+        await host.LoginAsync();
+        var author = new AppUser { Username = "author", NormalizedUsername = "AUTHOR", Role = "admin", PasswordHash = "not-used" };
+        host.State.Users.Add(author);
+        host.State.ConfigurationAuthorId = author.Id;
+        using var response = await host.SendAsync(HttpMethod.Delete, $"/api/users/{author.Id}");
+        await AssertErrorAsync(response, 409, "user_has_configuration_history");
+        Assert.Contains(author, host.State.Users);
+        Assert.False(host.State.TransactionCommitted);
+    }
+
+    [Fact]
     public async Task CsrfRejectionHasStableCode()
     {
         await using var host = await TestHost.StartAsync();
@@ -200,18 +214,27 @@ public sealed class ApiErrorHttpTests
         public FakeGenerator Generator => generator;
         public string RequestId { get; set; } = "error-contract-test";
         private readonly CookieContainer _cookies = new();
+        internal string CookieHeader => _cookies.GetCookieHeader(client.BaseAddress!);
 
-        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null)
+        public static async Task<TestHost> StartAsync(doc_reader.Application.Options.PaginationOptions? pagination = null, bool failGeneration = true, HealthCheckService? healthChecks = null, Action<IServiceCollection>? configureServices = null,
+            doc_reader.Application.Options.SessionLifetimeOptions? sessionLifetime = null,
+            doc_reader.Application.Options.LoginProtectionOptions? loginProtection = null,
+            ILoggerProvider? logProvider = null, bool requireHttps = false, string? trustedProxyNetworks = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
             {
                 Storage = new StorageOptions(Path.Combine(directory, "documents"), Path.Combine(directory, "keys")),
-                Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default
+                Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default,
+                Sessions = sessionLifetime ?? doc_reader.Application.Options.SessionLifetimeOptions.Default,
+                LoginProtection = loginProtection ?? doc_reader.Application.Options.LoginProtectionOptions.Default,
+                RequireHttps = requireHttps
             };
             options.Storage.Prepare();
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
             builder.WebHost.UseTestServer();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["TRUSTED_PROXY_NETWORKS"] = trustedProxyNetworks });
+            builder.Services.AddBackendForwardedHeaders(builder.Configuration);
             builder.AddBackend("Host=127.0.0.1;Database=unused;Username=test", options, HealthProbeOptions.FromConfiguration(new ConfigurationBuilder().Build(), options.Endpoints));
             builder.Services.AddControllers().AddApplicationPart(typeof(doc_reader.Api.Controllers.AuthController).Assembly);
             var state = new State();
@@ -220,9 +243,18 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IChatStore>(state);
             builder.Services.AddSingleton<IAnswerGenerator>(generator);
             builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments());
+            builder.Services.AddSingleton<IDocumentCatalogStore, EmptyDocumentCatalogStore>();
+            builder.Services.AddSingleton<IAgentConfigurationStore, EmptyAgentStore>();
+            builder.Services.AddSingleton<IAgentChatStore, EmptyAgentStore>();
+            builder.Services.AddSingleton<IAgentMessageStore, EmptyAgentStore>();
+            builder.Services.AddSingleton<IKnowledgeSourceStore, EmptyKnowledgeSourceStore>();
+            builder.Services.AddSingleton<IProcessingJobStore, EmptyProcessingJobStore>();
+            builder.Services.AddSingleton<IAuditStore, EmptyAuditStore>();
+            builder.Services.AddSingleton<IIdentityCatalogStore, EmptyIdentityCatalogStore>();
             if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
             configureServices?.Invoke(builder.Services);
             builder.Logging.ClearProviders();
+            if (logProvider is not null) builder.Logging.AddProvider(logProvider).AddFilter((_, _) => true);
             var app = builder.Build();
             app.UseBackend();
             app.MapControllers();
@@ -230,7 +262,9 @@ public sealed class ApiErrorHttpTests
             app.MapGet("/tests/throw", (Func<IResult>)(() => throw new InvalidOperationException("SYNTHETIC_SECRET"))).ExcludeFromDescription();
             app.MapGet("/tests/large", (Func<IResult>)(() => throw new BadHttpRequestException("SYNTHETIC_SECRET", 413))).ExcludeFromDescription();
             await app.StartAsync();
-            return new TestHost(app, app.GetTestClient(), directory, state, generator);
+            var client = app.GetTestClient();
+            if (requireHttps) client.BaseAddress = new Uri("https://localhost");
+            return new TestHost(app, client, directory, state, generator);
         }
 
         public async Task LoginAsync(string role = "admin")

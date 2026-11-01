@@ -10,6 +10,7 @@ import { AccountsPage } from "./pages/AccountsPage";
 import { AccountPage } from "./pages/AccountPage";
 import { accountsApi, apiErrorText, type Account } from "./api";
 import { resetApiSession } from "./api/client";
+import { roleLabels } from "./api/roles";
 
 import { EmptyState, ErrorState, LoadingState } from "./components/AsyncState";
 
@@ -95,7 +96,7 @@ function SignedInApp({
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
   const routes = [
-    { path: "/chat", title: "Чат", icon: <MessageSquare className="size-10 p-1" />, page: <ChatPage /> },
+    ...(account.role !== "auditor" ? [{ path: "/chat", title: "Чат", icon: <MessageSquare className="size-10 p-1" />, page: <ChatPage /> }] : []),
     { path: "/guide", title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: <TutorialPage /> },
     ...(account.role === "admin" ? [{ path: "/admin/accounts", title: "Аккаунты", icon: <Users className="size-10 p-1" />,
       page: <AccountsPage currentAccountId={account.id} /> }] : []),
@@ -111,7 +112,7 @@ function SignedInApp({
   return (
     <main className="app-shell flex h-dvh w-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <Pan pages={pages.slice(0, -1)} footerPage={pages.at(-1)} accountName={account.username} accountRole={account.role === "admin" ? "Администратор" : "Пользователь"} />
+        <Pan pages={pages.slice(0, -1)} footerPage={pages.at(-1)} accountName={account.username} accountRole={roleLabels[account.role]} />
         <div className="workspace-panel flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {!known && <section className="p-5">
           <EmptyState>{path.startsWith("/admin") ? "Доступ разрешён только администратору." : "Страница не найдена."}</EmptyState>

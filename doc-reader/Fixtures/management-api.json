@@ -1,0 +1,957 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "id": "AdminAgents_Delete.success",
+      "operationId": "AdminAgents_Delete",
+      "routeTemplate": "/api/admin/agents/{agentId}",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": null
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminAgents_Versions.success",
+      "operationId": "AdminAgents_Versions",
+      "routeTemplate": "/api/admin/agents/{agentId}/versions",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": [
+          {
+            "id": "90000000-0000-0000-0000-000000000001",
+            "configuration": {
+              "id": "30000000-0000-0000-0000-000000000001",
+              "name": "Общий помощник",
+              "description": "Тестовый агент",
+              "status": "draft",
+              "systemInstructions": "Отвечай по разрешённым источникам.",
+              "instructionsVersion": "fixture-v1",
+              "model": {
+                "model": "fixture-model",
+                "contextTokens": null,
+                "temperature": null,
+                "maxOutputTokens": null
+              },
+              "knowledgeSourceIds": [],
+              "allowedTools": [],
+              "access": {
+                "userIds": [
+                  "20000000-0000-0000-0000-000000000001"
+                ],
+                "groupIds": []
+              },
+              "responseFormat": "fixture-format-v1",
+              "updatedByUserId": "20000000-0000-0000-0000-000000000001",
+              "updatedAtUtc": "2026-10-26T08:00:00+00:00"
+            }
+          }
+        ]
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminAgents_Versions.empty",
+      "operationId": "AdminAgents_Versions",
+      "routeTemplate": "/api/admin/agents/{agentId}/versions",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": []
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminAgents_GetVersion.success",
+      "operationId": "AdminAgents_GetVersion",
+      "routeTemplate": "/api/admin/agents/{agentId}/versions/{versionId}",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions/90000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "90000000-0000-0000-0000-000000000001",
+          "configuration": {
+            "id": "30000000-0000-0000-0000-000000000001",
+            "name": "Общий помощник",
+            "description": "Тестовый агент",
+            "status": "draft",
+            "systemInstructions": "Отвечай по разрешённым источникам.",
+            "instructionsVersion": "fixture-v1",
+            "model": {
+              "model": "fixture-model",
+              "contextTokens": null,
+              "temperature": null,
+              "maxOutputTokens": null
+            },
+            "knowledgeSourceIds": [],
+            "allowedTools": [],
+            "access": {
+              "userIds": [
+                "20000000-0000-0000-0000-000000000001"
+              ],
+              "groupIds": []
+            },
+            "responseFormat": "fixture-format-v1",
+            "updatedByUserId": "20000000-0000-0000-0000-000000000001",
+            "updatedAtUtc": "2026-10-26T08:00:00+00:00"
+          }
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AgentChats_Export.success",
+      "operationId": "AgentChats_Export",
+      "routeTemplate": "/api/agent-chats/{chatId}/export",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000004/export",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/plain",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": "SYNTHETIC FIXTURE DOCUMENT — no corporate data"
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "Documents_Download.success",
+      "operationId": "Documents_Download",
+      "routeTemplate": "/api/documents/{documentId}/download",
+      "request": {
+        "method": "GET",
+        "path": "/api/documents/40000000-0000-0000-0000-000000000001/download",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/plain",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": "SYNTHETIC FIXTURE DOCUMENT — no corporate data"
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminDocuments_SetSources.success",
+      "operationId": "AdminDocuments_SetSources",
+      "routeTemplate": "/api/admin/documents/{documentId}/sources",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/sources",
+        "body": {
+          "knowledgeSourceIds": [
+            "70000000-0000-0000-0000-000000000001"
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "document": {
+            "id": "40000000-0000-0000-0000-000000000001",
+            "fileName": "test.txt",
+            "sourceFileId": "fixture-source-file",
+            "mediaType": "text/plain",
+            "sizeBytes": 100,
+            "modifiedAtUtc": "2026-10-26T08:00:00+00:00",
+            "ownerId": "20000000-0000-0000-0000-000000000001",
+            "version": null,
+            "contentHash": "fixture-content-hash",
+            "isEnabled": true,
+            "status": "succeeded_with_warnings",
+            "lastJobId": "50000000-0000-0000-0000-000000000001",
+            "warnings": [
+              {
+                "code": "fixture_warning",
+                "message": "Синтетическое предупреждение для проверки схемы."
+              }
+            ],
+            "failure": null
+          },
+          "access": {
+            "userIds": [
+              "20000000-0000-0000-0000-000000000001"
+            ],
+            "groupIds": []
+          }
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminDocuments_Refresh.success",
+      "operationId": "AdminDocuments_Refresh",
+      "routeTemplate": "/api/admin/documents/{documentId}/refresh",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/refresh",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "Content-Type": "application/json",
+          "Location": "/api/jobs/50000000-0000-0000-0000-000000000001",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "50000000-0000-0000-0000-000000000001",
+          "kind": "document_indexing",
+          "documentId": "40000000-0000-0000-0000-000000000001",
+          "status": "queued",
+          "attempt": 1,
+          "createdAtUtc": "2026-10-26T08:00:00+00:00",
+          "startedAtUtc": null,
+          "finishedAtUtc": null,
+          "warnings": [],
+          "failure": null
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminDocuments_RemoveIndex.success",
+      "operationId": "AdminDocuments_RemoveIndex",
+      "routeTemplate": "/api/admin/documents/{documentId}/index",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/index",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": null
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminJobs_Create.success",
+      "operationId": "AdminJobs_Create",
+      "routeTemplate": "/api/admin/jobs",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/jobs",
+        "body": {
+          "documentId": "40000000-0000-0000-0000-000000000001"
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "Content-Type": "application/json",
+          "Location": "/api/jobs/50000000-0000-0000-0000-000000000001",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "50000000-0000-0000-0000-000000000001",
+          "kind": "document_indexing",
+          "documentId": "40000000-0000-0000-0000-000000000001",
+          "status": "queued",
+          "attempt": 1,
+          "createdAtUtc": "2026-10-26T08:00:00+00:00",
+          "startedAtUtc": null,
+          "finishedAtUtc": null,
+          "warnings": [],
+          "failure": null
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AuditEvents_Get.success",
+      "operationId": "AuditEvents_Get",
+      "routeTemplate": "/api/admin/audit-events/{eventId}",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/audit-events/80000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "60000000-0000-0000-0000-000000000001",
+          "actorUserId": "20000000-0000-0000-0000-000000000001",
+          "action": "fixture.agent_updated",
+          "entityType": "agent",
+          "entityId": "30000000-0000-0000-0000-000000000001",
+          "occurredAtUtc": "2026-10-26T08:00:00Z",
+          "requestId": "fixture-audit-request"
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AuditEvents_SetAccess.success",
+      "operationId": "AuditEvents_SetAccess",
+      "routeTemplate": "/api/admin/audit-events/{eventId}/access",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/audit-events/80000000-0000-0000-0000-000000000001/access",
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "60000000-0000-0000-0000-000000000001",
+          "actorUserId": "20000000-0000-0000-0000-000000000001",
+          "action": "fixture.agent_updated",
+          "entityType": "agent",
+          "entityId": "30000000-0000-0000-0000-000000000001",
+          "occurredAtUtc": "2026-10-26T08:00:00Z",
+          "requestId": "fixture-audit-request"
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_List.success",
+      "operationId": "AdminGroups_List",
+      "routeTemplate": "/api/admin/groups",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": [
+          {
+            "id": "60000000-0000-0000-0000-000000000001",
+            "name": "Тестовая группа",
+            "userIds": []
+          }
+        ]
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_List.empty",
+      "operationId": "AdminGroups_List",
+      "routeTemplate": "/api/admin/groups",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": []
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_Create.success",
+      "operationId": "AdminGroups_Create",
+      "routeTemplate": "/api/admin/groups",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/groups",
+        "body": {
+          "name": "Тестовая группа"
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json",
+          "Location": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "60000000-0000-0000-0000-000000000001",
+          "name": "Тестовая группа",
+          "userIds": []
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_Get.success",
+      "operationId": "AdminGroups_Get",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "60000000-0000-0000-0000-000000000001",
+          "name": "Тестовая группа",
+          "userIds": []
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_Update.success",
+      "operationId": "AdminGroups_Update",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "body": {
+          "name": "Тестовая группа"
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "60000000-0000-0000-0000-000000000001",
+          "name": "Тестовая группа",
+          "userIds": []
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_Delete.success",
+      "operationId": "AdminGroups_Delete",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": null
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminGroups_SetMembers.success",
+      "operationId": "AdminGroups_SetMembers",
+      "routeTemplate": "/api/admin/groups/{groupId}/members",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001/members",
+        "body": {
+          "userIds": []
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "60000000-0000-0000-0000-000000000001",
+          "name": "Тестовая группа",
+          "userIds": []
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminKnowledgeSources_List.success",
+      "operationId": "AdminKnowledgeSources_List",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": [
+          {
+            "id": "70000000-0000-0000-0000-000000000001",
+            "name": "Тестовый источник",
+            "description": "Синтетические данные, без подключения к NAS",
+            "isEnabled": true,
+            "access": {
+              "userIds": [],
+              "groupIds": []
+            }
+          }
+        ]
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminKnowledgeSources_List.empty",
+      "operationId": "AdminKnowledgeSources_List",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": []
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminKnowledgeSources_Create.success",
+      "operationId": "AdminKnowledgeSources_Create",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/knowledge-sources",
+        "body": {
+          "name": "Тестовый источник",
+          "description": "Синтетические данные, без подключения к NAS",
+          "isEnabled": true,
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json",
+          "Location": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "70000000-0000-0000-0000-000000000001",
+          "name": "Тестовый источник",
+          "description": "Синтетические данные, без подключения к NAS",
+          "isEnabled": true,
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminKnowledgeSources_Get.success",
+      "operationId": "AdminKnowledgeSources_Get",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "70000000-0000-0000-0000-000000000001",
+          "name": "Тестовый источник",
+          "description": "Синтетические данные, без подключения к NAS",
+          "isEnabled": true,
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminKnowledgeSources_Update.success",
+      "operationId": "AdminKnowledgeSources_Update",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "body": {
+          "name": "Тестовый источник",
+          "description": "Синтетические данные, без подключения к NAS",
+          "isEnabled": true,
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "70000000-0000-0000-0000-000000000001",
+          "name": "Тестовый источник",
+          "description": "Синтетические данные, без подключения к NAS",
+          "isEnabled": true,
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminKnowledgeSources_Delete.success",
+      "operationId": "AdminKnowledgeSources_Delete",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": null
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminSettings_Get.success",
+      "operationId": "AdminSettings_Get",
+      "routeTemplate": "/api/admin/settings",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/settings",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "maxFileSizeBytes": null,
+          "modelTimeoutSeconds": null,
+          "maxConcurrentJobs": null
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminSettings_Update.success",
+      "operationId": "AdminSettings_Update",
+      "routeTemplate": "/api/admin/settings",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/settings",
+        "body": {
+          "maxFileSizeBytes": null,
+          "modelTimeoutSeconds": null,
+          "maxConcurrentJobs": null
+        },
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json",
+          "X-CSRF-TOKEN": "fixture-csrf-token"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "maxFileSizeBytes": null,
+          "modelTimeoutSeconds": null,
+          "maxConcurrentJobs": null
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    },
+    {
+      "id": "AdminStatus_Get.success",
+      "operationId": "AdminStatus_Get",
+      "routeTemplate": "/api/admin/status",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/status",
+        "headers": {
+          "X-Request-ID": "fixture-management",
+          "Cookie": "doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Request-ID": "fixture-management",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "backend": "fixture",
+          "model": "not_checked",
+          "postgres": "not_checked",
+          "qdrant": "not_checked",
+          "queuedJobs": null,
+          "processingJobs": null
+        }
+      },
+      "availability": "fixture",
+      "precondition": "authenticated-with-required-role; synthetic-only"
+    }
+  ],
+  "apiVersion": "v1",
+  "availability": "fixture"
+}

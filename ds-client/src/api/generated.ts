@@ -1,5 +1,55 @@
 // Generated from contracts/openapi.v1.json by npm run api:generate. Do not edit.
 
+export type AccessPolicy = {
+  "userIds": Array<string>;
+  "groupIds": Array<string>;
+};
+
+export type AgentChatResponse = {
+  "id": string;
+  "agentId": string;
+  "title": string;
+  "createdAtUtc": string;
+  "updatedAtUtc": string;
+};
+
+export type AgentConfigurationResponse = {
+  "id": string;
+  "name": string;
+  "description": string;
+  "status": AgentStatus;
+  "systemInstructions": string;
+  "instructionsVersion": string;
+  "model": AgentModelSettings;
+  "knowledgeSourceIds": Array<string>;
+  "allowedTools": Array<string>;
+  "access": AccessPolicy;
+  "responseFormat": string;
+  "updatedByUserId": string;
+  "updatedAtUtc": string;
+};
+
+export type AgentModelSettings = {
+  "model": string;
+  "contextTokens": null | number | string;
+  "temperature": null | number | string;
+  "maxOutputTokens": null | number | string;
+};
+
+export type AgentResponse = {
+  "id": string;
+  "name": string;
+  "description": string;
+  "status": AgentStatus;
+};
+
+export type AgentStatus = "draft" | "active" | "disabled";
+
+export type AgentVersionResponse = {
+  "id": string;
+  "configuration": AgentConfigurationResponse;
+};
+
 export type ApiErrorResponse = {
   "type": string;
   "title": string;
@@ -9,9 +59,17 @@ export type ApiErrorResponse = {
   "errors"?: null | Record<string, Array<string>>;
   "supportedExtensions"?: null | Array<string>;
   "healthStatus"?: null | string;
-  "results"?: null | Record<string, {
-  "status": string;
-}>;
+  "results"?: null | Record<string, DependencyHealthResponse>;
+};
+
+export type AuditEventResponse = {
+  "id": string;
+  "actorUserId": null | string;
+  "action": string;
+  "entityType": string;
+  "entityId": string;
+  "occurredAtUtc": string;
+  "requestId": null | string;
 };
 
 export type ChatDetailResponse = {
@@ -31,6 +89,7 @@ export type ChatMessageResponse = {
   "sources": Array<string>;
   "status": "pending" | "completed" | "failed";
   "error": null | string;
+  "documentLinks": Array<DocumentLinkResponse>;
 };
 
 export type ChatSummaryResponse = {
@@ -41,8 +100,22 @@ export type ChatSummaryResponse = {
   "messageCount": number;
 };
 
+export type CreateAgentChatRequest = {
+  "agentId": string;
+  "title"?: null | string;
+};
+
 export type CreateChatRequest = {
   "title"?: null | string;
+};
+
+export type CreateDepartmentRequest = {
+  "name": string;
+};
+
+export type CreateProcessingJobRequest = {
+  "documentId": string;
+  "knowledgeSourceId"?: null | string;
 };
 
 export type CreateUserRequest = {
@@ -55,8 +128,47 @@ export type CsrfTokenResponse = {
   "token": null | string;
 };
 
+export type DepartmentResponse = {
+  "id": string;
+  "name": string;
+};
+
+export type DepartmentScopeResponse = {
+  "isSharedAcrossDepartments": boolean;
+  "departmentIds": Array<string>;
+};
+
 export type DependencyHealthResponse = {
   "status": string;
+};
+
+export type DocumentLinkResponse = {
+  "documentId": string;
+  "fileName": string;
+  "downloadUrl": string;
+};
+
+export type DocumentResponse = {
+  "id": string;
+  "fileName": null | string;
+  "sourceFileId": string;
+  "mediaType": null | string;
+  "sizeBytes": null | number;
+  "modifiedAtUtc": null | string;
+  "ownerId": string;
+  "version": null | string;
+  "contentHash": string;
+  "isEnabled": boolean;
+  "status": "queued" | "processing" | "succeeded" | "succeeded_with_warnings" | "failed" | null;
+  "lastJobId": null | string;
+  "warnings": Array<ProcessingIssue>;
+  "failure": null | ProcessingIssue;
+};
+
+export type GroupResponse = {
+  "id": string;
+  "name": string;
+  "userIds": Array<string>;
 };
 
 export type HealthResponse = {
@@ -65,9 +177,37 @@ export type HealthResponse = {
   "results": Record<string, DependencyHealthResponse>;
 };
 
+export type JobKind = "document_indexing";
+
+export type KnowledgeSourceResponse = {
+  "id": string;
+  "name": string;
+  "description": string;
+  "isEnabled": boolean;
+  "access": AccessPolicy;
+};
+
 export type LoginRequest = {
   "username": string;
   "password": string;
+};
+
+export type ProcessingIssue = {
+  "code": string;
+  "message": string;
+};
+
+export type ProcessingJobResponse = {
+  "id": string;
+  "kind": JobKind;
+  "documentId": string;
+  "status": "queued" | "processing" | "succeeded" | "succeeded_with_warnings" | "failed";
+  "attempt": number;
+  "createdAtUtc": string;
+  "startedAtUtc": null | string;
+  "finishedAtUtc": null | string;
+  "warnings": Array<ProcessingIssue>;
+  "failure": null | ProcessingIssue;
 };
 
 export type QueryRequest = {
@@ -80,6 +220,49 @@ export type QueryResponse = {
   "usedDocuments": boolean;
   "documentsSearched": number;
   "sources": Array<string>;
+  "documentLinks": Array<DocumentLinkResponse>;
+};
+
+export type RenameChatRequest = {
+  "title": string;
+};
+
+export type RetryProcessingJobRequest = {
+  "jobId": string;
+};
+
+export type RoleResponse = {
+  "id": string;
+  "name": string;
+  "description": string;
+};
+
+export type SaveAgentRequest = {
+  "name": string;
+  "description": string;
+  "status": AgentStatus;
+  "systemInstructions": string;
+  "model": AgentModelSettings;
+  "knowledgeSourceIds": Array<string>;
+  "allowedTools": Array<string>;
+  "access": AccessPolicy;
+  "responseFormat": string;
+};
+
+export type SaveGroupRequest = {
+  "name": string;
+};
+
+export type SaveKnowledgeSourceRequest = {
+  "name": string;
+  "description": string;
+  "isEnabled": boolean;
+  "access": AccessPolicy;
+};
+
+export type SendAgentMessageRequest = {
+  "prompt": string;
+  "useDocuments"?: boolean;
 };
 
 export type SendChatMessageRequest = {
@@ -93,9 +276,49 @@ export type ServiceInfoResponse = {
   "endpoints": Array<string>;
 };
 
+export type SetAuditAccessRequest = {
+  "access": AccessPolicy;
+};
+
+export type SetDepartmentScopeRequest = {
+  "isSharedAcrossDepartments": boolean;
+  "departmentIds": Array<string>;
+};
+
+export type SetDocumentAccessRequest = {
+  "access": AccessPolicy;
+};
+
+export type SetGroupMembersRequest = {
+  "userIds": Array<string>;
+};
+
+export type SetResourceAccessRequest = {
+  "access": AccessPolicy;
+};
+
+export type SetUserDepartmentsRequest = {
+  "departmentIds": Array<string>;
+};
+
+export type SetUserRoleRequest = {
+  "roleId": string;
+};
+
+export type UpdateKnowledgeSourceRequest = {
+  "name": string;
+  "description": string;
+  "isEnabled": boolean;
+};
+
+export type UserDepartmentsResponse = {
+  "userId": string;
+  "departmentIds": Array<string>;
+};
+
 export type UserResponse = {
   "id": string;
   "username": string;
-  "role": "user" | "admin";
+  "role": "user" | "department_head" | "knowledge_admin" | "admin" | "auditor";
   "createdAtUtc": string;
 };

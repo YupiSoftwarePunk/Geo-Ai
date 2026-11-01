@@ -47,7 +47,7 @@ Server section fails, start Docker Desktop and wait for its engine to be ready.
 ### 2. Get the source
 
 ```powershell
-git clone https://github.com/RiftSquadronFounder/doc-summarizer.git doc-reader
+git clone https://150.241.115.42/interns/geo-ai.git doc-reader
 Set-Location doc-reader
 ```
 
@@ -113,7 +113,7 @@ does not reset an existing account password.
 
 ### 5. Add documents and check an answer
 
-The shared library lives in the Docker volume **doc-reader_library**, mounted
+The document storage lives in the Docker volume **doc-reader_library**, mounted
 at `/app/documents` in the backend. Compose creates it automatically on startup.
 With the app running, copy a file or a folder's contents into the library:
 
@@ -131,8 +131,12 @@ docker compose exec app find /app/documents -type f
 Existing files in `doc-reader/documents/` are not moved automatically; use the
 folder-copy command above to migrate them. The trailing `/.` copies the folder's
 contents, including nested folders. Files persist when the backend container is
-replaced. The library is shared by all signed-in users and by the Compose and
-Visual Studio backend containers.
+replaced. Compose and Visual Studio backend containers use the same storage.
+Each document must also be registered with an owner and explicit reader
+assignments; filesystem access alone does not grant access through the API.
+Follow the [document registration and access guide](doc-reader.Infrastructure/Documents/README.md)
+after copying files. Registration currently uses the authenticated server commands;
+some administrative document HTTP routes still return explicitly enabled fixtures.
 
 Supported formats include `.txt`, `.md`, `.rtf`, `.csv`, `.tsv`, `.json`, `.xml`,
 `.html`, `.htm`, `.log`, `.yaml`, `.yml`, `.ini`, `.toml`, `.cs`, `.js`, `.ts`,
@@ -141,8 +145,10 @@ PDFs must contain extractable text; there is no OCR step for scanned images.
 
 After signing in, create a chat and send a message. Enable the document toggle
 to ask about files; leave it off for a general model answer. Documents are read
-when a document question is submitted, and their index is rebuilt when the
-loaded content changes. Adding files requires no image rebuild or restart.
+when a document question is submitted, using only registered, enabled files that
+the current account may read. Changed files require an explicit metadata refresh.
+Indexing preserves other users' document vectors and searches only the permitted
+document versions. Adding and registering files requires no image rebuild or restart.
 The first document question can take longer while embeddings are generated.
 
 To check container readiness and the frontend-to-backend connection:

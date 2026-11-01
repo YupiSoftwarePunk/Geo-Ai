@@ -5,83 +5,112 @@ using System.Text;
 using System.Linq;
 using System.Threading.Tasks;
 using doc_reader.Application.Models;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Exceptions;
 using OllamaSharp;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 
 namespace doc_reader.Infrastructure.AI;
 
-public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
+public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 {
-    private readonly OllamaApiClient _ollama;
-    private readonly OllamaApiClient[] _generationWorkers;
+    private readonly OllamaApiClient? _ollama;
+    private readonly ITextGenerationClient[] _generationWorkers;
     private readonly int[] _activeGenerations;
     private readonly object _workerGate = new();
+    private OllamaApiClient EmbeddingClient => _ollama ?? throw new InvalidOperationException("Embedding transport is not configured for this provider.");
     private readonly QdrantClient _qdrant;
     private readonly int _contextLength;
-    private readonly string _keepAlive;
     private readonly SemaphoreSlim _indexGate = new(1, 1);
     private string? _indexedCorpusHash;
     private readonly doc_reader.Infrastructure.Configuration.BackendOptions _options;
+    private readonly IDocumentScopeValidator? _scopeValidator;
 
-    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, new OllamaErrorHandler()) { }
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options)) { }
 
-    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, QdrantClient? vectorClient = null)
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator)
+        : this(options, ModelHandler(options), scopeValidator) { }
+
+    private static HttpMessageHandler ModelHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
+        options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.Ollama ? new OllamaErrorHandler() : new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false };
+
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null)
     {
         _options = options;
+        _scopeValidator = scopeValidator;
         _contextLength = options.Model.ContextLength;
-        _keepAlive = options.Model.KeepAlive;
-        _generationWorkers = options.OllamaWorkerEndpoints.Select(endpoint =>
-            new OllamaApiClient(new HttpClient(modelHandler, disposeHandler: false)
+        if (options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi)
+        {
+            _generationWorkers = [new OpenAiTextGenerationClient(new HttpClient(modelHandler)
+            {
+                BaseAddress = options.Inference.BaseUrl,
+                Timeout = options.Model.RequestTimeout
+            }, _contextLength)];
+        }
+        else
+        {
+            var clients = options.OllamaWorkerEndpoints.Select(endpoint => new OllamaApiClient(new HttpClient(modelHandler, disposeHandler: false)
             {
                 BaseAddress = endpoint,
                 Timeout = options.Model.RequestTimeout
             })).ToArray();
+            _ollama = clients[0];
+            _generationWorkers = clients.Select(client => (ITextGenerationClient)new OllamaTextGenerationClient(client, options.Model)).ToArray();
+        }
         _activeGenerations = new int[_generationWorkers.Length];
-        _ollama = _generationWorkers[0];
         _qdrant = vectorClient ?? new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
     }
 
-    public async Task RecreateCollectionAsync(CancellationToken cancellationToken = default)
-    {
-        if (await _qdrant.CollectionExistsAsync(_options.Vector.Collection, cancellationToken))
-        {
-            await _qdrant.DeleteCollectionAsync(_options.Vector.Collection, cancellationToken: cancellationToken);
-        }
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, QdrantClient vectorClient)
+        : this(options, modelHandler, null, vectorClient) { }
 
-        await _qdrant.CreateCollectionAsync(
+    private async Task EnsureCollectionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_ollama is null) throw new InvalidOperationException("Embedding transport is not configured for this provider.");
+        if (await _qdrant.CollectionExistsAsync(_options.Vector.Collection, cancellationToken)) return;
+        try
+        {
+            await _qdrant.CreateCollectionAsync(
             _options.Vector.Collection,
             new VectorParams { Size = (ulong)_options.Vector.Dimensions, Distance = Distance.Cosine },
             cancellationToken: cancellationToken);
+        }
+        catch (Grpc.Core.RpcException exception) when (exception.StatusCode == Grpc.Core.StatusCode.AlreadyExists) { }
     }
 
     public async Task<string> QueryDocumentsAsync(
         string userQuestion,
         IReadOnlyList<SourceDocument> documents,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         string prompt;
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var corpusHash = ComputeCorpusHash(documents);
             if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
             {
-                await RecreateCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken);
+                await EnsureCollectionAsync(cancellationToken);
+                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
                 _indexedCorpusHash = corpusHash;
             }
 
-            prompt = await BuildIndexedPromptAsync(userQuestion, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            prompt = await BuildIndexedPromptAsync(userQuestion, documents, cancellationToken, validateAccess);
         }
         finally
         {
             _indexGate.Release();
         }
-        return await GenerateAnswerAsync(prompt, cancellationToken);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        var answer = await GenerateAnswerAsync(prompt, cancellationToken);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        return answer;
     }
 
-    public Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default)
+    public async Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         var prompt = $"""
             Answer the user's request directly using your general knowledge. Do not use or refer to the documents folder.
@@ -89,27 +118,37 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             User request:
             {userPrompt}
             """;
-        return GenerateAnswerAsync(prompt, cancellationToken);
+        await ValidateRequestAsync([], validateAccess, cancellationToken);
+        var answer = await GenerateAnswerAsync(prompt, cancellationToken);
+        await ValidateRequestAsync([], validateAccess, cancellationToken);
+        return answer;
     }
 
-    public async Task<ChatAnswer> AnswerInConversationAsync(
-        string userQuestion,
-        IReadOnlyList<ConversationTurn> history,
-        bool useDocuments,
-        IReadOnlyList<SourceDocument> documents,
-        int? contextTokens = null,
-        CancellationToken cancellationToken = default,
-        Func<string, CancellationToken, Task>? onDelta = null)
+    public Task<ChatAnswer> AnswerInConversationAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
+        IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null, Func<string, CancellationToken, Task>? onDelta = null) =>
+        AnswerConversationCoreAsync(userQuestion, history, useDocuments, documents, contextTokens, cancellationToken, validateAccess, null, onDelta);
+
+    public Task<ChatAnswer> AnswerForAgentAsync(AgentGenerationSettings settings, string prompt, IReadOnlyList<ConversationTurn> history,
+        bool useDocuments, IReadOnlyList<SourceDocument> documents, Func<CancellationToken, Task> validateAccess, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(settings.Model) || settings.Temperature is double temperature && (!double.IsFinite(temperature) || temperature < 0 || temperature > float.MaxValue))
+            throw new InvalidOperationException("Unsupported agent model settings.");
+        return AnswerConversationCoreAsync(prompt, history, useDocuments, documents, settings.ContextTokens, token, validateAccess, settings);
+    }
+
+    private async Task<ChatAnswer> AnswerConversationCoreAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
+        IReadOnlyList<SourceDocument> documents, int? contextTokens, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess, AgentGenerationSettings? settings, Func<string, CancellationToken, Task>? onDelta = null)
     {
         if (!useDocuments)
         {
+            await ValidateRequestAsync([], validateAccess, cancellationToken);
             var answerWithoutDocuments = await GenerateConversationAnswerAsync(
                 userQuestion,
                 history,
-                "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.",
+                SystemPrompt("Answer the user's request directly using your general knowledge. Do not use or refer to any documents.", settings),
                 contextTokens,
-                cancellationToken,
-                onDelta);
+                cancellationToken, settings, onDelta);
+            await ValidateRequestAsync([], validateAccess, cancellationToken);
             return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
         }
 
@@ -123,42 +162,50 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var corpusHash = ComputeCorpusHash(documents);
             if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
             {
-                await RecreateCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken);
+                await EnsureCollectionAsync(cancellationToken);
+                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
                 _indexedCorpusHash = corpusHash;
             }
 
             var retrievalQuery = string.Join("\n", history.TakeLast(6)
                 .Select(turn => $"{turn.Role}: {turn.Content}")
                 .Append($"user: {userQuestion}"));
-            var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
             {
                 Model = _options.Model.EmbeddingModel,
                 Input = new List<string> { retrievalQuery },
                 Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
             }, cancellationToken);
 
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var searchResult = await _qdrant.QueryAsync(
                 _options.Vector.Collection,
                 queryEmbedding.Embeddings[0].ToArray(),
+                filter: ScopeFilter(documents),
                 limit: (ulong)_options.Rag.SearchLimit,
                 payloadSelector: true,
                 cancellationToken: cancellationToken);
 
-            var retrieved = searchResult.Select(point =>
+            var allowedSources = documents.GroupBy(IndexKey).ToDictionary(group => group.Key, group => group.First().Source, StringComparer.Ordinal);
+            var retrieved = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && allowedSources.ContainsKey(key.StringValue)).Select(point =>
             {
-                var source = point.Payload.TryGetValue("source", out var sourceValue)
-                    ? sourceValue.StringValue
-                    : "unknown document";
+                var source = allowedSources[point.Payload["document_key"].StringValue];
                 var text = point.Payload.TryGetValue("text", out var textValue)
                     ? textValue.StringValue
                     : string.Empty;
                 return (Source: source, Text: text);
             }).ToArray();
-            var context = string.Join("\n\n", retrieved.Select(item => $"Source: {item.Source}\n{item.Text}"));
+            if (retrieved.Length == 0)
+            {
+                _indexedCorpusHash = null;
+                throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
+            }
+            var context = string.Join("\n\n", retrieved.Select(item => $"Source: {doc_reader.Application.Services.DocumentLinks.DisplayName(item.Source)}\n{item.Text}"));
             systemPrompt = $"""
                 Answer using only the retrieved context from the documents folder. Use prior chat turns only to understand the current question.
                 If the answer is not supported by the retrieved context, say you do not know. Cite the source filename for relevant facts.
@@ -168,6 +215,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 {context}
                 """;
 
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             sources = retrieved.Select(item => item.Source)
                 .Where(source => !string.IsNullOrWhiteSpace(source))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -177,20 +225,19 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         {
             _indexGate.Release();
         }
-        // The prompt and source list are now a private snapshot. Another user
-        // may retrieve/reindex while this request streams its model answer.
-        var answer = await GenerateConversationAnswerAsync(
-            userQuestion, history, systemPrompt, contextTokens, cancellationToken, onDelta);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        var answer = await GenerateConversationAnswerAsync(userQuestion, history, SystemPrompt(systemPrompt, settings), contextTokens, cancellationToken, settings, onDelta);
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return new ChatAnswer(answer, true, documents.Count, sources);
     }
 
     internal async Task IngestDocumentsAsync(
         IReadOnlyList<SourceDocument> documents,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
         var chunks = documents
             .SelectMany(document => ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
-                .Select(text => new DocumentChunk(document.Source, text)))
+                .Select((text, ordinal) => new DocumentChunk(document.Source, text, IndexKey(document), Identity(document), ordinal)))
             .ToList();
         if (chunks.Count == 0)
         {
@@ -200,10 +247,11 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         foreach (var chunkBatch in chunks.Chunk(_options.Rag.EmbeddingBatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             OllamaSharp.Models.EmbedResponse embeddings;
             try
             {
-                embeddings = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+                embeddings = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
                 {
                     Model = _options.Model.EmbeddingModel,
                     Input = chunkBatch.Select(chunk => chunk.Text).ToList(),
@@ -223,15 +271,18 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
 
             var points = chunkBatch.Select((chunk, index) => new PointStruct
             {
-                Id = new PointId { Uuid = Guid.NewGuid().ToString() },
+                Id = new PointId { Uuid = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(chunk.Key + ":" + chunk.Ordinal))[..16]).ToString() },
                 Vectors = embeddings.Embeddings[index].ToArray(),
                 Payload =
                 {
                     ["text"] = chunk.Text,
-                    ["source"] = chunk.Source
+                    ["source"] = chunk.Source,
+                    ["document_key"] = chunk.Key,
+                    ["document_identity"] = chunk.Identity
                 }
             }).ToList();
 
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             try
             {
                 await _qdrant.UpsertAsync(_options.Vector.Collection, points, cancellationToken: cancellationToken);
@@ -241,26 +292,43 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
                 throw new InvalidOperationException("Qdrant failed to store document embeddings: " + exception.Message, exception);
             }
         }
+        foreach (var document in documents)
+        {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            var obsolete = new Filter();
+            obsolete.Must.Add(Conditions.MatchKeyword("document_identity", Identity(document)));
+            obsolete.MustNot.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
+            await _qdrant.DeleteAsync(_options.Vector.Collection, obsolete, wait: true, cancellationToken: cancellationToken);
+        }
     }
 
     // --- QUERY PHASE ---
-    private async Task<string> BuildIndexedPromptAsync(string userQuestion, CancellationToken cancellationToken)
+    private async Task<string> BuildIndexedPromptAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
-        var queryEmbedding = await _ollama.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+        var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
             Model = _options.Model.EmbeddingModel,
             Input = new List<string> { userQuestion },
             Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
         }, cancellationToken);
 
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var searchResult = await _qdrant.QueryAsync(
             _options.Vector.Collection,
             queryEmbedding.Embeddings[0].ToArray(),
+            filter: ScopeFilter(documents),
             limit: (ulong)_options.Rag.SearchLimit,
             payloadSelector: true,
             cancellationToken: cancellationToken);
 
-        var context = string.Join("\n\n", searchResult.Select(point =>
+        var keys = documents.Select(IndexKey).ToHashSet(StringComparer.Ordinal);
+        var scopedPoints = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && keys.Contains(key.StringValue)).ToArray();
+        if (scopedPoints.Length == 0)
+        {
+            _indexedCorpusHash = null;
+            throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
+        }
+        var context = string.Join("\n\n", scopedPoints.Select(point =>
         {
             var source = point.Payload.TryGetValue("source", out var sourceValue)
                 ? sourceValue.StringValue
@@ -268,7 +336,7 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             var text = point.Payload.TryGetValue("text", out var textValue)
                 ? textValue.StringValue
                 : string.Empty;
-            return $"Source: {source}\n{text}";
+            return $"Source: {doc_reader.Application.Services.DocumentLinks.DisplayName(source)}\n{text}";
         }));
 
         var prompt = $"""
@@ -285,78 +353,25 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
             Question: {userQuestion}
             """;
 
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return prompt;
     }
 
-    private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken) => WithGenerationWorkerAsync(async ollama =>
+    private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken) =>
+        WithGenerationWorkerAsync(client => client.GenerateAsync(prompt, new(_options.Model.ChatModel, _contextLength), cancellationToken));
+
+    private Task<string> GenerateConversationAnswerAsync(
+        string userQuestion, IReadOnlyList<ConversationTurn> history, string systemPrompt, int? contextTokens,
+        CancellationToken cancellationToken, AgentGenerationSettings? settings = null, Func<string, CancellationToken, Task>? onDelta = null)
     {
-        var responseBuilder = new System.Text.StringBuilder();
-        await foreach (var stream in ollama.GenerateAsync(new OllamaSharp.Models.GenerateRequest
-        {
-            Model = _options.Model.ChatModel,
-            Prompt = prompt,
-            Stream = false,
-            Think = _options.Model.Think,
-            KeepAlive = _keepAlive,
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = _contextLength }
-        }, cancellationToken))
-        {
-            if (stream?.Response != null)
-            {
-                responseBuilder.Append(stream.Response);
-            }
-        }
-
-        return RequireAnswer(responseBuilder.ToString());
-    });
-
-    private async Task<string> GenerateConversationAnswerAsync(
-        string userQuestion,
-        IReadOnlyList<ConversationTurn> history,
-        string systemPrompt,
-        int? contextTokens,
-        CancellationToken cancellationToken,
-        Func<string, CancellationToken, Task>? onDelta)
-    {
-        var messages = new List<OllamaSharp.Models.Chat.Message>
-        {
-            new(new OllamaSharp.Models.Chat.ChatRole("system"), systemPrompt)
-        };
-        messages.AddRange(history.Select(turn => new OllamaSharp.Models.Chat.Message(
-            new OllamaSharp.Models.Chat.ChatRole(turn.Role),
-            turn.Content)));
-        messages.Add(new OllamaSharp.Models.Chat.Message(
-            new OllamaSharp.Models.Chat.ChatRole("user"),
-            userQuestion));
-
-        return await WithGenerationWorkerAsync(async ollama =>
-        {
-            var responseBuilder = new System.Text.StringBuilder();
-            var completed = false;
-            await foreach (var stream in ollama.ChatAsync(new OllamaSharp.Models.Chat.ChatRequest
-            {
-                Model = _options.Model.ChatModel,
-                Messages = messages,
-                Stream = true,
-                Think = _options.Model.Think,
-                KeepAlive = _keepAlive,
-                Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers, NumCtx = contextTokens ?? _contextLength }
-            }, cancellationToken))
-            {
-                if (stream?.Done == true) completed = true;
-                if (!string.IsNullOrEmpty(stream?.Message?.Content))
-                {
-                    responseBuilder.Append(stream.Message.Content);
-                    if (onDelta is not null) await onDelta(stream.Message.Content, cancellationToken);
-                }
-            }
-
-            if (!completed) throw new InvalidOperationException("The model stream ended before completion.");
-            return RequireAnswer(responseBuilder.ToString());
-        });
+        var messages = new List<ConversationTurn> { new("system", systemPrompt) };
+        messages.AddRange(history);
+        messages.Add(new("user", userQuestion));
+        return WithGenerationWorkerAsync(client => client.ChatAsync(messages, new(settings?.Model ?? _options.Model.ChatModel,
+            settings?.ContextTokens ?? contextTokens ?? _contextLength, settings?.Temperature, settings?.MaxOutputTokens), cancellationToken, onDelta));
     }
 
-    private async Task<string> WithGenerationWorkerAsync(Func<OllamaApiClient, Task<string>> generate)
+    private async Task<string> WithGenerationWorkerAsync(Func<ITextGenerationClient, Task<string>> generate)
     {
         int worker;
         lock (_workerGate)
@@ -368,63 +383,50 @@ public class RagPipeline : doc_reader.Application.Contracts.IAnswerGenerator
         finally { lock (_workerGate) _activeGenerations[worker]--; }
     }
 
-    private static string RequireAnswer(string answer) => !string.IsNullOrWhiteSpace(answer)
-        ? answer : throw new InvalidOperationException("The model completed without an answer.");
-
+    private static string SystemPrompt(string baseline, AgentGenerationSettings? settings) => settings is null ? baseline :
+        settings.SystemInstructions + "\n\nResponse format:\n" + settings.ResponseFormat + "\n\n" + baseline +
+        "\n\nExternal tools are unavailable. Do not claim to have executed tools or external actions.";
     // --- CHUNKING LOGIC ---
     private List<string> ChunkText(string text, int chunkSize, int overlap)
     {
-        var chunks = new List<string>();
-        if (string.IsNullOrWhiteSpace(text)) return chunks;
-
-        int start = 0;
-        while (start < text.Length)
-        {
-            int end = (int)Math.Min((long)start + chunkSize, text.Length);
-
-            // Пытаемся найти последний пробел в пределах окна, чтобы не разрывать слова
-            if (end < text.Length)
-            {
-                int lastWhitespace = end - 1;
-                while (lastWhitespace > start && !char.IsWhiteSpace(text[lastWhitespace]))
-                {
-                    lastWhitespace--;
-                }
-
-                if (lastWhitespace > start)
-                {
-                    end = lastWhitespace;
-                }
-            }
-
-            string chunk = text.Substring(start, end - start).Trim();
-
-            if (chunk.Length > 0)
-            {
-                chunks.Add(chunk);
-            }
-
-            // Сдвигаем начало следующего чанка с учетом перекрытия
-            if (end == text.Length)
-            {
-                break;
-            }
-
-            start = Math.Max(start + 1, end - overlap);
-
-            // Защита от бесконечного цикла, если текст короче перекрытия
-            if (start >= text.Length) break;
-        }
-        return chunks;
+        return doc_reader.Infrastructure.Documents.DocumentTextSplitter.Split(text, chunkSize, overlap);
     }
 
-    private sealed record DocumentChunk(string Source, string Text);
+    private sealed record DocumentChunk(string Source, string Text, string Key, string Identity, int Ordinal);
+
+    private static string Identity(SourceDocument document) => document.DocumentId?.ToString("N") ?? document.Source;
+
+    internal string IndexKey(SourceDocument document) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+        Identity(document) + "\0" + (document.ContentHash ?? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text)))) + "\0" +
+        _options.Model.EmbeddingModel + "\0" + _options.Vector.Dimensions + "\0" + _options.Rag.ChunkSize + "\0" + _options.Rag.Overlap)));
+
+    internal Filter ScopeFilter(IReadOnlyList<SourceDocument> documents)
+    {
+        if (documents.Count == 0) throw new ResourceAccessDeniedException();
+        var filter = new Filter();
+        foreach (var key in documents.Select(IndexKey).Distinct()) filter.Should.Add(Conditions.MatchKeyword("document_key", key));
+        return filter;
+    }
+
+    private async Task ValidateRequestAsync(IReadOnlyList<SourceDocument> documents, Func<CancellationToken, Task>? validateAccess, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (validateAccess is not null) await validateAccess(token);
+        if (documents.Count > 0) await ValidateScopeAsync(documents, token);
+    }
+    private Task ValidateScopeAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token)
+    {
+        if (_scopeValidator is not null) return _scopeValidator.ValidateAsync(documents, token);
+        throw new ResourceAccessDeniedException();
+    }
 
     private static string ComputeCorpusHash(IReadOnlyList<SourceDocument> documents)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var document in documents)
         {
+            hash.AppendData(Encoding.UTF8.GetBytes(document.DocumentId?.ToString() ?? ""));
+            hash.AppendData(Encoding.UTF8.GetBytes(document.ContentHash ?? ""));
             hash.AppendData(Encoding.UTF8.GetBytes(document.Source));
             hash.AppendData(new byte[] { 0 });
             hash.AppendData(Encoding.UTF8.GetBytes(document.Text));

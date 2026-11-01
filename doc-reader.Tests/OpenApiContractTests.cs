@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 using doc_reader.Application.Options;
 using static doc_reader.Tests.HttpContractSchema;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
@@ -14,6 +15,20 @@ namespace doc_reader.Tests;
 
 public sealed class OpenApiContractTests
 {
+    [Fact]
+    public async Task Department_scope_schema_rejects_ambiguous_shared_department_lists()
+    {
+        await using var host = await TestHost.StartAsync();
+        var document = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/v1.json"))!;
+        var request = document["paths"]!["/api/admin/documents/{documentId}/departments"]!["put"]!["requestBody"]!["content"]!["application/json"]!["schema"]!;
+        var schema = BuildSchema(document, request);
+        Assert.True(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":true,"departmentIds":[]}""")));
+        Assert.True(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":false,"departmentIds":["10000000-0000-0000-0000-000000000001"]}""")));
+        Assert.True(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":false,"departmentIds":[]}""")));
+        Assert.False(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":true,"departmentIds":["10000000-0000-0000-0000-000000000001"]}""")));
+        Assert.False(IsValid(schema, JsonNode.Parse("""{"isSharedAcrossDepartments":false,"departmentIds":["00000000-0000-0000-0000-000000000000"]}""")));
+    }
+
     [Fact]
     public async Task Published_document_matches_controllers_and_is_valid()
     {
@@ -32,11 +47,11 @@ public sealed class OpenApiContractTests
         Assert.Equal("/", document["servers"]![0]!["url"]!.GetValue<string>());
 
         var actual = host.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>().ApiDescriptionGroups.Items
-            .SelectMany(group => group.Items).Where(api => api.ActionDescriptor is ControllerActionDescriptor)
+            .SelectMany(group => group.Items).Where(api => api.ActionDescriptor is ControllerActionDescriptor && api.GroupName != "fixtures")
             .Select(api => api.HttpMethod!.ToLowerInvariant() + " /" + api.RelativePath).Order().ToArray();
         var published = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Key + " " + path.Key)).Order().ToArray();
         Assert.Equal(actual, published);
-        Assert.Equal(19, published.Length);
+        Assert.Equal(72, published.Length);
         var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject().Select(operation => operation.Value!)).ToArray();
         Assert.Equal(operations.Length, operations.Select(operation => operation["operationId"]!.GetValue<string>()).Distinct().Count());
         foreach (var operation in operations)
@@ -52,7 +67,8 @@ public sealed class OpenApiContractTests
         Assert.DoesNotContain("SYNTHETIC_SECRET", json);
         Assert.DoesNotContain("unused", json);
         Assert.DoesNotContain("/tests/", json);
-        Assert.DoesNotContain("AgentResponse", document["components"]!["schemas"]!.ToJsonString());
+        Assert.NotNull(document["components"]!["schemas"]!["AgentResponse"]);
+        Assert.NotNull(document["components"]!["schemas"]!["AgentConfigurationResponse"]);
         foreach (var schema in document["components"]!["schemas"]!.AsObject()) BuildSchema(document, schema.Value!);
 
         // Export the tested document for frontend/integration consumers; no database or model process is needed.
@@ -92,6 +108,26 @@ public sealed class OpenApiContractTests
         AssertValid(streamValidator, JsonNode.Parse("""{"type":"delta","content":"Привет"}"""));
         Assert.False(IsValid(streamValidator, JsonNode.Parse("""{"type":"delta"}""")));
         Assert.False(IsValid(streamValidator, JsonNode.Parse("""{"type":"unknown","content":"text"}""")));
+    }
+
+    [Fact]
+    public async Task Agent_configuration_schema_allows_empty_instructions_but_requires_status_and_valid_parameters()
+    {
+        await using var host = await TestHost.StartAsync();
+        var document = await ReadDocument(host);
+        var schema = BuildSchema(document, document["paths"]!["/api/admin/agents"]!["post"]!["requestBody"]!["content"]!["application/json"]!["schema"]!);
+        var request = PostgresAgentConfigurationTests.Request([], [], []) with { Description = "", SystemInstructions = "" };
+        var payload = JsonSerializer.SerializeToNode(request, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        AssertValid(schema, payload);
+        var invalid = payload.DeepClone();
+        invalid.AsObject().Remove("status");
+        Assert.False(IsValid(schema, invalid));
+        invalid = payload.DeepClone();
+        invalid["model"]!["temperature"] = -1;
+        Assert.False(IsValid(schema, invalid));
+        invalid = payload.DeepClone();
+        invalid["model"]!["contextTokens"] = 0;
+        Assert.False(IsValid(schema, invalid));
     }
 
     [Fact]

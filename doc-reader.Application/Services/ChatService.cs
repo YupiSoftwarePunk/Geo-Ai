@@ -1,12 +1,12 @@
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Chats;
 using Microsoft.Extensions.Logging;
-using System.Collections.Concurrent;
 using doc_reader.Application.Contracts;
 using doc_reader.Domain.Entities;
 using doc_reader.Application.Models;
 using doc_reader.Application.Options;
 using doc_reader.Application.Exceptions;
+using doc_reader.Application.DTO.Documents;
 
 namespace doc_reader.Application.Services;
 
@@ -17,10 +17,11 @@ public sealed class ChatService(
     PaginationOptions pagination,
     ILogger<ChatService> logger,
     ICurrentUser currentUser,
-    IDocumentLibrary documentLibrary)
+    IDocumentLibrary documentLibrary,
+    IGenerationAccessValidator access)
 {
     private Guid CurrentUserId => currentUser.UserId;
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ChatLocks = new();
+    private static readonly ChatMessageLock ChatLocks = new();
 
     public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
 
@@ -57,7 +58,9 @@ public sealed class ChatService(
     {
         var limit = pagination.GetLimit(page.Limit);
         var messages = await store.GetMessagesAsync(CurrentUserId, chatId, page.GetBeforeId(), limit + 1, cancellationToken);
-        return messages is null ? null : PageResult.FromMessages(messages, limit, ToResponse);
+        if (messages is null) return null;
+        var links = await documentLibrary.GetDocumentLinksAsync(messages, cancellationToken);
+        return PageResult.FromMessages(messages, limit, message => ToResponse(message, links[message.Id]));
     }
     public async Task<ChatMessageResponse?> SendMessageAsync(
         Guid chatId,
@@ -67,9 +70,7 @@ public sealed class ChatService(
         CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? onDelta = null)
     {
-        var chatLock = ChatLocks.GetOrAdd(chatId, static _ => new SemaphoreSlim(1, 1));
-        await chatLock.WaitAsync(cancellationToken);
-        try
+        using (await ChatLocks.AcquireAsync(chatId, cancellationToken))
         {
             var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
             if (chat is null)
@@ -77,7 +78,9 @@ public sealed class ChatService(
                 return null;
             }
 
-            var hadUserMessages = await store.HasUserMessagesAsync(chatId, cancellationToken);
+            await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, cancellationToken);
+
+            var hadUserMessages = await store.HasUserMessagesAsync(CurrentUserId, chatId, cancellationToken);
 
             var userMessage = new ChatMessage
             {
@@ -86,7 +89,8 @@ public sealed class ChatService(
                 Content = prompt,
                 CreatedAtUtc = DateTime.UtcNow,
                 UsedDocuments = useDocuments,
-                Status = ChatMessageStatus.Completed
+                Status = ChatMessageStatus.Completed,
+                DocumentAccessTracked = true
             };
             var assistantMessage = new ChatMessage
             {
@@ -95,7 +99,8 @@ public sealed class ChatService(
                 Content = string.Empty,
                 CreatedAtUtc = DateTime.UtcNow,
                 UsedDocuments = useDocuments,
-                Status = ChatMessageStatus.Pending
+                Status = ChatMessageStatus.Pending,
+                DocumentAccessTracked = true
             };
 
             store.AddMessages(userMessage, assistantMessage);
@@ -108,9 +113,12 @@ public sealed class ChatService(
             await store.SaveAsync(cancellationToken);
 
             var partialAnswer = new System.Text.StringBuilder();
+            Func<CancellationToken, Task>? validatePartial = null;
+            IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
             try
             {
-                var historyEntities = await store.GetHistoryAsync(chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken);
+                var historyEntities = await documentLibrary.FilterHistoryAsync(
+                    await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken), cancellationToken);
                 var history = historyEntities
                     .Where(message => !string.IsNullOrWhiteSpace(message.Content))
                     .Select(message => new ConversationTurn(
@@ -118,7 +126,6 @@ public sealed class ChatService(
                         message.Content))
                     .ToArray();
 
-                IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
                 if (useDocuments)
                 {
                     documents = await documentLibrary.LoadAsync(cancellationToken);
@@ -129,6 +136,21 @@ public sealed class ChatService(
                     }
                 }
 
+                async Task Validate(CancellationToken token)
+                {
+                    await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, token);
+                    await documentLibrary.EnsureHistoryReadableAsync(historyEntities, token);
+                    if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, token);
+                }
+                validatePartial = Validate;
+                await Validate(cancellationToken);
+                var references = historyEntities.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId).Distinct().ToArray();
+                foreach (var id in references)
+                {
+                    userMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = userMessage.Id });
+                    assistantMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = assistantMessage.Id });
+                }
+
                 var result = await rag.AnswerInConversationAsync(
                     prompt,
                     history,
@@ -136,8 +158,10 @@ public sealed class ChatService(
                     documents,
                     contextTokens,
                     cancellationToken,
+                    Validate,
                     onDelta is null ? null : async (delta, token) =>
                     {
+                        await Validate(token);
                         partialAnswer.Append(delta);
                         await onDelta(delta, token);
                     });
@@ -145,20 +169,56 @@ public sealed class ChatService(
                 if (string.IsNullOrWhiteSpace(result.Answer))
                     throw new InvalidOperationException("The model returned an empty answer.");
 
+                await Validate(cancellationToken);
+                if (result.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
+                DocumentLinks.FromSources(result.Sources, documents); // Reject ambiguous identifiers before persistence.
+                foreach (var id in documents.Where(document => document.DocumentId.HasValue && result.Sources.Contains(document.Source))
+                    .Select(document => document.DocumentId!.Value).Except(references).Distinct())
+                {
+                    userMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = userMessage.Id });
+                    assistantMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = assistantMessage.Id });
+                }
+
+                assistantMessage.Sources = result.Sources.ToArray();
+                var links = await documentLibrary.GetDocumentLinksAsync([assistantMessage], cancellationToken);
                 assistantMessage.Content = result.Answer;
                 assistantMessage.UsedDocuments = result.UsedDocuments;
                 assistantMessage.DocumentsSearched = result.DocumentsSearched;
-                assistantMessage.Sources = result.Sources.ToArray();
                 assistantMessage.Status = ChatMessageStatus.Completed;
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
                 await store.SaveAsync(cancellationToken);
+                await Validate(cancellationToken);
 
-                return ToResponse(assistantMessage);
+                return ToResponse(assistantMessage, links[assistantMessage.Id]);
             }
             catch (Exception)
             {
-                assistantMessage.Content = partialAnswer.ToString();
+                // Keep interrupted streams only while the original access remains valid.
+                // A failed final check/save must never persist an unvalidated model result.
+                var partial = string.Empty;
+                if (assistantMessage.Status == ChatMessageStatus.Pending && partialAnswer.Length > 0 && validatePartial is not null)
+                {
+                    try
+                    {
+                        await validatePartial(CancellationToken.None);
+                        partial = partialAnswer.ToString();
+                        // Interrupted streams have no completed source list. Track every
+                        // candidate document so their stored prefix cannot bypass later revocation.
+                        foreach (var id in documents.Where(document => document.DocumentId.HasValue)
+                            .Select(document => document.DocumentId!.Value).Distinct())
+                        {
+                            if (!userMessage.DocumentReferences.Any(reference => reference.DocumentId == id))
+                                userMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = userMessage.Id });
+                            if (!assistantMessage.DocumentReferences.Any(reference => reference.DocumentId == id))
+                                assistantMessage.DocumentReferences.Add(new MessageDocumentReference { DocumentId = id, MessageId = assistantMessage.Id });
+                        }
+                    }
+                    catch (Exception) { /* Revoked access discards generated content. */ }
+                }
+                assistantMessage.Content = partial;
+                assistantMessage.Sources = [];
+                assistantMessage.DocumentsSearched = 0;
                 assistantMessage.Status = ChatMessageStatus.Failed;
                 assistantMessage.Error = "Не удалось получить ответ. Повторите запрос позже.";
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
@@ -174,10 +234,6 @@ public sealed class ChatService(
 
                 throw;
             }
-        }
-        finally
-        {
-            chatLock.Release();
         }
     }
 
@@ -197,7 +253,7 @@ public sealed class ChatService(
     private static ChatSummaryResponse ToSummary(Chat chat, int messageCount) =>
         new(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, messageCount);
 
-    internal static ChatMessageResponse ToResponse(ChatMessage message) =>
+    internal static ChatMessageResponse ToResponse(ChatMessage message, IReadOnlyList<DocumentLinkResponse>? links = null) =>
         new(
             message.Id,
             message.Role.ToString().ToLowerInvariant(),
@@ -205,9 +261,10 @@ public sealed class ChatService(
             message.CreatedAtUtc,
             message.UsedDocuments,
             message.DocumentsSearched,
-            message.Sources,
+            message.Sources.Select(DocumentLinks.DisplayName).ToArray(),
             message.Status.ToString().ToLowerInvariant(),
-            message.Error);
+            message.Error)
+        { DocumentLinks = links ?? [] };
 
     private static string? NormalizeTitle(string? title)
     {

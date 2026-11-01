@@ -175,7 +175,7 @@ public sealed class BackendOptionsTests
         var chunks = new List<string>();
         var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var answer = pipeline.AnswerInConversationAsync("hello", [], false, [], 2048, timeout.Token, (delta, token) =>
+        var answer = pipeline.AnswerInConversationAsync("hello", [], false, [], 2048, timeout.Token, onDelta: (delta, token) =>
         {
             chunks.Add(delta);
             received.TrySetResult();

@@ -15,7 +15,8 @@
     "documentsSearched": 1,
     "sources": ["test.txt"],
     "status": "completed",
-    "error": null
+    "error": null,
+    "documentLinks": [{ "documentId": "40000000-0000-0000-0000-000000000001", "fileName": "test.txt", "downloadUrl": "/api/documents/40000000-0000-0000-0000-000000000001/download" }]
   },
   "user": {
     "id": "20000000-0000-0000-0000-000000000001",
@@ -27,7 +28,8 @@
     "answer": "Ответ по документу.",
     "usedDocuments": true,
     "documentsSearched": 1,
-    "sources": ["test.txt"]
+    "sources": ["test.txt"],
+    "documentLinks": [{ "documentId": "40000000-0000-0000-0000-000000000001", "fileName": "test.txt", "downloadUrl": "/api/documents/40000000-0000-0000-0000-000000000001/download" }]
   },
   "csrf": { "token": "synthetic-csrf-token" }
 }

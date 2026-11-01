@@ -13,7 +13,7 @@ using Microsoft.OpenApi;
 
 namespace doc_reader.Api.OpenApi;
 
-// Contract metadata only. Program does not register this document or map any of these routes.
+// Baseline BE-02 business contract used by snapshot tests. Stub controllers are published separately as fixtures.
 internal static class PlannedApiContract
 {
     internal const string DocumentName = "planned-v1";
@@ -89,7 +89,7 @@ internal static class PlannedApiContract
                     {
                         OperationId = item.Id,
                         Summary = item.Id,
-                        Description = "НЕ РЕАЛИЗОВАНО. " + (item.Admin ? "Требуется admin. " : "Требуется действующая сессия; выдаются только разрешённые ресурсы. ") + Semantics(item.Id),
+                        Description = "НЕ РЕАЛИЗОВАНО. " + Access(item) + Semantics(item.Id),
                         Extensions = new Dictionary<string, IOpenApiExtension> { ["x-availability"] = new JsonNodeExtension(JsonValue.Create("planned")!) },
                         Parameters = Parameters(item),
                         Responses = new OpenApiResponses(),
@@ -107,7 +107,7 @@ internal static class PlannedApiContract
                     };
                     operation.Responses[item.Success.ToString(System.Globalization.CultureInfo.InvariantCulture)] = success;
                     var errors = new Dictionary<int, string> { [400] = "validation_failed / invalid_request / invalid_csrf_token", [401] = "authentication_required", [500] = "internal_error", [503] = "service_unavailable" };
-                    if (item.Admin) errors[403] = "access_denied";
+                    errors[403] = "access_denied";
                     if (item.NotFound is not null) errors[404] = item.NotFound;
                     if (item.Id == "AdminUsers_SetRole") errors[404] += " / role_not_found";
                     if (item.Conflict is not null) errors[409] = item.Conflict;
@@ -223,6 +223,15 @@ internal static class PlannedApiContract
         return headers;
     }
 
+    private static string Access(Operation item) => item.Id switch
+    {
+        "AuditEvents_List" => "Требуется admin или auditor и явно назначенная область аудита; только чтение. ",
+        _ when item.Id.StartsWith("AdminDocuments_", StringComparison.Ordinal) || item.Id == "AdminJobs_Retry"
+            => "Требуется admin или knowledge_admin и назначенный источник; доступ к содержимому проверяется отдельно. ",
+        _ when item.Admin => "Требуется admin; управление системой не предоставляет доступа к чужому содержимому. ",
+        _ => "Требуется пользовательская возможность (user/department_head/knowledge_admin/admin) и явный доступ к ресурсу. "
+    };
+
     private static string Semantics(string id) => id switch
     {
         "Agents_List" => "Только разрешённые active-агенты; порядок name ASC, id ASC, массив и offset-пагинация.",
@@ -240,7 +249,7 @@ internal static class PlannedApiContract
         "Jobs_List" => "Только задания разрешённых документов, createdAtUtc DESC, id ASC; массив и offset-пагинация.",
         "Jobs_Get" => "Состояние document_indexing; polling по этому URL. Интервал, дедлайн и SLA не назначены. failure/warnings — результат обработки, не HTTP-ошибка.",
         "AdminJobs_Retry" => "Только failed-задание. 202 возвращает новое queued-задание с новым ID, тем же documentId и attempt=предыдущее+1; Location ведёт на новое задание. Иное состояние — 409/job_not_retryable. Численный предел повторов не назначен.",
-        "AdminRoles_List" => "Текущие роли user/admin, id ASC. Дополнительная матрица RBAC не реализуется этим контрактом.",
+        "AdminRoles_List" => "Роли user, department_head, knowledge_admin, admin, auditor; id ASC. Роль не заменяет назначение доступа к ресурсу.",
         "AdminUsers_SetRole" => "roleId из справочника ролей; неизвестная роль — 404/role_not_found. Нельзя понизить последнего admin (409/last_administrator). Сессии изменённого пользователя отзываются.",
         "AuditEvents_List" => "occurredAtUtc DESC, id ASC; массив и offset-пагинация. action/entityType — непрозрачные строки, не enum. Полные prompts, документы, пароли и хэши отсутствуют.",
         _ => "Поля запроса соответствуют DTO; непереданные nullable/default поля используют null/default. Ошибки — общий application/problem+json без stack trace."

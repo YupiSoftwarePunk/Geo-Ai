@@ -1,6 +1,8 @@
 using doc_reader.Infrastructure.Persistence;
 using doc_reader.Domain.Entities;
+using doc_reader.Domain.Authorization;
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
@@ -11,6 +13,30 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
 {
     public Task<bool> AnyUsersAsync(CancellationToken token) => database.Users.AnyAsync(token);
     public Task<AppUser?> FindByNameAsync(string name, CancellationToken token) => database.Users.SingleOrDefaultAsync(user => user.NormalizedUsername == name, token);
+    public async Task<IStoreTransaction> BeginLoginAsync(CancellationToken token)
+    {
+        var transaction = await database.Database.BeginTransactionAsync(token);
+        try
+        {
+            // Same table-before-row order as session creation, role changes and deletion.
+            await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN ROW EXCLUSIVE MODE", token);
+            return new StoreTransaction(transaction);
+        }
+        catch { await transaction.DisposeAsync(); throw; }
+    }
+
+    public async Task<AppUser?> FindForLoginAsync(string name, CancellationToken token)
+    {
+        if (database.Database.CurrentTransaction is null) throw new InvalidOperationException("Login requires a transaction.");
+        var user = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"NormalizedUsername\" = {name} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (user is null) return null;
+        // Authentication middleware may already have loaded this account before the lock was acquired.
+        foreach (var entry in database.ChangeTracker.Entries<AppUser>().Where(entry => entry.Entity.Id == user.Id).ToArray())
+            entry.State = EntityState.Detached;
+        database.Users.Attach(user);
+        return user;
+    }
     public async Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => await database.Users.FindAsync([id], token);
     public async Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => await database.Users.AsNoTracking().OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToListAsync(token);
     public async Task<bool> TryCreateAsync(AppUser user, CancellationToken token)
@@ -33,12 +59,37 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         await transaction.CommitAsync(token);
     }
 
-    public void AddSession(AuthSession session) => database.AuthSessions.Add(session);
+    public async Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token)
+    {
+        await using var transaction = database.Database.CurrentTransaction is null
+            ? await database.Database.BeginTransactionAsync(token) : null;
+        // Login can supply the outer transaction; direct callers retain the same atomic guard.
+        // Acquire before any row/session write, in the same order as role changes/deletions.
+        // Different accounts can log in concurrently; role changes wait and then revoke these sessions.
+        await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN ROW EXCLUSIVE MODE", token);
+        var current = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {session.UserId} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (current is null || !SystemRoles.IsKnown(expectedRole) || current.Role != expectedRole) return false;
+        database.AuthSessions.Add(session);
+        await database.SaveChangesAsync(token);
+        if (transaction is not null) await transaction.CommitAsync(token);
+        return true;
+    }
     public async Task SaveAsync(CancellationToken token) => await database.SaveChangesAsync(token);
+    public void AddAuthenticationEvent(AuditEvent entry) => database.AuditEvents.Add(entry);
     public Task<bool> IsSessionValidAsync(Guid userId, Guid sessionId, DateTime now, CancellationToken token) =>
         database.AuthSessions.AsNoTracking().AnyAsync(session => session.Id == sessionId && session.UserId == userId && session.ExpiresAtUtc > now, token);
-    public async Task RevokeSessionAsync(Guid sessionId, CancellationToken token) =>
-        await database.AuthSessions.Where(session => session.Id == sessionId).ExecuteDeleteAsync(token);
+    public async Task RevokeSessionAsync(Guid sessionId, CancellationToken token, string? requestId = null, DateTime? occurredAtUtc = null)
+    {
+        await using var transaction = await BeginLoginAsync(token);
+        var session = await database.AuthSessions.FromSqlInterpolated($"SELECT * FROM auth_sessions WHERE \"Id\" = {sessionId} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (session is null) return;
+        await database.AuthSessions.Where(item => item.Id == sessionId).ExecuteDeleteAsync(token);
+        AddAuthenticationEvent(AuthenticationAudit.Create(AuthenticationEventKind.Logout, session.UserId, occurredAtUtc ?? DateTime.UtcNow, requestId));
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
 
     public async Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token)
     {
@@ -54,7 +105,11 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
 
     public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) =>
         database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(token);
-    public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => database.Users.AnyAsync(user => user.Id != id && user.Role == "admin", token);
+    public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => database.Users.AnyAsync(user => user.Id != id && user.Role == SystemRoles.SystemAdmin, token);
+    public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => database.Documents.AnyAsync(document => document.OwnerId == id, token);
+    public async Task<bool> HasAuthoredConfigurationAsync(Guid id, CancellationToken token) =>
+        await database.AgentVersions.AnyAsync(version => version.UpdatedByUserId == id, token) ||
+        await database.KnowledgeSources.AnyAsync(source => source.UpdatedByUserId == id, token);
     public async Task DeleteAsync(AppUser user, CancellationToken token)
     {
         await database.Chats.Where(chat => chat.UserId == user.Id).ExecuteDeleteAsync(token);

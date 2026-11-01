@@ -172,7 +172,7 @@ public sealed class ConcurrentGenerationTests
         });
         var vectors = new VectorInvoker();
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
-        var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()), handler, client);
+        var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
         Task<string> Run(string name) => conversation
             ? Chat(name) : pipeline.QueryDocumentsAsync("question", [new(name + ".txt", name + " context")], timeout.Token);
         async Task<string> Chat(string name)
@@ -204,7 +204,12 @@ public sealed class ConcurrentGenerationTests
         Content = new StringContent(value, Encoding.UTF8, "application/json")
     };
     private static ChatService Service(State state, FakeGenerator generator) => new(state, generator,
-        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments());
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess());
+
+    private sealed class AllowedScope : doc_reader.Application.Contracts.IDocumentScopeValidator
+    {
+        public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token) => Task.CompletedTask;
+    }
 
     private sealed class ModelHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
@@ -225,13 +230,14 @@ public sealed class ConcurrentGenerationTests
                 CreateCollection => Create(),
                 DeleteCollection => new CollectionOperationResponse { Result = true },
                 UpsertPoints points => Upsert(points),
+                DeletePoints => new PointsOperationResponse { Result = new UpdateResult { Status = UpdateStatus.Completed } },
                 QueryPoints => Query(),
                 _ => throw new InvalidOperationException("Unexpected vector operation: " + method.Name)
             };
             return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
         }
-        private CollectionOperationResponse Create() { _exists = true; _points = []; IndexBuilds++; return new() { Result = true }; }
-        private PointsOperationResponse Upsert(UpsertPoints points) { _points = points.Points.ToArray(); return new() { Result = new UpdateResult { Status = UpdateStatus.Completed } }; }
+        private CollectionOperationResponse Create() { _exists = true; _points = []; return new() { Result = true }; }
+        private PointsOperationResponse Upsert(UpsertPoints points) { _points = points.Points.ToArray(); IndexBuilds++; return new() { Result = new UpdateResult { Status = UpdateStatus.Completed } }; }
         private QueryResponse Query()
         {
             var result = new QueryResponse();

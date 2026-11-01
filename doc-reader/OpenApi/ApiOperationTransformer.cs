@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using doc_reader.Api.Fixtures;
 
 namespace doc_reader.Api.OpenApi;
 
@@ -28,6 +29,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         var unsafeRequest = context.Description.HttpMethod is not ("GET" or "HEAD" or "OPTIONS");
         var hasBody = context.Description.ParameterDescriptions.Any(parameter => parameter.Source == BindingSource.Body);
         var roles = metadata.OfType<IAuthorizeData>().Select(value => value.Roles).Where(value => !string.IsNullOrEmpty(value)).ToArray();
+        var policies = metadata.OfType<IAuthorizeData>().Select(value => value.Policy).Where(value => !string.IsNullOrEmpty(value)).ToArray();
         var requirement = new OpenApiSecurityRequirement();
         if (authorized) requirement[new OpenApiSecuritySchemeReference(SessionScheme, document)] = [];
         if (unsafeRequest)
@@ -37,12 +39,39 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         }
         operation.Security = requirement.Count == 0 ? [] : [requirement];
         if (roles.Length > 0) operation.Description = $"Требуется роль: {string.Join(", ", roles)}.";
+        if (policies.Length > 0)
+        {
+            var allowed = doc_reader.Domain.Authorization.SystemRoles.All.Where(role => policies.All(policy =>
+                doc_reader.Application.Authorization.Permissions.Allows(role, policy!)) &&
+                roles.All(requirement => requirement!.Split(',').Contains(role)));
+            operation.Description = $"Требуется разрешение: {string.Join(", ", policies)}; роли: {string.Join(", ", allowed)}. Роль не предоставляет автоматический доступ к чужим ресурсам.";
+        }
 
         operation.Responses ??= new OpenApiResponses();
         var errors = new HashSet<int> { 500 };
+        var fixture = metadata.OfType<FixtureEndpointAttribute>().SingleOrDefault();
+        if (fixture is not null)
+        {
+            operation.OperationId = fixture.OperationId;
+            operation.Description += " ЗАГЛУШКА: бизнес-логика НЕ РЕАЛИЗОВАНА. При API_FIXTURES_ENABLED=true возвращает статические фикстуры без сохранения данных; иначе 501/not_implemented. Назначения отдельных ресурсов не моделируются. ";
+            operation.Extensions ??= new Dictionary<string, IOpenApiExtension>();
+            operation.Extensions["x-implementation"] = new JsonNodeExtension(JsonValue.Create("fixture")!);
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "X-Fixture-Scenario",
+                In = ParameterLocation.Header,
+                Description = "Необязательный ID сценария этой операции, например Agents_List.empty. Неизвестный или чужой сценарий — 400.",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+            });
+            errors.Add(501);
+            errors.UnionWith(ApiFixtureResponses.StatusCodes(fixture.OperationId).Where(status => status >= 400));
+        }
         if (unsafeRequest || context.Description.ParameterDescriptions.Any(parameter => parameter.Source != BindingSource.Services)) errors.Add(400);
         if (authorized) errors.Add(401);
-        if (roles.Length > 0) errors.Add(403);
+        if (authorized || action.ControllerName == "Auth") errors.Add(403);
+        if (action.ControllerName == "Users" && action.ActionName is "GetChats" or "GetMessages")
+            operation.Description += " История доступна только владельцу; чужая история скрывается через 404, включая запросы администратора.";
         if (hasBody) errors.UnionWith([413, 415]);
         foreach (var status in operation.Responses.Keys.Where(key => int.TryParse(key, out var code) && code >= 400))
             errors.Add(int.Parse(status, CultureInfo.InvariantCulture));
@@ -94,9 +123,49 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         if (pageType is not null) DescribePagination(operation, pageType);
         if (action.ControllerName == "Chats" && action.ActionName == "CreateChat")
             operation.Responses["201"].Headers!["Location"] = Header("URL созданного диалога.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        if (action.ControllerName == "AgentChats" && action.ActionName == "Create")
+        {
+            operation.Responses["201"].Headers!["Location"] = Header("Маршрут карточки созданного диалога, доступный только владельцу с текущим назначением на агента.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+            operation.Description += " Диалог сохраняется за текущим пользователем с последней активной назначенной версией агента. Исполнение агента остаётся отдельным сценарием.";
+        }
+        if (action.ControllerName == "AdminAgents")
+        {
+            operation.Description += " Только admin. Изменение добавляет неизменяемую версию; прежние диалоги сохраняют свою привязку. Чтение версии проверяет одновременно agentId и versionId. DELETE без диалогов удаляет версии/назначения с атомарным аудитом; при наличии диалогов — 409/conflict.";
+            if (action.ActionName == "Create") operation.Responses["201"].Headers!["Location"] =
+                Header("URL карточки созданного агента.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        }
+        if (action.ControllerName == "AdminKnowledgeSources")
+        {
+            operation.Description += " Роль и текущее прямое/групповое назначение обязательны, в том числе для admin; выборка фильтруется до пагинации. Метаданные не изменяют ACL. Создание и выдача ACL — полномочия admin; источник без собственного назначения после создания может быть недоступен создателю по GET. Удаление только admin с назначением и без ссылок документов/версий/заданий; иначе 409/conflict. Изменения и аудит атомарны.";
+            if (action.ActionName == "Create") operation.Responses["201"].Headers!["Location"] = Header("URL карточки; для GET требуется назначение на источник.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        }
+        if (action.ControllerName is "AdminGroups" or "AdminRoles")
+        {
+            operation.Description += " Только admin с актуальной ролью; список фильтруется до пагинации. Группы упорядочены по id, роли — по id ASC. Переименование не меняет членство или ACL; членство меняется отдельной командой. Группа с ресурсными назначениями не удаляется (409), иначе удаляются группа и членство с атомарным аудитом. Справочник ролей доступен только для чтения; одинаковые отображаемые имена групп не заменяют UUID и не объединяют группы.";
+            if (action.ControllerName == "AdminGroups" && action.ActionName == "Create") operation.Responses["201"].Headers!["Location"] = Header("URL созданной группы.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        }
+        if (action.ControllerName is "Jobs" or "AdminJobs")
+        {
+            operation.Description += " Admin/knowledge_admin с актуальным прямым/групповым назначением источника и текущей связью документа. ACL применяется до пагинации; метаданные задания не дают читать документ. Закрытый/неизвестный ID — 404. Постановка требует включённых документа/источника и сохранённых фрагментов; knowledgeSourceId необязателен только при одном доступном источнике, неоднозначность — 409. Retry создаёт новую попытку только для последнего failed; активное задание — 409. Очередь и аудит атомарны; фоновый обработчик пока не подключён, 202 не означает завершённую индексацию.";
+            if (action.ControllerName == "AdminJobs") operation.Responses["202"].Headers!["Location"] = Header("URL карточки поставленного задания; чтение требует актуального назначения источника.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
+        }
         if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });
+
+        if (action.ControllerName == "Documents" && action.ActionName == "Download")
+        {
+            var success = operation.Responses["200"];
+            success.Content!["application/octet-stream"].Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" };
+            success.Headers!["Content-Disposition"] = Header("attachment; безопасное имя файла без каталогов.", new OpenApiSchema { Type = JsonSchemaType.String });
+            success.Headers["X-Content-Type-Options"] = Header("nosniff", new OpenApiSchema { Type = JsonSchemaType.String });
+            operation.Description += " Исходные байты зарегистрированного документа; повторная проверка прав и хэша перед выдачей. Закрытый/отсутствующий/изменённый файл — 404/not_found; недоступное хранилище — 503/service_unavailable. Кэширование, Range и условная выдача без повторной авторизации не используются.";
+        }
+        if (action.ControllerName == "AgentChats" && action.ActionName == "Export")
+        {
+            operation.Responses["200"].Headers!["Content-Disposition"] = Header("attachment; chat-{chatId}.txt, UTF-8.", new OpenApiSchema { Type = JsonSchemaType.String });
+            operation.Description += " Полная разрешённая история проверяется до начала ответа. Отзыв документа — 403/access_denied, чужой/недоступный диалог — 404/not_found. Выдаётся text/plain как attachment, без кэширования.";
+        }
 
         if (action.ControllerName == "Query" && action.ActionName == "Query")
             operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
@@ -109,10 +178,11 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
                 "Accept: application/x-ndjson включает поток JSON-строк: delta (content), затем completed (message). " +
                 "После начала потока ошибка передаётся событием error (error с requestId), HTTP-статус остаётся 200. " +
                 "До начала потока ошибки возвращаются как application/problem+json. Незавершённый поток без completed означает прерывание; POST автоматически не повторять. " +
-                "История содержит также pending/failed; при прерывании сохраняется полученная часть ответа.";
+                "История содержит также pending/failed; при прерывании часть ответа сохраняется только при действующем доступе.";
             operation.Parameters.Add(new OpenApiParameter
             {
-                Name = "Accept", In = ParameterLocation.Header,
+                Name = "Accept",
+                In = ParameterLocation.Header,
                 Description = "application/x-ndjson для потоковой выдачи; application/json для полного ответа.",
                 Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = [JsonValue.Create("application/json")!, JsonValue.Create("application/x-ndjson")!] }
             });
@@ -129,6 +199,11 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
                 }
             };
         }
+        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))
+            operation.Description += " Сессия, роль и доступ к документам проверяются перед поиском/моделью и выдачей результата. " +
+                "Отзыв доступа — 403/access_denied до начала ответа; после начала потока — событие error/access_denied без новых токенов. Уже отправленные данные нельзя отозвать.";
+        if (action.ControllerName == "AgentMessages" && action.ActionName == "Send")
+            operation.Description = "Синхронный полный JSON сохранённого assistant. Используются закреплённые модель/инструкции/параметры и источники версии. Настройки тела не заменяют конфигурацию. Текущий ACL, роль, сессия и документы проверяются до поиска/модели и после генерации; отзыв — 403/access_denied без текста, ошибка модели — 503/chat_generation_failed. Инструменты не исполняются; responseFormat передаётся как инструкция, без гарантии структурированного вывода.";
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
     }
@@ -163,6 +238,8 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             cursor ? ApiSchemaTransformer.MessageIdSchema() : new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "0" });
         operation.Description += cursor
             ? " История выбирается по убыванию ID, выдаётся по возрастанию ID внутри страницы."
+            : operation.OperationId?.StartsWith("Documents_", StringComparison.Ordinal) == true ? " Документы: id ASC; права фильтруются до пагинации."
+            : operation.OperationId?.StartsWith("Agents_", StringComparison.Ordinal) == true ? " Агенты: id ASC; текущие права и активность последней версии фильтруются до пагинации."
             : " Пользователи: createdAtUtc ASC, id ASC; диалоги: updatedAtUtc DESC, id ASC.";
         operation.Description += " Тело — массив без обёртки и totalCount. Пустые и повторные параметры пагинации отклоняются с 400/validation_failed.";
     }
@@ -184,13 +261,14 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
     {
         400 => "Ошибочный JSON/параметры (invalid_request, validation_failed), CSRF (invalid_csrf_token) или отсутствие документов (no_readable_documents для запросов к модели).",
         401 => "Нужна действующая сессия (authentication_required) или неверные учётные данные (invalid_credentials для login).",
-        403 => "Недостаточно прав (access_denied); удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
-        404 => "Ресурс не найден или недоступен пользователю: chat_not_found / user_not_found.",
+        403 => "Недостаточно прав (access_denied); для защищённых API и /api/auth/* также возвращается при HTTP и AUTH_REQUIRE_HTTPS=true; удаление своего аккаунта запрещено (own_account_deletion_forbidden).",
+        404 => "Ресурс не найден или недоступен пользователю: not_found; прежние маршруты диалогов/аккаунтов используют chat_not_found / user_not_found.",
         409 => "Конфликт: username_already_exists / last_administrator.",
         413 => "Слишком большой запрос: request_too_large, если отклонение обработано HTTP-конвейером приложения.",
         415 => "Неподдерживаемый Content-Type: unsupported_media_type.",
         429 => "Лимит попыток входа: rate_limit_exceeded.",
-        503 => "Зависимости или генерация недоступны: dependencies_unavailable / chat_generation_failed / query_failed.",
+        501 => "Маршрут зарегистрирован, бизнес-логика не реализована и режим фикстур выключен: not_implemented.",
+        503 => "Хранилище, зависимости или генерация недоступны: service_unavailable / dependencies_unavailable / chat_generation_failed / query_failed.",
         _ => "Необработанная ошибка: internal_error. Stack trace и значения настроек клиенту не передаются."
     };
 }

@@ -16,6 +16,11 @@ catch (ApplicationConfigurationException exception)
     Environment.ExitCode = 1;
     return;
 }
+if (args.FirstOrDefault() == "documents")
+{
+    Environment.ExitCode = await doc_reader.Api.Commands.DocumentCommands.RunAsync(args[1..]);
+    return;
+}
 var builder = WebApplication.CreateBuilder(args);
 
 string connectionString;

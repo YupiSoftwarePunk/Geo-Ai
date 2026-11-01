@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - backend-prod
+      - deniska.plotnikov/backend-dev
 
 jobs:
   build-test-lint:
@@ -53,4 +54,76 @@ jobs:
         with:
           name: backend-http-contract-v1
           path: doc-reader.Tests/bin/Release/net10.0/HttpContract/
+          if-no-files-found: error
+
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10
+        ports:
+          - 6333/tcp
+          - 6334/tcp
+      postgres:
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        env:
+          POSTGRES_USER: audit
+          POSTGRES_DB: audit
+          # Synthetic credentials for this disposable CI service only.
+          POSTGRES_PASSWORD: migration-audit-only-password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U audit -d audit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      GEO_AI_TEST_POSTGRES: "Host=127.0.0.1;Port=${{ job.services.postgres.ports[5432] }};Database=audit;Username=audit;Password=migration-audit-only-password;Pooling=false"
+      GEO_AI_TEST_QDRANT_GRPC_PORT: "${{ job.services.qdrant.ports[6334] }}"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore backend solution
+        run: dotnet restore doc-reader.slnx
+
+      - name: Wait for isolated Qdrant
+        env:
+          QDRANT_TEST_HTTP_PORT: "${{ job.services.qdrant.ports[6333] }}"
+        run: |
+          for attempt in {1..60}; do
+            if curl --fail --silent "http://127.0.0.1:${QDRANT_TEST_HTTP_PORT}/healthz"; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+
+      - name: Test PostgreSQL migrations and document access
+        run: dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-restore --filter 'Category=PostgreSQL' --logger 'trx;LogFileName=postgres-migrations.trx'
+
+      - name: Verify full schema across PostgreSQL restart and recreation
+        shell: pwsh
+        run: ./doc-reader.Tests/scripts/smoke-schema.ps1 -Configuration Release
+
+      - name: Upload PostgreSQL test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-migration-test-results
+          path: '**/TestResults/postgres-migrations.trx'
+          if-no-files-found: error
+
+      - name: Upload schema acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-schema-acceptance
+          path: |
+            **/TestResults/schema-*.trx
+            **/TestResults/be03-schema-*.json
           if-no-files-found: error

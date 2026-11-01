@@ -13,6 +13,8 @@ public sealed class ChatMessage
     public string[] Sources { get; set; } = Array.Empty<string>();
     public ChatMessageStatus Status { get; set; }
     public string? Error { get; set; }
+    public bool DocumentAccessTracked { get; set; }
+    public ICollection<MessageDocumentReference> DocumentReferences { get; set; } = new List<MessageDocumentReference>();
 }
 
 public enum ChatMessageRole

@@ -1,0 +1,25 @@
+using doc_reader.Domain.Entities;
+
+namespace doc_reader.Application.Models;
+
+public sealed record DocumentFragmentSnapshot(string Text, int? Page = null, string? Section = null);
+
+public sealed record DocumentContentSnapshot(string Text, string ContentHash, string FileName, string MediaType,
+    long SizeBytes, DateTime ModifiedAtUtc, string ExtractionKey, IReadOnlyList<DocumentFragmentSnapshot> Fragments)
+{
+    public void ApplyTo(Document document)
+    {
+        document.ContentHash = ContentHash; document.FileName = FileName; document.MediaType = MediaType;
+        document.SizeBytes = SizeBytes; document.ModifiedAtUtc = ModifiedAtUtc; document.ExtractionKey = ExtractionKey;
+        document.Fragments = Fragments.Select((fragment, ordinal) => new DocumentFragment
+        {
+            DocumentId = document.Id,
+            Ordinal = ordinal,
+            Text = fragment.Text,
+            Page = fragment.Page,
+            Section = fragment.Section,
+            ContentHash = ContentHash,
+            ExtractionKey = ExtractionKey
+        }).ToList();
+    }
+}

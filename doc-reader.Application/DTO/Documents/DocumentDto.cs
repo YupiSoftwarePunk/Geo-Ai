@@ -4,16 +4,16 @@ namespace doc_reader.Application.DTO.Documents;
 
 public sealed record DocumentResponse(
     Guid Id,
-    string FileName,
+    string? FileName,
     string SourceFileId,
-    string MediaType,
-    long SizeBytes,
-    DateTimeOffset ModifiedAtUtc,
+    string? MediaType,
+    long? SizeBytes,
+    DateTimeOffset? ModifiedAtUtc,
     Guid OwnerId,
     string? Version,
     string ContentHash,
     bool IsEnabled,
-    ProcessingStatus Status,
+    ProcessingStatus? Status,
     Guid? LastJobId,
     IReadOnlyList<ProcessingIssue> Warnings,
     ProcessingIssue? Failure);
@@ -27,4 +27,5 @@ public sealed record RegisterDocumentRequest(
     AccessPolicy Access);
 
 public sealed record SetDocumentEnabledRequest(bool IsEnabled);
-public sealed record SetDocumentAccessRequest(AccessPolicy Access);
+public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
+public sealed record SetDocumentSourcesRequest([System.ComponentModel.DataAnnotations.Required] IReadOnlyList<Guid> KnowledgeSourceIds);

@@ -13,7 +13,8 @@ using doc_reader.Infrastructure.Configuration;
 
 using doc_reader.Application.Contracts;
 using doc_reader.Api.Authentication;
-using Microsoft.AspNetCore.HttpOverrides;
+using doc_reader.Application.Authorization;
+using doc_reader.Api.Filters;
 
 namespace doc_reader.Api.Configuration;
 
@@ -21,39 +22,40 @@ public static class DependencyInjection
 {
     public static void AddBackend(this WebApplicationBuilder builder, string connectionString, BackendOptions backendOptions, HealthProbeOptions healthProbes)
     {
-        var trustedProxyNetworks = builder.Configuration["TRUSTED_PROXY_NETWORKS"];
-        if (!string.IsNullOrWhiteSpace(trustedProxyNetworks))
-        {
-            var networks = new List<System.Net.IPNetwork>();
-            foreach (var network in trustedProxyNetworks.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (!System.Net.IPNetwork.TryParse(network, out var parsed))
-                    throw new ApplicationConfigurationException("TRUSTED_PROXY_NETWORKS must contain comma-separated IP networks in CIDR notation. Configuration value omitted.");
-                networks.Add(parsed);
-            }
-            if (networks.Count == 0)
-                throw new ApplicationConfigurationException("TRUSTED_PROXY_NETWORKS must contain at least one IP network. Configuration value omitted.");
-            builder.Services.Configure<ForwardedHeadersOptions>(options =>
-            {
-                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-                options.ForwardLimit = 1;
-                options.RequireHeaderSymmetry = true;
-                options.KnownProxies.Clear();
-                options.KnownIPNetworks.Clear();
-                foreach (var network in networks) options.KnownIPNetworks.Add(network);
-            });
-        }
+        builder.Services.AddBackendForwardedHeaders(builder.Configuration);
         builder.Services.AddInfrastructure(connectionString, backendOptions, healthProbes);
         builder.Services.AddSingleton(new ChatHistoryOptions(backendOptions.Rag.HistoryMessages));
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
         builder.Services.AddScoped<QueryService>();
         builder.Services.AddScoped<ChatService>();
         builder.Services.AddSingleton(backendOptions.Pagination);
-        builder.Services.AddControllers(options => options.Filters.Add<PaginationValidationFilter>()).AddApiErrors();
+        builder.Services.AddControllers(options =>
+        {
+            options.Filters.Add<PaginationValidationFilter>();
+            options.Filters.Add<DocumentLinksFilter>();
+        }).AddApiErrors();
         builder.Services.AddBackendOpenApi();
+        builder.Services.AddSingleton(new doc_reader.Api.Fixtures.ApiFixtureOptions(builder.Configuration.GetValue<bool>("API_FIXTURES_ENABLED")));
+        builder.Services.AddSingleton<doc_reader.Api.Fixtures.ApiFixtureResponses>();
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
+        builder.Services.AddSingleton(backendOptions.Sessions);
+        builder.Services.AddSingleton(backendOptions.LoginProtection);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddScoped<GroupMembershipService>();
+        builder.Services.AddScoped<IdentityCatalogService>();
+        builder.Services.AddScoped<UserRoleService>();
+        builder.Services.AddScoped<AgentConfigurationService>();
+        builder.Services.AddScoped<AgentChatService>();
+        builder.Services.AddScoped<AgentMessageService>();
+        builder.Services.AddSingleton<doc_reader.Api.Serialization.AgentChatExportWriter>();
+        builder.Services.AddScoped<KnowledgeSourceService>();
+        builder.Services.AddScoped<ProcessingJobService>();
+        builder.Services.AddScoped<DocumentCatalogService>();
+        builder.Services.AddScoped<DocumentDownloadService>();
+        builder.Services.AddScoped<AuditService>();
+        builder.Services.AddScoped<DepartmentService>();
         builder.Services.AddDataProtection().SetApplicationName("doc-reader")
             .PersistKeysToFileSystem(new DirectoryInfo(backendOptions.Storage.KeyPath));
         builder.Services.AddAntiforgery(options =>
@@ -61,6 +63,7 @@ public static class DependencyInjection
             options.HeaderName = "X-CSRF-TOKEN";
             options.Cookie.Name = "doc-reader.csrf";
             options.Cookie.SameSite = SameSiteMode.Strict;
+            options.Cookie.SecurePolicy = backendOptions.RequireHttps ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         });
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
         {
@@ -70,20 +73,21 @@ public static class DependencyInjection
             options.Cookie.SecurePolicy = backendOptions.RequireHttps
                 ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
             options.SlidingExpiration = false;
-            options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.ExpireTimeSpan = backendOptions.Sessions.Lifetime;
             options.Events.OnRedirectToLogin = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AuthenticationRequired);
             options.Events.OnRedirectToAccessDenied = context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.AccessDenied);
             options.Events.OnValidatePrincipal = CookieSessionValidation.ValidateAsync;
         });
-        builder.Services.AddAuthorization(options => options.FallbackPolicy =
-            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        builder.Services.AddOptions<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme)
+            .Configure<TimeProvider>((options, clock) => options.TimeProvider = clock);
+        builder.Services.AddBackendAuthorization();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
             options.OnRejected = async (context, _) => await ApiErrors.WriteAsync(context.HttpContext, ApiErrors.RateLimitExceeded);
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = backendOptions.LoginProtection.RatePermitLimit, Window = backendOptions.LoginProtection.RateWindow, QueueLimit = 0 }));
         });
 
     }

@@ -1,4 +1,5 @@
 using doc_reader.Api.Pagination;
+using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using doc_reader.Api.Errors;
@@ -12,7 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace doc_reader.Api.Controllers;
 
-[ApiController, Authorize(Roles = "admin"), Route("api/users")]
+[ApiController, Authorize(Policy = Permissions.ManageUsers), Route("api/users")]
 public sealed class UsersController(AccountService accounts) : ControllerBase
 {
     [HttpGet]
@@ -71,6 +72,8 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
             DeleteAccountResult.NotFound => ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound),
             DeleteAccountResult.OwnAccount => ApiErrors.ToResult(HttpContext, ApiErrors.OwnAccountDeletion),
             DeleteAccountResult.LastAdministrator => ApiErrors.ToResult(HttpContext, ApiErrors.LastAdministrator),
+            DeleteAccountResult.OwnedDocuments => ApiErrors.ToResult(HttpContext, ApiErrors.UserOwnsDocuments),
+            DeleteAccountResult.AuthoredConfiguration => ApiErrors.ToResult(HttpContext, ApiErrors.UserHasConfigurationHistory),
             _ => throw new InvalidOperationException("Unknown account deletion result.")
         };
 }

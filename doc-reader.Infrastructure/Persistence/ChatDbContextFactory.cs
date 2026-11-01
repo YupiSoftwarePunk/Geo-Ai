@@ -12,7 +12,8 @@ public sealed class ChatDbContextFactory : IDesignTimeDbContextFactory<ChatDbCon
         var configuration = new ConfigurationManager();
         configuration.AddEnvironmentVariables();
         configuration.AddCommandLine(args);
-        SecretConfiguration.AddSecretFiles(configuration);
+        // Migration tooling needs only the database secret, not bootstrap or TLS secrets.
+        SecretConfiguration.AddSecretFile(configuration, "ConnectionStrings:ChatDatabase");
         return new ChatDbContext(new DbContextOptionsBuilder<ChatDbContext>()
             .UseNpgsql(DatabaseConfiguration.GetConnectionString(configuration))
             .Options);

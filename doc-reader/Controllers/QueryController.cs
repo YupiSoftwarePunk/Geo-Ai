@@ -1,4 +1,5 @@
 using doc_reader.Api.Errors;
+using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Exceptions;
@@ -8,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace doc_reader.Api.Controllers;
 
-[ApiController, Authorize, Route("query")]
+[ApiController, Authorize(Policy = Permissions.UseOwnChats), Route("query")]
 public sealed class QueryController(QueryService queries, ILogger<QueryController> logger) : ControllerBase
 {
     [HttpPost]
@@ -20,6 +21,10 @@ public sealed class QueryController(QueryService queries, ILogger<QueryControlle
         try
         {
             return Ok(await queries.QueryAsync(request.Prompt!, request.UseDocuments, cancellationToken));
+        }
+        catch (ResourceAccessDeniedException)
+        {
+            return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied);
         }
         catch (NoReadableDocumentsException)
         {

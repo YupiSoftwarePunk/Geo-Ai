@@ -225,13 +225,12 @@ VALUES (9007199254740993, '$($userChat.id)', 'User', 'large-id', now(), false, 0
     if ($nextCursor -cne '9223372036854775807') { throw 'Int64 cursor was truncated.' }
     $largeOlder = (Invoke-CheckedApi "/api/chats/$($userChat.id)/messages?limit=1&beforeMessageId=$nextCursor" 200 GET $null $regularSession).Content | ConvertFrom-Json
     if ($largeOlder[0].id -isnot [string] -or $largeOlder[0].id -cne '9007199254740993') { throw 'Int64 cursor did not fetch the earlier row.' }
-    $adminLarge = (Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages?limit=1").Content | ConvertFrom-Json
-    if ($adminLarge[0].id -cne '9223372036854775807') { throw 'Admin history changed the Int64 ID.' }
-    Invoke-CheckedApi "/api/users/$($user.id)/chats" | Out-Null
-    Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages" | Out-Null
+    Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages?limit=1" 404 | Out-Null
+    Invoke-CheckedApi "/api/users/$($user.id)/chats" 404 | Out-Null
+    Invoke-CheckedApi "/api/users/$($user.id)/chats/$($userChat.id)/messages" 404 | Out-Null
     Invoke-CheckedApi '/query' 400 POST @{ prompt = ' '; useDocuments = $false } | Out-Null
-    $noDocuments = Invoke-CheckedApi '/query' 400 POST @{ prompt = 'hello'; useDocuments = $true }
-    if ((Get-ResponseJson $noDocuments).supportedExtensions -notcontains '.txt') { throw 'Document query contract changed.' }
+    $deniedDocuments = Invoke-CheckedApi '/query' 403 POST @{ prompt = 'hello'; useDocuments = $true }
+    if ((Get-ResponseJson $deniedDocuments).code -ne 'access_denied') { throw 'Unscoped documents must not be disclosed.' }
     $modelFailure = Invoke-CheckedApi '/query' 503 POST @{ prompt = 'hello'; useDocuments = $false }
     # PowerShell can treat application/problem+json as binary content.
     $problemText = if ($modelFailure.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($modelFailure.Content) } else { $modelFailure.Content }

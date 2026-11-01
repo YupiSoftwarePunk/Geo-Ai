@@ -9,6 +9,8 @@ public static class ApiErrors
     public sealed record Definition(int Status, string Code, string Title);
 
     public static readonly Definition InvalidRequest = new(400, "invalid_request", "Некорректный запрос.");
+    public static readonly Definition UserOwnsDocuments = new(409, "user_owns_documents", "Перед удалением пользователя необходимо передать владение документами.");
+    public static readonly Definition UserHasConfigurationHistory = new(409, "user_has_configuration_history", "Пользователь указан автором сохранённой конфигурации. Удаление требует согласованной политики хранения истории.");
     public static readonly Definition ValidationFailed = new(400, "validation_failed", "Проверьте поля запроса.");
     public static readonly Definition InvalidCsrfToken = new(400, "invalid_csrf_token", "Недействительный токен защиты запроса. Обновите страницу.");
     public static readonly Definition NoReadableDocuments = new(400, "no_readable_documents", "No readable documents were found in the documents directory.");
@@ -27,6 +29,7 @@ public static class ApiErrors
     public static readonly Definition UnsupportedMediaType = new(415, "unsupported_media_type", "Формат тела запроса не поддерживается.");
     public static readonly Definition RateLimitExceeded = new(429, "rate_limit_exceeded", "Слишком много запросов. Повторите позже.");
     public static readonly Definition InternalError = new(500, "internal_error", "Не удалось выполнить запрос.");
+    public static readonly Definition NotImplemented = new(501, "not_implemented", "Маршрут зарегистрирован; бизнес-логика ещё не реализована. Для тестовых ответов включите API_FIXTURES_ENABLED.");
     public static readonly Definition ServiceUnavailable = new(503, "service_unavailable", "Сервис временно недоступен.");
     public static readonly Definition ChatGenerationFailed = new(503, "chat_generation_failed", "The chat message could not be completed.");
     public static readonly Definition QueryFailed = new(503, "query_failed", "The document query could not be completed.");
@@ -46,6 +49,7 @@ public static class ApiErrors
         415 => UnsupportedMediaType,
         429 => RateLimitExceeded,
         500 => InternalError,
+        501 => NotImplemented,
         503 => ServiceUnavailable,
         _ => new(status, "http_error", "Не удалось выполнить HTTP-запрос.")
     };

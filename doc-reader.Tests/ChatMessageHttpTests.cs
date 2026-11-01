@@ -1,4 +1,5 @@
 using doc_reader.Api.Errors;
+using doc_reader.Api.Authentication;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Options;
 using System.Net;
@@ -27,6 +28,7 @@ namespace doc_reader.Tests;
 
 public sealed class ChatMessageHttpTests
 {
+    private static readonly Guid DocumentId = Guid.Parse("10000000-0000-0000-0000-000000000001");
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -88,6 +90,10 @@ public sealed class ChatMessageHttpTests
             Assert.Equal("answer", message.GetProperty("content").GetString());
             Assert.Equal(JsonValueKind.String, message.GetProperty("id").ValueKind);
             Assert.Equal("test.txt", message.GetProperty("sources")[0].GetString());
+            var link = Assert.Single(message.GetProperty("documentLinks").EnumerateArray());
+            Assert.Equal(DocumentId, link.GetProperty("documentId").GetGuid());
+            Assert.Equal("test.txt", link.GetProperty("fileName").GetString());
+            Assert.Equal($"/api/documents/{DocumentId}/download", link.GetProperty("downloadUrl").GetString());
             Assert.Equal(1, message.GetProperty("documentsSearched").GetInt32());
             Assert.Equal("answer", state.Messages[1].Content);
             Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Completed, state.Messages[1].Status);
@@ -97,8 +103,10 @@ public sealed class ChatMessageHttpTests
         finally { finish.TrySetResult(); }
     }
 
-    [Fact]
-    public async Task StreamingFailurePreservesPartialReplyAndReportsRequestId()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingFailurePreservesPartialReplyAndReportsRequestId(bool useDocuments)
     {
         await using var app = await StartAsync();
         using var client = app.GetTestClient();
@@ -110,7 +118,7 @@ public sealed class ChatMessageHttpTests
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/chats/{chat.Id}/messages")
         {
-            Content = JsonContent.Create(new { prompt = "hello", useDocuments = false })
+            Content = JsonContent.Create(new { prompt = "hello", useDocuments })
         };
         request.Headers.Accept.ParseAdd("application/x-ndjson");
         request.Headers.Add("X-Request-ID", "stream-failure-test");
@@ -127,6 +135,7 @@ public sealed class ChatMessageHttpTests
         var stored = app.Services.GetRequiredService<State>().Messages[1];
         Assert.Equal("часть ответа", stored.Content);
         Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Failed, stored.Status);
+        Assert.Equal(useDocuments ? new[] { DocumentId } : [], stored.DocumentReferences.Select(reference => reference.DocumentId).ToArray());
     }
 
     [Fact]
@@ -148,6 +157,56 @@ public sealed class ChatMessageHttpTests
             cancellation.Token, (_, _) => Task.CompletedTask));
         var stored = app.Services.GetRequiredService<State>().Messages[1];
         Assert.Equal("partial", stored.Content);
+        Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Failed, stored.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingRevocationBlocksFurtherDeltasAndDiscardsStoredPartial(bool afterFirstDelta)
+    {
+        var access = new RevocableAccess();
+        await using var app = await StartAsync(access);
+        using var client = app.GetTestClient();
+        var chat = await CreateChatAsync(client);
+        app.Services.GetRequiredService<FakeGenerator>().OnStream = async (onDelta, token) =>
+        {
+            if (afterFirstDelta) await onDelta("allowed prefix", token);
+            access.Allowed = false;
+            await onDelta("revoked private content", token);
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/chats/{chat.Id}/messages")
+        {
+            Content = JsonContent.Create(new { prompt = "hello", useDocuments = false })
+        };
+        request.Headers.Accept.ParseAdd("application/x-ndjson");
+        request.Headers.Add("X-Request-ID", "stream-revocation");
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("revoked private content", body);
+        if (afterFirstDelta)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
+            var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(2, lines.Length);
+            using var delta = JsonDocument.Parse(lines[0]);
+            Assert.Equal("allowed prefix", delta.RootElement.GetProperty("content").GetString());
+            using var error = JsonDocument.Parse(lines[1]);
+            Assert.Equal("error", error.RootElement.GetProperty("type").GetString());
+            Assert.Equal("access_denied", error.RootElement.GetProperty("error").GetProperty("code").GetString());
+            Assert.Equal("stream-revocation", error.RootElement.GetProperty("error").GetProperty("requestId").GetString());
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            using var error = JsonDocument.Parse(body);
+            Assert.Equal("access_denied", error.RootElement.GetProperty("code").GetString());
+        }
+        var stored = app.Services.GetRequiredService<State>().Messages[1];
+        Assert.Empty(stored.Content);
+        Assert.Empty(stored.Sources);
         Assert.Equal(doc_reader.Domain.Entities.ChatMessageStatus.Failed, stored.Status);
     }
 
@@ -233,20 +292,21 @@ public sealed class ChatMessageHttpTests
         return (await response.Content.ReadFromJsonAsync<ChatSummaryResponse>())!;
     }
 
-    internal static async Task<WebApplication> StartAsync()
+    internal static async Task<WebApplication> StartAsync(IGenerationAccessValidator? access = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Services.AddControllers().AddApplicationPart(typeof(ChatsController).Assembly).AddApiErrors();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization();
+        builder.Services.AddBackendAuthorization();
         builder.Services.AddSingleton<State>();
         builder.Services.AddSingleton<IChatStore>(provider => provider.GetRequiredService<State>());
         builder.Services.AddSingleton<ICurrentUser>(provider => provider.GetRequiredService<State>());
+        builder.Services.AddSingleton<IGenerationAccessValidator>(access ?? new AllowGenerationAccess());
         builder.Services.AddSingleton<FakeGenerator>();
         builder.Services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<FakeGenerator>());
-        builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments { Documents = [new("test.txt", "test document")] });
+        builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments { Documents = [new("test.txt", "test document", DocumentId)] });
         builder.Services.AddSingleton(new ChatHistoryOptions(12));
         builder.Services.AddSingleton(PaginationOptions.Default);
         builder.Services.AddScoped<ChatService>();
@@ -263,10 +323,20 @@ public sealed class ChatMessageHttpTests
         return app;
     }
 
+    private sealed class RevocableAccess : IGenerationAccessValidator
+    {
+        internal bool Allowed { get; set; } = true;
+        public Task ValidateAsync(Guid userId, Guid sessionId, Guid? chatId, CancellationToken token) =>
+            Allowed ? Task.CompletedTask : throw new doc_reader.Application.Exceptions.ResourceAccessDeniedException();
+        public Task ValidateAgentAsync(Guid userId, Guid sessionId, Guid chatId, Guid versionId, CancellationToken token) =>
+            ValidateAsync(userId, sessionId, chatId, token);
+    }
+
     private sealed class TestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(
-            AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "test")], "test")), "test")));
+            AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(ClaimTypes.Name, "test"), new Claim(ClaimTypes.Role, "user")], "test")), "test")));
     }
 }

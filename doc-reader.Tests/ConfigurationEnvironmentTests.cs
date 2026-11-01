@@ -16,13 +16,18 @@ public sealed class ConfigurationEnvironmentTests : IDisposable
     private const string ProcessConnection = "Host=localhost;Database=from_process;Username=audit";
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "geo-ai-config-tests-" + Guid.NewGuid());
     private readonly string _previousDirectory = Directory.GetCurrentDirectory();
-    private readonly string? _previousValue = Environment.GetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey);
+    private readonly Dictionary<string, string?> _previousValues = new[]
+    {
+        DatabaseConfiguration.EnvironmentKey, "ConnectionStrings:ChatDatabase",
+        DatabaseConfiguration.EnvironmentKey + "_FILE", "ConnectionStrings:ChatDatabase_FILE",
+        "INITIAL_ADMIN_PASSWORD_FILE", "Kestrel__Certificates__Default__Password_FILE"
+    }.ToDictionary(key => key, Environment.GetEnvironmentVariable);
 
     public ConfigurationEnvironmentTests()
     {
         Directory.CreateDirectory(_directory);
         Directory.SetCurrentDirectory(_directory);
-        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey, null);
+        foreach (var key in _previousValues.Keys) Environment.SetEnvironmentVariable(key, null);
     }
 
     [Fact]
@@ -94,6 +99,69 @@ public sealed class ConfigurationEnvironmentTests : IDisposable
     }
 
     [Fact]
+    public void DatabaseSecretFileIsSharedByRuntimeAndDesignTimeWithoutChangingEnvironment()
+    {
+        File.WriteAllText("database-secret", FileConnection + "\r\n");
+        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey, ProcessConnection);
+        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey + "_FILE", Path.Combine(_directory, "database-secret"));
+        var runtimeConfiguration = new ConfigurationManager();
+        runtimeConfiguration.AddEnvironmentVariables();
+        SecretConfiguration.AddSecretFiles(runtimeConfiguration);
+
+        using var database = new ChatDbContextFactory().CreateDbContext([]);
+        Assert.Equal(FileConnection, DatabaseConfiguration.GetConnectionString(runtimeConfiguration));
+        Assert.Equal(FileConnection, database.Database.GetConnectionString());
+        Assert.Equal(ProcessConnection, Environment.GetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey));
+    }
+
+    [Fact]
+    public void DotenvCanSelectDatabaseSecretFile()
+    {
+        File.WriteAllText("database-secret", FileConnection);
+        File.WriteAllText(".env", $"{DatabaseConfiguration.EnvironmentKey}_FILE=database-secret\n");
+        using var database = new ChatDbContextFactory().CreateDbContext([]);
+        Assert.Equal(FileConnection, database.Database.GetConnectionString());
+    }
+
+    [Fact]
+    public void CommandLineCanOverrideSecretFileReferenceButNotSecretFileValue()
+    {
+        File.WriteAllText("selected-secret", FileConnection);
+        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey + "_FILE", "missing-secret");
+        using var database = new ChatDbContextFactory().CreateDbContext([
+            "--ConnectionStrings:ChatDatabase_FILE", "selected-secret",
+            "--ConnectionStrings:ChatDatabase", ProcessConnection
+        ]);
+        Assert.Equal(FileConnection, database.Database.GetConnectionString());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("\r\n  ")]
+    [InlineData("Host=localhost;Port=AUDIT_SYNTHETIC_SECRET;Password=AUDIT_SYNTHETIC_SECRET")]
+    public void InvalidDatabaseSecretFailsSafelyWithoutFallingBack(string? content)
+    {
+        const string path = "AUDIT_SYNTHETIC_SECRET";
+        if (content is not null) File.WriteAllText(path, content);
+        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey, ProcessConnection);
+        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey + "_FILE", path);
+        var error = Assert.Throws<ApplicationConfigurationException>(() => new ChatDbContextFactory().CreateDbContext([]));
+        Assert.Contains("ChatDatabase", error.Message);
+        Assert.DoesNotContain(path, error.ToString());
+        Assert.Null(error.InnerException);
+    }
+
+    [Fact]
+    public void DesignTimeDoesNotReadUnrelatedBootstrapOrCertificateSecrets()
+    {
+        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey, ProcessConnection);
+        Environment.SetEnvironmentVariable("INITIAL_ADMIN_PASSWORD_FILE", "missing-admin-secret");
+        Environment.SetEnvironmentVariable("Kestrel__Certificates__Default__Password_FILE", "missing-tls-secret");
+        using var database = new ChatDbContextFactory().CreateDbContext([]);
+        Assert.Equal(ProcessConnection, database.Database.GetConnectionString());
+    }
+
+    [Fact]
     public void InvalidDotenvDoesNotExposeItsContents()
     {
         File.WriteAllText(".env", "INVALID LINE AUDIT_SYNTHETIC_SECRET\n");
@@ -105,7 +173,7 @@ public sealed class ConfigurationEnvironmentTests : IDisposable
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable(DatabaseConfiguration.EnvironmentKey, _previousValue);
+        foreach (var entry in _previousValues) Environment.SetEnvironmentVariable(entry.Key, entry.Value);
         Directory.SetCurrentDirectory(_previousDirectory);
         // This directory was created uniquely by this fixture, not supplied by configuration.
         Directory.Delete(_directory, recursive: true);

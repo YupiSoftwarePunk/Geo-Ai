@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using doc_reader.Application.DTO.Validation;
 namespace doc_reader.Application.DTO.Chats;
 
-// Separate from the existing CreateChatRequest until agent selection is implemented.
+// Agent-bound chats are separate from the ordinary chats and pin a configuration version in storage.
 public sealed record CreateAgentChatRequest([NotEmptyGuid] Guid AgentId, [StringLength(200)] string? Title = null);
 
 public sealed record AgentChatResponse(

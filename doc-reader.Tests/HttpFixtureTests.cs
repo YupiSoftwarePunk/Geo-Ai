@@ -37,6 +37,34 @@ public sealed class HttpFixtureTests
         await Capture(host, "health.ready", "dependencies-healthy", HttpMethod.Get, "/health/ready", "/health/ready");
         await Capture(host, "auth.csrf", "anonymous", HttpMethod.Get, "/api/auth/csrf", "/api/auth/csrf");
         await Capture(host, "chats.unauthorized", "anonymous", HttpMethod.Get, "/api/chats", "/api/chats");
+        await Capture(host, "admin.role.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/users/" + UserId + "/role", "/api/admin/users/{userId}/role", """{"roleId":"user"}""");
+        await Capture(host, "admin.members.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001/members", "/api/admin/groups/{groupId}/members", """{"userIds":[]}""");
+        await Capture(host, "departments.list.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/departments", "/api/admin/departments");
+        await Capture(host, "departments.create.unauthorized", "anonymous", HttpMethod.Post, "/api/admin/departments", "/api/admin/departments", """{"name":"Department"}""");
+        foreach (var (id, path) in new[]
+        {
+            ("user", "/api/admin/users/{userId}/departments"),
+            ("agent", "/api/admin/agents/{agentId}/departments"),
+            ("source", "/api/admin/knowledge-sources/{sourceId}/departments"),
+            ("document", "/api/admin/documents/{documentId}/departments")
+        })
+        {
+            var requestPath = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", UserId);
+            await Capture(host, "departments." + id + ".get.unauthorized", "anonymous", HttpMethod.Get, requestPath, path);
+            await Capture(host, "departments." + id + ".set.unauthorized", "anonymous", HttpMethod.Put, requestPath, path,
+                id == "user" ? """{"departmentIds":[]}""" : """{"isSharedAcrossDepartments":false,"departmentIds":[]}""");
+        }
+        foreach (var (id, path) in new[]
+        {
+            ("agents", "/api/admin/agents/{agentId}/access"),
+            ("sources", "/api/admin/knowledge-sources/{sourceId}/access"),
+            ("documents", "/api/admin/documents/{documentId}/access"),
+            ("audit", "/api/admin/audit-events/{eventId}/access")
+        })
+        {
+            var requestPath = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", UserId);
+            await Capture(host, "admin.acl." + id + ".unauthorized", "anonymous", HttpMethod.Put, requestPath, path, """{"access":{"userIds":[],"groupIds":[]}}""");
+        }
         await Capture(host, "auth.csrf-rejected", "anonymous", HttpMethod.Post, "/api/auth/login", "/api/auth/login", LoginBody(), csrf: false);
         await Capture(host, "auth.invalid-credentials", "anonymous", HttpMethod.Post, "/api/auth/login", "/api/auth/login", """{"username":"missing-user","password":"fixture-wrong-password"}""");
         await Capture(host, "auth.login", "anonymous", HttpMethod.Post, "/api/auth/login", "/api/auth/login", LoginBody());
@@ -46,6 +74,43 @@ public sealed class HttpFixtureTests
         await Capture(host, "chats.page-empty", "admin", HttpMethod.Get, "/api/chats?limit=1&offset=2", "/api/chats");
         await Capture(host, "chats.invalid-limit", "admin", HttpMethod.Get, "/api/chats?limit=0", "/api/chats");
         await Capture(host, "chats.detail", "admin", HttpMethod.Get, "/api/chats/" + ChatId, "/api/chats/{chatId}");
+        await Capture(host, "documents.empty", "admin", HttpMethod.Get, "/api/documents?limit=1", "/api/documents");
+        await Capture(host, "documents.not-found", "admin", HttpMethod.Get, "/api/documents/40000000-0000-0000-0000-000000000001", "/api/documents/{documentId}");
+        await Capture(host, "documents.download-not-found", "admin", HttpMethod.Get, "/api/documents/40000000-0000-0000-0000-000000000001/download", "/api/documents/{documentId}/download");
+        await Capture(host, "agents.empty", "admin", HttpMethod.Get, "/api/agents?limit=1", "/api/agents");
+        await Capture(host, "agents.not-found", "admin", HttpMethod.Get, "/api/agents/30000000-0000-0000-0000-000000000001", "/api/agents/{agentId}");
+        await Capture(host, "admin-agents.empty", "admin", HttpMethod.Get, "/api/admin/agents?limit=1", "/api/admin/agents");
+        await Capture(host, "admin-agents.not-found", "admin", HttpMethod.Get, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
+        await Capture(host, "admin-agents.versions-not-found", "admin", HttpMethod.Get, "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions", "/api/admin/agents/{agentId}/versions");
+        await Capture(host, "admin-agents.version-not-found", "admin", HttpMethod.Get, "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions/30000000-0000-0000-0000-000000000002", "/api/admin/agents/{agentId}/versions/{versionId}");
+        await Capture(host, "admin-agents.invalid-create", "admin", HttpMethod.Post, "/api/admin/agents", "/api/admin/agents", "{}");
+        await Capture(host, "admin-agents.invalid-update", "admin", HttpMethod.Put, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}", "{}");
+        await Capture(host, "admin-agents.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
+        await Capture(host, "sources.empty", "admin", HttpMethod.Get, "/api/admin/knowledge-sources?limit=1", "/api/admin/knowledge-sources");
+        await Capture(host, "jobs.empty", "admin", HttpMethod.Get, "/api/jobs?limit=1", "/api/jobs");
+        await Capture(host, "audit.empty", "admin", HttpMethod.Get, "/api/admin/audit-events?limit=1", "/api/admin/audit-events");
+        await Capture(host, "groups.empty", "admin", HttpMethod.Get, "/api/admin/groups?limit=1", "/api/admin/groups");
+        await Capture(host, "groups.not-found", "admin", HttpMethod.Get, "/api/admin/groups/60000000-0000-0000-0000-000000000001", "/api/admin/groups/{groupId}");
+        await Capture(host, "groups.invalid-create", "admin", HttpMethod.Post, "/api/admin/groups", "/api/admin/groups", "{}");
+        await Capture(host, "groups.invalid-update", "admin", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001", "/api/admin/groups/{groupId}", "{}");
+        await Capture(host, "groups.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/groups/60000000-0000-0000-0000-000000000001", "/api/admin/groups/{groupId}");
+        await Capture(host, "roles.empty", "admin", HttpMethod.Get, "/api/admin/roles?limit=1", "/api/admin/roles");
+        await Capture(host, "audit.not-found", "admin", HttpMethod.Get, "/api/admin/audit-events/80000000-0000-0000-0000-000000000001", "/api/admin/audit-events/{eventId}");
+        await Capture(host, "jobs.not-found", "admin", HttpMethod.Get, "/api/jobs/90000000-0000-0000-0000-000000000001", "/api/jobs/{jobId}");
+        await Capture(host, "jobs.invalid-create", "admin", HttpMethod.Post, "/api/admin/jobs", "/api/admin/jobs", "{}");
+        await Capture(host, "jobs.retry-not-found", "admin", HttpMethod.Post, "/api/admin/jobs/retry", "/api/admin/jobs/retry", """{"jobId":"90000000-0000-0000-0000-000000000001"}""");
+        await Capture(host, "sources.not-found", "admin", HttpMethod.Get, "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001", "/api/admin/knowledge-sources/{sourceId}");
+        await Capture(host, "sources.invalid-create", "admin", HttpMethod.Post, "/api/admin/knowledge-sources", "/api/admin/knowledge-sources", "{}");
+        await Capture(host, "sources.invalid-update", "admin", HttpMethod.Put, "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001", "/api/admin/knowledge-sources/{sourceId}", "{}");
+        await Capture(host, "sources.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001", "/api/admin/knowledge-sources/{sourceId}");
+        await Capture(host, "agent-chats.agent-not-found", "admin", HttpMethod.Post, "/api/agent-chats", "/api/agent-chats", """{"agentId":"30000000-0000-0000-0000-000000000001","title":"Test"}""");
+        await Capture(host, "agent-chats.empty", "admin", HttpMethod.Get, "/api/agent-chats?limit=1", "/api/agent-chats");
+        await Capture(host, "agent-chats.not-found", "admin", HttpMethod.Get, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");
+        await Capture(host, "agent-chats.messages-not-found", "admin", HttpMethod.Get, $"/api/agent-chats/{ChatId}/messages", "/api/agent-chats/{chatId}/messages");
+        await Capture(host, "agent-chats.send-not-found", "admin", HttpMethod.Post, $"/api/agent-chats/{ChatId}/messages", "/api/agent-chats/{chatId}/messages", """{"prompt":"test","useDocuments":false}""");
+        await Capture(host, "agent-chats.export-not-found", "admin", HttpMethod.Get, $"/api/agent-chats/{ChatId}/export", "/api/agent-chats/{chatId}/export");
+        await Capture(host, "agent-chats.rename-not-found", "admin", HttpMethod.Patch, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}", """{"title":"New title"}""");
+        await Capture(host, "agent-chats.delete-not-found", "admin", HttpMethod.Delete, "/api/agent-chats/" + ChatId, "/api/agent-chats/{chatId}");
         await Capture(host, "chats.not-found", "admin", HttpMethod.Get, "/api/chats/10000000-0000-0000-0000-000000000099", "/api/chats/{chatId}");
         await Capture(host, "chats.invalid-uuid", "admin", HttpMethod.Get, "/api/chats/not-a-uuid", "/api/chats/{chatId}");
         await Capture(host, "messages.page-latest", "admin", HttpMethod.Get, $"/api/chats/{ChatId}/messages?limit=2", "/api/chats/{chatId}/messages");
@@ -90,6 +155,14 @@ public sealed class HttpFixtureTests
             await Capture(failed, "messages.failed-history", "generation-unavailable", HttpMethod.Get, $"/api/chats/{EmptyChatId}/messages", "/api/chats/{chatId}/messages");
             await Capture(failed, "query.generation-failed", "generation-unavailable", HttpMethod.Post, "/query", "/query", """{"prompt":"Привет","useDocuments":false}""");
         }
+        await using (var denied = await CreateHost(unscopedDocuments: true))
+        {
+            await Login(denied);
+            await Capture(denied, "query.document-access-denied", "admin-without-document-assignment", HttpMethod.Post, "/query", "/query", """{"prompt":"Привет","useDocuments":true}""");
+            await Capture(denied, "messages.document-access-denied", "admin-without-document-assignment", HttpMethod.Post, $"/api/chats/{EmptyChatId}/messages", "/api/chats/{chatId}/messages", """{"prompt":"Привет","useDocuments":true}""");
+            await Capture(denied, "users.other-history-hidden", "admin-without-history-assignment", HttpMethod.Get, $"/api/users/{UserId}/chats", "/api/users/{userId}/chats");
+            await Capture(denied, "users.other-messages-hidden", "admin-without-history-assignment", HttpMethod.Get, $"/api/users/{UserId}/chats/{ChatId}/messages", "/api/users/{userId}/chats/{chatId}/messages");
+        }
         await using (var limited = await CreateHost())
         {
             const string invalidLogin = """{"username":"missing-user","password":"fixture-wrong-password"}""";
@@ -128,7 +201,7 @@ public sealed class HttpFixtureTests
             Assert.True(JsonNode.DeepEquals(stored, scenario), $"HTTP fixture {scenario!["id"]} drifted. Review the HTTP change before regenerating fixtures.");
         }
         Assert.True(JsonNode.DeepEquals(expected, recording), "HTTP fixture envelope metadata drifted.");
-        Export(document, expected);
+        await Export(host, document, expected);
 
         async Task<JsonNode?> Capture(TestHost current, string id, string precondition, HttpMethod method, string path, string? route,
             string? body = null, bool csrf = true, bool rawBody = false, string contentType = "application/json", string? assignedId = null)
@@ -158,9 +231,10 @@ public sealed class HttpFixtureTests
         }
     }
 
-    private static async Task<TestHost> CreateHost(bool failGeneration = false, bool ready = true, string role = "admin")
+    private static async Task<TestHost> CreateHost(bool failGeneration = false, bool ready = true, string role = "admin", bool unscopedDocuments = false)
     {
-        var host = await TestHost.StartAsync(failGeneration: failGeneration, healthChecks: new FixtureHealthChecks(ready));
+        var host = await TestHost.StartAsync(failGeneration: failGeneration, healthChecks: new FixtureHealthChecks(ready),
+            configureServices: unscopedDocuments ? services => services.AddSingleton<IDocumentLibrary, doc_reader.Infrastructure.Documents.FileDocumentLibrary>() : null);
         var current = new AppUser { Id = Guid.Parse(role == "admin" ? AdminId : UserId), Username = role == "admin" ? "fixture-admin" : "fixture-user", Role = role, CreatedAtUtc = FixtureTime };
         current.NormalizedUsername = current.Username.ToUpperInvariant();
         using (var scope = host.Services.CreateScope()) current.PasswordHash = scope.ServiceProvider.GetRequiredService<IUserPasswordHasher>().Hash(current, Password);
@@ -289,7 +363,7 @@ public sealed class HttpFixtureTests
         }
     }
 
-    private static void Export(JsonNode document, JsonNode fixtures)
+    private static async Task Export(TestHost host, JsonNode document, JsonNode fixtures)
     {
         var destination = Path.Combine(AppContext.BaseDirectory, "HttpContract");
         Directory.CreateDirectory(destination);
@@ -303,6 +377,9 @@ public sealed class HttpFixtureTests
             .Replace("../../doc-reader.Tests/Fixtures/HTTP/README.md", "README.md", StringComparison.Ordinal));
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "planned-openapi.v1.json"), Path.Combine(destination, "planned-openapi.v1.json"), overwrite: true);
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "planned-api.json"), Path.Combine(destination, "planned-http-fixtures.json"), overwrite: true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "management-api.json"), Path.Combine(destination, "management-http-fixtures.json"), overwrite: true);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "HTTP", "Api.md"), Path.Combine(destination, "Api.md"), overwrite: true);
+        await File.WriteAllTextAsync(Path.Combine(destination, "fixtures-openapi.v1.json"), await host.Client.GetStringAsync("/openapi/fixtures.json"));
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(destination, "manifest.json")))!;
         Assert.Equal(fixtures["apiVersion"]!.GetValue<string>(), manifest["apiVersion"]!.GetValue<string>());
         Assert.Equal("planned", manifest["files"]!["planned-openapi.v1.json"]!["availability"]!.GetValue<string>());

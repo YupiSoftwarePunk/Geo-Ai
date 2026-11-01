@@ -61,6 +61,12 @@ internal static class PlannedHttpFixtures
             Add(messageOperation, status, 200, null, new JsonArray(message), page: "empty");
         }
         var setRole = PlannedApiContract.Operations.Single(item => item.Id == "AdminUsers_SetRole");
+        foreach (var role in doc_reader.Domain.Authorization.SystemRoles.All)
+        {
+            var result = existing["user"]!.DeepClone();
+            result["role"] = role;
+            Add(setRole, "role-" + role, 200, new JsonObject { ["roleId"] = role }, result);
+        }
         Add(setRole, "role_not_found", 404, new JsonObject { ["roleId"] = "fixture-unknown-role" }, Error(404, "role_not_found"));
         var noDocuments = Error(400, "no_readable_documents");
         noDocuments["supportedExtensions"] = new JsonArray(".txt");
@@ -117,7 +123,7 @@ internal static class PlannedHttpFixtures
                 ["availability"] = "planned",
                 ["operationId"] = item.Id,
                 ["routeTemplate"] = item.Path,
-                ["precondition"] = status == 401 ? "anonymous" : status == 403 ? "user-without-admin-role" : item.Admin ? "admin" : "authorized-user",
+                ["precondition"] = status == 401 ? "anonymous" : status == 403 ? "account-without-required-permission" : "required-role-and-explicit-resource-assignment",
                 ["request"] = requestNode,
                 ["response"] = new JsonObject { ["status"] = status, ["headers"] = responseHeaders, ["body"] = responseBody }
             });
@@ -199,6 +205,7 @@ internal static class PlannedHttpFixtures
         message["usedDocuments"] = false;
         message["documentsSearched"] = 0;
         message["sources"] = new JsonArray();
+        message["documentLinks"] = new JsonArray();
         return message;
     }
 

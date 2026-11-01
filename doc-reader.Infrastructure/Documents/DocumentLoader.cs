@@ -24,6 +24,32 @@ internal static class DocumentLoader
     public static IReadOnlyList<string> GetSupportedExtensions() =>
         SupportedExtensions.OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase).ToArray();
 
+    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token)
+    {
+        using var stream = new MemoryStream(bytes, writable: false);
+        if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return ExtractPdfText(stream, token);
+        if (extension.Equals(".docx", StringComparison.OrdinalIgnoreCase)) return ExtractWordText(stream);
+        if (extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)) return ExtractSpreadsheetText(stream);
+        if (extension.Equals(".pptx", StringComparison.OrdinalIgnoreCase)) return ExtractPresentationText(stream);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var text = reader.ReadToEnd();
+        return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text) : text;
+    }
+
+    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token)
+    {
+        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token))];
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var pdf = PdfDocument.Open(stream);
+        var pages = new List<DocumentFragmentSnapshot>();
+        foreach (var page in pdf.GetPages())
+        {
+            token.ThrowIfCancellationRequested();
+            pages.Add(new(PdfTextExtractor.GetText(page), page.Number));
+        }
+        return pages;
+    }
+
     public static async Task<IReadOnlyList<SourceDocument>> LoadAllAsync(
         string documentRoot,
         CancellationToken cancellationToken)
@@ -71,7 +97,13 @@ internal static class DocumentLoader
 
     private static string ExtractPdfText(string path, CancellationToken cancellationToken)
     {
-        using var pdf = PdfDocument.Open(path);
+        using var stream = File.OpenRead(path);
+        return ExtractPdfText(stream, cancellationToken);
+    }
+
+    private static string ExtractPdfText(Stream stream, CancellationToken cancellationToken)
+    {
+        using var pdf = PdfDocument.Open(stream);
         var pages = new List<string>(pdf.NumberOfPages);
         foreach (var page in pdf.GetPages())
         {
@@ -84,7 +116,13 @@ internal static class DocumentLoader
 
     private static string ExtractWordText(string path)
     {
-        using var document = WordprocessingDocument.Open(path, false);
+        using var stream = File.OpenRead(path);
+        return ExtractWordText(stream);
+    }
+
+    private static string ExtractWordText(Stream stream)
+    {
+        using var document = WordprocessingDocument.Open(stream, false);
         var body = document.MainDocumentPart?.Document?.Body;
         return body is null
             ? string.Empty
@@ -95,7 +133,13 @@ internal static class DocumentLoader
 
     private static string ExtractSpreadsheetText(string path)
     {
-        using var document = SpreadsheetDocument.Open(path, false);
+        using var stream = File.OpenRead(path);
+        return ExtractSpreadsheetText(stream);
+    }
+
+    private static string ExtractSpreadsheetText(Stream stream)
+    {
+        using var document = SpreadsheetDocument.Open(stream, false);
         var workbook = document.WorkbookPart;
         var sheets = workbook?.Workbook?.Sheets;
         if (workbook is null || sheets is null)
@@ -151,7 +195,13 @@ internal static class DocumentLoader
 
     private static string ExtractPresentationText(string path)
     {
-        using var document = PresentationDocument.Open(path, false);
+        using var stream = File.OpenRead(path);
+        return ExtractPresentationText(stream);
+    }
+
+    private static string ExtractPresentationText(Stream stream)
+    {
+        using var document = PresentationDocument.Open(stream, false);
         var slides = document.PresentationPart?.SlideParts ?? Enumerable.Empty<SlidePart>();
         return string.Join(Environment.NewLine + Environment.NewLine,
             slides.Select((slide, index) =>

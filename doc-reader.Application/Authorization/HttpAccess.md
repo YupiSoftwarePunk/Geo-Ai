@@ -1,0 +1,90 @@
+# BE-06: карта HTTP-доступа
+
+Текущий срез BE-06. Роль ограничивает действие; объектные проверки перечислены отдельно. Фикстуры возвращают только синтетические данные и не доказывают объектную авторизацию. Все изменяющие операции требуют CSRF. При AUTH_REQUIRE_HTTPS=true защищённые операции и auth требуют HTTPS.
+
+| Метод | Маршрут | Статус | Роли | Объектная граница |
+|---|---|---|---|---|
+| DELETE | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| DELETE | `/api/admin/documents/{documentId}/index` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| DELETE | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
+| DELETE | `/api/admin/knowledge-sources/{sourceId}` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| DELETE | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| DELETE | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| DELETE | `/api/users/{userId}` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/` | real | Без сессии | Нет пользовательского содержимого |
+| GET | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/agents/{agentId}/versions/{versionId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/agents/{agentId}/versions` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| GET | `/api/admin/audit-events/{eventId}` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
+| GET | `/api/admin/audit-events` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
+| GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/documents/{documentId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/groups` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/knowledge-sources/{sourceId}` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| GET | `/api/admin/knowledge-sources` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| GET | `/api/admin/roles` | real | admin | Admin; чтение справочника ролей без изменения полномочий |
+| GET | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/agent-chats/{chatId}/export` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| GET | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
+| GET | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| GET | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| GET | `/api/agents/{agentId}` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
+| GET | `/api/agents` | real | user, department_head, knowledge_admin, admin | Последняя активная версия, актуальный ACL и подразделения; фильтрация до пагинации |
+| GET | `/api/auth/csrf` | real | Без сессии | Учётная запись / действующая сессия |
+| GET | `/api/auth/me` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
+| GET | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| GET | `/api/documents/{documentId}/download` | real | user, department_head, knowledge_admin, admin | ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла |
+| GET | `/api/documents/{documentId}` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
+| GET | `/api/documents` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
+| GET | `/api/jobs/{jobId}` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
+| GET | `/api/jobs` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
+| GET | `/api/users/{userId}/chats/{chatId}/messages` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/api/users/{userId}/chats` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| GET | `/health/live` | real | Без сессии | Нет пользовательского содержимого |
+| GET | `/health/ready` | real | Без сессии | Нет пользовательского содержимого |
+| PATCH | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/groups` | real | admin | Admin; валидация объектов и атомарный аудит |
+| POST | `/api/admin/jobs/retry` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
+| POST | `/api/admin/jobs` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
+| POST | `/api/admin/knowledge-sources` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| POST | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
+| POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
+| POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
+| POST | `/api/auth/logout` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
+| POST | `/api/chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец; живая сессия/роль и документы истории/поиска повторно проверяются перед моделью и выдачей |
+| POST | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| POST | `/api/users` | real | admin | Admin; история только своя, документы истории проверяются отдельно |
+| POST | `/query` | real | user, department_head, knowledge_admin, admin | Живая сессия/роль и актуальные права документов до/после поиска и генерации |
+| PUT | `/api/admin/agents/{agentId}/access` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| PUT | `/api/admin/agents/{agentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
+| PUT | `/api/admin/audit-events/{eventId}/access` | real | admin | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
+| PUT | `/api/admin/documents/{documentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
+| PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/documents/{documentId}/enabled` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/documents/{documentId}/sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/groups/{groupId}/members` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| PUT | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/knowledge-sources/{sourceId}` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
+| PUT | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| PUT | `/api/admin/users/{userId}/role` | real | admin | Admin; валидация объектов и атомарный аудит |
+
+Обе схемы /openapi/v1.json и /openapi/fixtures.json публичны, доступны по HTTP и не читают содержимое ресурсов. Health и корень сервиса также публичны; csrf/login публичны только в смысле отсутствия сессии. Неизвестные маршруты защищает fallback: без сессии 401, с сессией 404.

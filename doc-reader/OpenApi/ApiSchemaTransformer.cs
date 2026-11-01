@@ -7,6 +7,11 @@ using System.Text.Json.Serialization;
 using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.DTO.Validation;
+using doc_reader.Application.DTO.Administration;
+using doc_reader.Application.DTO.Processing;
+using doc_reader.Application.DTO.Documents;
+using doc_reader.Application.DTO.Agents;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
@@ -22,12 +27,34 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
         if (type.Namespace?.StartsWith("doc_reader.Application.DTO.", StringComparison.Ordinal) != true || schema.Properties is null)
             return Task.CompletedTask;
 
+        if (type == typeof(SetDepartmentScopeRequest))
+            schema.Not = new OpenApiSchema
+            {
+                Required = new HashSet<string> { "isSharedAcrossDepartments", "departmentIds" },
+                Properties = new Dictionary<string, IOpenApiSchema>
+                {
+                    ["isSharedAcrossDepartments"] = new OpenApiSchema { Type = JsonSchemaType.Boolean, Enum = [JsonValue.Create(true)!] },
+                    ["departmentIds"] = new OpenApiSchema { Type = JsonSchemaType.Array, MinItems = 1 }
+                }
+            };
+
         // MVC validates positional records through constructor parameters, not generated properties.
         var parameters = type.GetConstructors().OrderByDescending(constructor => constructor.GetParameters().Length)
             .FirstOrDefault()?.GetParameters() ?? [];
         foreach (var property in type.GetProperties())
         {
             var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+            if (property.PropertyType == typeof(ProcessingStatus) || property.PropertyType == typeof(ProcessingStatus?))
+            {
+                // Keep nullable document state separate from the non-nullable job state.
+                // A shared enum containing null makes the generator's nullable oneOf ambiguous.
+                var nullable = Nullable.GetUnderlyingType(property.PropertyType) is not null;
+                var values = new List<JsonNode> { JsonValue.Create("queued")!, JsonValue.Create("processing")!, JsonValue.Create("succeeded")!,
+                    JsonValue.Create("succeeded_with_warnings")!, JsonValue.Create("failed")! };
+                if (nullable) values.Add(null!);
+                schema.Properties[name] = new OpenApiSchema { Type = nullable ? JsonSchemaType.String | JsonSchemaType.Null : JsonSchemaType.String, Enum = values };
+                continue;
+            }
             if (!schema.Properties.TryGetValue(name, out var value) || value is not OpenApiSchema propertySchema) continue;
             var parameter = parameters.FirstOrDefault(parameter => parameter.Name?.Equals(property.Name, StringComparison.OrdinalIgnoreCase) == true);
             var attributes = property.GetCustomAttributes<ValidationAttribute>().Concat(parameter?.GetCustomAttributes<ValidationAttribute>() ?? []).ToArray();
@@ -38,7 +65,7 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             {
                 if (parameter?.HasDefaultValue != true) (schema.Required ??= new HashSet<string>()).Add(name);
                 if (propertySchema.Type.HasValue) propertySchema.Type &= ~JsonSchemaType.Null;
-                if (property.PropertyType == typeof(string)) propertySchema.Pattern = @"\S";
+                if (property.PropertyType == typeof(string) && attributes.OfType<RequiredAttribute>().Any(required => !required.AllowEmptyStrings)) propertySchema.Pattern = @"\S";
             }
             foreach (var length in attributes.OfType<StringLengthAttribute>())
             {
@@ -48,6 +75,13 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             foreach (var expression in attributes.OfType<RegularExpressionAttribute>())
                 propertySchema.Pattern = expression.Pattern.Replace(@"\A", "^", StringComparison.Ordinal)
                     .Replace(@"\z", @"(?![\s\S])", StringComparison.Ordinal);
+            if (attributes.OfType<NonEmptyGuidsAttribute>().Any())
+                propertySchema.Items = new OpenApiSchema
+                {
+                    Type = JsonSchemaType.String,
+                    Format = "uuid",
+                    Not = new OpenApiSchema { Enum = [JsonValue.Create(Guid.Empty.ToString())!] }
+                };
             foreach (var range in attributes.OfType<RangeAttribute>())
             {
                 var numeric = propertySchema.AnyOf?.OfType<OpenApiSchema>().FirstOrDefault(candidate => candidate.Type == JsonSchemaType.Integer) ?? propertySchema;
@@ -73,15 +107,28 @@ internal sealed class ApiSchemaTransformer : IOpenApiSchemaTransformer
             }
         }
 
+        if (type == typeof(AgentModelSettings) && schema.Properties["temperature"] is OpenApiSchema temperature)
+        {
+            var numeric = temperature.AnyOf?.OfType<OpenApiSchema>().FirstOrDefault(candidate => candidate.Type?.HasFlag(JsonSchemaType.Number) == true) ?? temperature;
+            numeric.Minimum = "0";
+            temperature.Description = "Конечная неотрицательная температура либо null; default не назначен.";
+        }
         if (type == typeof(ChatMessageResponse))
         {
             schema.Properties["id"] = MessageIdSchema();
             SetEnum(schema, "role", "user", "assistant");
             SetEnum(schema, "status", "pending", "completed", "failed");
-            schema.Properties["sources"].Description = "Имена файлов источников; это не идентификаторы документов.";
+            schema.Properties["sources"].Description = "Отображаемые имена без каталогов; они не являются ID и не используются для сопоставления ссылок.";
             schema.Properties["error"].Description = "Состояние сохранённого сообщения; не заменяет контракт ошибки HTTP.";
         }
-        if (type == typeof(UserResponse)) SetEnum(schema, "role", "user", "admin");
+        if (type == typeof(UserResponse)) SetEnum(schema, "role", doc_reader.Domain.Authorization.SystemRoles.All.ToArray());
+        if (type == typeof(DocumentLinkResponse))
+        {
+            schema.Properties["downloadUrl"].Description = "Относительный backend-URL по documentId с учётом PathBase. Каждый GET повторно проверяет текущие права; ссылка не является токеном доступа.";
+            if (schema.Properties["downloadUrl"] is OpenApiSchema url) { url.Format = "uri-reference"; url.MinLength = 1; url.Pattern = @"^/(?!/)[^\s]*$"; }
+        }
+        if (type == typeof(ChatMessageResponse) || type == typeof(QueryResponse))
+            schema.Properties["documentLinks"].Description = "Документы, от которых зависит ответ/контекст; для истории включают унаследованные зависимости. Не сопоставляйте с sources по индексу или имени. Без документов — [].";
         if (type == typeof(ApiErrorResponse))
         {
             schema.Properties["code"].Description = "Стабильный машинный код; каталог: Errors/README.md. title предназначен для отображения.";

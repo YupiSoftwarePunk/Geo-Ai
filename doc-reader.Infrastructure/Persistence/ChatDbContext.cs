@@ -1,17 +1,49 @@
 using doc_reader.Domain.Entities;
+using doc_reader.Domain.Authorization;
 using Microsoft.EntityFrameworkCore;
 
 namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
 {
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<UserDepartment> UserDepartments => Set<UserDepartment>();
+    public DbSet<AgentDepartment> AgentDepartments => Set<AgentDepartment>();
+    public DbSet<KnowledgeSourceDepartment> KnowledgeSourceDepartments => Set<KnowledgeSourceDepartment>();
+    public DbSet<DocumentDepartment> DocumentDepartments => Set<DocumentDepartment>();
+    public DbSet<DepartmentSharedAgent> DepartmentSharedAgents => Set<DepartmentSharedAgent>();
+    public DbSet<DepartmentSharedSource> DepartmentSharedSources => Set<DepartmentSharedSource>();
+    public DbSet<DepartmentSharedDocument> DepartmentSharedDocuments => Set<DepartmentSharedDocument>();
     public DbSet<Chat> Chats => Set<Chat>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<AppRole> Roles => Set<AppRole>();
+    public DbSet<AppGroup> Groups => Set<AppGroup>();
+    public DbSet<GroupMembership> GroupMemberships => Set<GroupMembership>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentFragment> DocumentFragments => Set<DocumentFragment>();
+    public DbSet<DocumentKnowledgeSource> DocumentKnowledgeSources => Set<DocumentKnowledgeSource>();
+    public DbSet<DocumentUserAccess> DocumentUserAccess => Set<DocumentUserAccess>();
+    public DbSet<DocumentGroupAccess> DocumentGroupAccess => Set<DocumentGroupAccess>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
+    public DbSet<AuditUserAccess> AuditUserAccess => Set<AuditUserAccess>();
+    public DbSet<AuditGroupAccess> AuditGroupAccess => Set<AuditGroupAccess>();
+    public DbSet<Agent> Agents => Set<Agent>();
+    public DbSet<AgentVersion> AgentVersions => Set<AgentVersion>();
+    public DbSet<AgentUserAccess> AgentUserAccess => Set<AgentUserAccess>();
+    public DbSet<AgentGroupAccess> AgentGroupAccess => Set<AgentGroupAccess>();
+    public DbSet<KnowledgeSource> KnowledgeSources => Set<KnowledgeSource>();
+    public DbSet<KnowledgeSourceUserAccess> KnowledgeSourceUserAccess => Set<KnowledgeSourceUserAccess>();
+    public DbSet<KnowledgeSourceGroupAccess> KnowledgeSourceGroupAccess => Set<KnowledgeSourceGroupAccess>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        AgentSchema.Configure(modelBuilder);
+        ProcessingJobSchema.Configure(modelBuilder);
+        DepartmentSchema.Configure(modelBuilder);
+        var allowedRoles = "IN (" + string.Join(", ", SystemRoles.All.Select(role => "'" + role + "'")) + ")";
         modelBuilder.Entity<AppUser>(entity =>
         {
             entity.ToTable("users");
@@ -21,7 +53,43 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.HasIndex(user => user.NormalizedUsername).IsUnique();
             entity.Property(user => user.PasswordHash).IsRequired();
             entity.Property(user => user.Role).HasMaxLength(16).IsRequired();
-            entity.ToTable(table => table.HasCheckConstraint("CK_users_role", "\"Role\" IN ('user', 'admin')"));
+            entity.ToTable(table => table.HasCheckConstraint("CK_users_role", "\"Role\" " + allowedRoles));
+            entity.HasOne<AppRole>().WithMany().HasForeignKey(user => user.Role)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AppRole>(entity =>
+        {
+            entity.ToTable("roles", table => table.HasCheckConstraint("CK_roles_id", "\"Id\" " + allowedRoles));
+            entity.HasKey(role => role.Id);
+            entity.Property(role => role.Id).HasMaxLength(16);
+            entity.Property(role => role.Name).HasColumnType("text").IsRequired();
+            entity.Property(role => role.Description).HasColumnType("text").IsRequired();
+            entity.HasData(
+                new AppRole { Id = "user", Name = "Пользователь", Description = "Пользователь платформы" },
+                new AppRole { Id = SystemRoles.SystemAdmin, Name = "Администратор системы", Description = "Администратор платформы" },
+                new AppRole { Id = SystemRoles.DepartmentHead, Name = "Руководитель подразделения", Description = "Доступ только к явно назначенным агентам и материалам подразделения" },
+                new AppRole { Id = SystemRoles.KnowledgeAdmin, Name = "Администратор базы знаний", Description = "Управление назначенными источниками, индексацией и ошибками обработки" },
+                new AppRole { Id = SystemRoles.Auditor, Name = "Аудитор", Description = "Чтение назначенного журнала событий без изменения конфигурации" });
+        });
+        modelBuilder.Entity<AppGroup>(entity =>
+        {
+            entity.ToTable("groups", table =>
+            {
+                table.HasCheckConstraint("CK_groups_id", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                table.HasCheckConstraint("CK_groups_name", "btrim(\"Name\") <> ''");
+            });
+            entity.HasKey(group => group.Id);
+            entity.Property(group => group.Name).HasColumnType("text").IsRequired();
+            entity.Property(group => group.Description).HasColumnType("text").IsRequired();
+        });
+        modelBuilder.Entity<GroupMembership>(entity =>
+        {
+            entity.ToTable("group_memberships");
+            entity.HasKey(membership => new { membership.GroupId, membership.UserId });
+            entity.HasOne<AppGroup>().WithMany().HasForeignKey(membership => membership.GroupId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(membership => membership.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AuthSession>(entity =>
         {
@@ -35,6 +103,9 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
         {
             entity.ToTable("chats");
             entity.HasKey(chat => chat.Id);
+            entity.ToTable(table => table.HasCheckConstraint("CK_chats_agent_binding", "(\"AgentId\" IS NULL) = (\"AgentVersionId\" IS NULL)"));
+            entity.HasOne<AgentVersion>().WithMany().HasForeignKey(chat => new { chat.AgentId, chat.AgentVersionId })
+                .HasPrincipalKey(version => new { version.AgentId, version.Id }).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<AppUser>().WithMany().HasForeignKey(chat => chat.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.Property(chat => chat.Title).HasMaxLength(200).IsRequired();
@@ -59,6 +130,78 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.Property(message => message.Sources).HasColumnType("text[]").IsRequired();
             entity.Property(message => message.Error).HasMaxLength(2000);
             entity.HasIndex(message => new { message.ChatId, message.Id });
+            entity.HasMany(message => message.DocumentReferences).WithOne().HasForeignKey(reference => reference.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<Document>(entity =>
+        {
+            entity.ToTable("documents", table =>
+            {
+                table.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
+                table.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+                table.HasCheckConstraint("CK_documents_size", "\"SizeBytes\" IS NULL OR \"SizeBytes\" >= 0");
+                table.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+            });
+            entity.HasKey(document => document.Id);
+            entity.Property(document => document.RelativePath).HasColumnType("text").IsRequired();
+            entity.HasIndex(document => document.RelativePath).IsUnique();
+            entity.Property(document => document.ContentHash).HasMaxLength(64).IsRequired();
+            entity.Property(document => document.AccessVersion).IsConcurrencyToken();
+            entity.HasMany(document => document.Fragments).WithOne().HasForeignKey(fragment => fragment.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(document => document.KnowledgeSources).WithOne().HasForeignKey(source => source.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(document => document.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(document => document.Users).WithOne().HasForeignKey(access => access.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(document => document.Groups).WithOne().HasForeignKey(access => access.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DocumentUserAccess>(entity =>
+        {
+            entity.ToTable("document_user_access");
+            entity.HasKey(access => new { access.DocumentId, access.UserId });
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(access => access.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DocumentFragment>(entity =>
+        {
+            entity.ToTable("document_fragments", table =>
+            {
+                table.HasCheckConstraint("CK_document_fragments_ordinal", "\"Ordinal\" >= 0");
+                table.HasCheckConstraint("CK_document_fragments_page", "\"Page\" IS NULL OR \"Page\" > 0");
+                table.HasCheckConstraint("CK_document_fragments_text", "btrim(\"Text\") <> ''");
+                table.HasCheckConstraint("CK_document_fragments_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+            });
+            entity.HasKey(fragment => fragment.Id);
+            entity.HasIndex(fragment => new { fragment.DocumentId, fragment.Ordinal }).IsUnique();
+            entity.Property(fragment => fragment.Text).HasColumnType("text").IsRequired();
+            entity.Property(fragment => fragment.ContentHash).HasMaxLength(64).IsRequired();
+            entity.Property(fragment => fragment.ExtractionKey).HasMaxLength(64).IsRequired();
+        });
+        modelBuilder.Entity<DocumentKnowledgeSource>(entity =>
+        {
+            entity.ToTable("document_knowledge_sources");
+            entity.HasKey(source => new { source.DocumentId, source.KnowledgeSourceId });
+            entity.HasOne<KnowledgeSource>().WithMany().HasForeignKey(source => source.KnowledgeSourceId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<DocumentGroupAccess>(entity =>
+        {
+            entity.ToTable("document_group_access");
+            entity.HasKey(access => new { access.DocumentId, access.GroupId });
+            entity.HasOne<AppGroup>().WithMany().HasForeignKey(access => access.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MessageDocumentReference>(entity =>
+        {
+            entity.ToTable("message_document_references");
+            entity.HasKey(reference => new { reference.MessageId, reference.DocumentId });
+            entity.HasOne<Document>().WithMany().HasForeignKey(reference => reference.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AuditEvent>(entity =>
+        {
+            entity.ToTable("audit_events");
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.Action).HasColumnType("text").IsRequired();
+            entity.Property(entry => entry.EntityType).HasColumnType("text").IsRequired();
+            entity.Property(entry => entry.EntityId).HasColumnType("text").IsRequired();
+            entity.Property(entry => entry.RequestId).HasMaxLength(64);
+            entity.Property(entry => entry.Changes).HasColumnType("jsonb");
+            entity.HasIndex(entry => new { entry.OccurredAtUtc, entry.Id });
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(entry => entry.ActorUserId).OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

@@ -1,6 +1,10 @@
 using doc_reader.Api.Middleware;
 using doc_reader.Api.Errors;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using doc_reader.Api.Controllers;
+using doc_reader.Infrastructure.Configuration;
+using Microsoft.AspNetCore.Authorization;
 
 namespace doc_reader.Api.Configuration;
 
@@ -15,6 +19,21 @@ public static class RequestPipeline
         app.UseMiddleware<ApiExceptionMiddleware>();
         app.UseStatusCodePages(context => ApiErrors.WriteAsync(context.HttpContext, ApiErrors.ForStatus(context.HttpContext.Response.StatusCode)));
         app.UseRouting();
+
+        // Refuse protected API traffic before reading credentials or authenticating cookies.
+        app.Use(async (context, next) =>
+        {
+            var endpoint = context.GetEndpoint();
+            if (context.RequestServices.GetRequiredService<BackendOptions>().RequireHttps && !context.Request.IsHttps &&
+                endpoint is not null && (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null ||
+                    endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerTypeInfo.AsType() == typeof(AuthController)))
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                await ApiErrors.WriteAsync(context, ApiErrors.AccessDenied);
+                return;
+            }
+            await next(context);
+        });
 
         // Authenticate before authorization and endpoint rate limits.
         app.UseAuthentication();

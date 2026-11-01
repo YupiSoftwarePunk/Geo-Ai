@@ -30,6 +30,8 @@ public sealed class LocalDependencyManager : IAsyncDisposable
         {
             return null;
         }
+        if (options.Inference.Provider == InferenceProvider.OpenAi)
+            throw new ApplicationConfigurationException("START_LOCAL_SERVICES must be false for an externally managed inference runtime.");
 
         var manager = new LocalDependencyManager(options, logger);
         try

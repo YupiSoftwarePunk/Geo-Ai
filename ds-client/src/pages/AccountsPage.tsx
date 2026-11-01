@@ -5,6 +5,7 @@ import { UserChatHistory } from "../components/UserChatHistory";
 import { PasswordInput } from "../components/PasswordInput";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
+import { roleLabels } from "../api/roles";
 
 export const AccountsPage = ({ currentAccountId }: { currentAccountId: string }) => {
   const [loading, setLoading] = useState(true);
@@ -95,8 +96,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
           <p className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
           <label className="flex flex-col gap-1 text-sm">Роль
             <select value={role} onChange={(event) => setRole(event.target.value as Account["role"])} disabled={busy} className="app-select">
-              <option value="user">Пользователь</option>
-              <option value="admin">Администратор</option>
+              {Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
@@ -125,7 +125,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
             <Fragment key={account.id}>
               <tr>
                 <th scope="row" className="max-w-48 font-medium [overflow-wrap:anywhere]">{account.username}{account.id === currentAccountId ? " (вы)" : ""}</th>
-                <td className="text-(--muted)">{account.role === "admin" ? "Администратор" : "Пользователь"}</td>
+                <td className="text-(--muted)">{roleLabels[account.role]}</td>
                 <td><div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded-md border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>
                 <button type="button" disabled={busy || !!deleting || account.id === currentAccountId} title={account.id === currentAccountId ? "Нельзя удалить собственный аккаунт" : undefined} onClick={() => setConfirmDelete(account.id)} aria-label={`Удалить аккаунт ${account.username}`} className="admin-button-danger flex items-center gap-1 rounded-md border border-red-700 px-2 py-1 text-sm text-red-700"><Trash2 className="size-4" aria-hidden="true" />Удалить</button>

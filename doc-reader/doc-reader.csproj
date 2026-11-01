@@ -9,6 +9,8 @@
     <ContainerDevelopmentMode>Regular</ContainerDevelopmentMode>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Fixtures/*.json" LogicalName="Fixtures.%(Filename)%(Extension)" />
+    <Content Remove="Fixtures/*.json" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
     <ProjectReference Include="../doc-reader.Application/doc-reader.Application.csproj" />
     <ProjectReference Include="../doc-reader.Infrastructure/doc-reader.Infrastructure.csproj" />

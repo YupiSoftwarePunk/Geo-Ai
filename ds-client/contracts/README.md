@@ -1,6 +1,6 @@
-# Implemented BE-02 contract
+# Implemented backend contract
 
-`openapi.v1.json` is a checked-in snapshot of the BE-02 generated document
+`openapi.v1.json` is a checked-in snapshot of the merged backend generated document
 (`doc-reader.Tests/bin/Release/net10.0/OpenApi/v1.json`, also published as
 `backend-openapi-v1`). It describes implemented operations only. The frontend
 uses its DTO schemas for generated TypeScript; UI-only query parameter types

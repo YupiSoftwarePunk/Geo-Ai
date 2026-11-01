@@ -3,6 +3,7 @@ import { useState } from "react";
 import { accountsApi, apiErrorText, type Account } from "../api";
 
 import { ErrorState } from "../components/AsyncState";
+import { roleLabels } from "../api/roles";
 
 export const AccountPage = ({ account, onLogout }: { account: Account; onLogout: () => void }) => {
   const [busy, setBusy] = useState(false);
@@ -24,7 +25,7 @@ export const AccountPage = ({ account, onLogout }: { account: Account; onLogout:
         <h2 id="account-title" className="flex items-center gap-2 text-2xl font-bold"><UserRound className="size-6 shrink-0" aria-hidden="true" />Мой аккаунт</h2>
         <dl className="flex flex-col gap-3 [overflow-wrap:anywhere]">
           <div><dt className="text-sm text-(--muted)">Логин</dt><dd className="font-bold">{account.username}</dd></div>
-          <div><dt className="text-sm text-(--muted)">Роль</dt><dd>{account.role === "admin" ? "Администратор" : "Пользователь"}</dd></div>
+          <div><dt className="text-sm text-(--muted)">Роль</dt><dd>{roleLabels[account.role]}</dd></div>
           <div><dt className="text-sm text-(--muted)">Дата создания</dt><dd>{new Date(account.createdAtUtc).toLocaleString("ru-RU")}</dd></div>
         </dl>
         <p className="text-sm">После выхода для доступа к чату потребуется снова войти. История сообщений сохранится в вашем аккаунте.</p>

@@ -155,6 +155,540 @@
       }
     },
     {
+      "id": "admin.role.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/users/{userId}/role",
+      "operationId": "AdminUsers_SetRole",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/users/20000000-0000-0000-0000-000000000002/role",
+        "headers": {
+          "X-Request-ID": "fixture-admin-role-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "roleId": "user"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-role-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-role-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.members.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/groups/{groupId}/members",
+      "operationId": "AdminGroups_SetMembers",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001/members",
+        "headers": {
+          "X-Request-ID": "fixture-admin-members-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "userIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-members-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-members-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.list.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/departments",
+      "operationId": "AdminDepartments_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-list-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-list-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-list-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.create.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/departments",
+      "operationId": "AdminDepartments_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-create-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "name": "Department"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-create-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-create-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.user.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/users/{userId}/departments",
+      "operationId": "AdminDepartments_GetUser",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/users/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-user-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-user-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-user-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.user.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/users/{userId}/departments",
+      "operationId": "AdminDepartments_SetUser",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/users/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-user-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-user-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-user-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.agent.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/{agentId}/departments",
+      "operationId": "AdminDepartments_GetAgent",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-agent-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-agent-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-agent-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.agent.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/{agentId}/departments",
+      "operationId": "AdminDepartments_SetAgent",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/agents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-agent-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "isSharedAcrossDepartments": false,
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-agent-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-agent-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.source.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}/departments",
+      "operationId": "AdminDepartments_GetSource",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-source-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-source-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-source-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.source.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}/departments",
+      "operationId": "AdminDepartments_SetSource",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-source-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "isSharedAcrossDepartments": false,
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-source-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-source-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.document.get.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/departments",
+      "operationId": "AdminDepartments_GetDocument",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-document-get-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-document-get-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-document-get-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "departments.document.set.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/departments",
+      "operationId": "AdminDepartments_SetDocument",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/20000000-0000-0000-0000-000000000002/departments",
+        "headers": {
+          "X-Request-ID": "fixture-departments-document-set-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "isSharedAcrossDepartments": false,
+          "departmentIds": []
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-departments-document-set-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-departments-document-set-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.agents.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/{agentId}/access",
+      "operationId": "AdminAgents_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/agents/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-agents-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-agents-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-agents-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.sources.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}/access",
+      "operationId": "AdminKnowledgeSources_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-sources-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-sources-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-sources-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.documents.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/access",
+      "operationId": "AdminDocuments_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-documents-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-documents-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-documents-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "admin.acl.audit.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/audit-events/{eventId}/access",
+      "operationId": "AuditEvents_SetAccess",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/audit-events/20000000-0000-0000-0000-000000000002/access",
+        "headers": {
+          "X-Request-ID": "fixture-admin-acl-audit-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-admin-acl-audit-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-admin-acl-audit-unauthorized"
+        }
+      }
+    },
+    {
       "id": "auth.csrf-rejected",
       "precondition": "anonymous",
       "routeTemplate": "/api/auth/login",
@@ -443,6 +977,1137 @@
       }
     },
     {
+      "id": "documents.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/documents",
+      "operationId": "Documents_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/documents?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-documents-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-documents-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "documents.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/documents/{documentId}",
+      "operationId": "Documents_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/documents/40000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-documents-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-documents-not-found"
+        }
+      }
+    },
+    {
+      "id": "documents.download-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/documents/{documentId}/download",
+      "operationId": "Documents_Download",
+      "request": {
+        "method": "GET",
+        "path": "/api/documents/40000000-0000-0000-0000-000000000001/download",
+        "headers": {
+          "X-Request-ID": "fixture-documents-download-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-download-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-documents-download-not-found"
+        }
+      }
+    },
+    {
+      "id": "agents.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/agents",
+      "operationId": "Agents_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/agents?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-agents-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-agents-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "agents.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agents/{agentId}",
+      "operationId": "Agents_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/agents/30000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agents-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agents-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agents-not-found"
+        }
+      }
+    },
+    {
+      "id": "admin-agents.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents",
+      "operationId": "AdminAgents_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "admin-agents.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents/{agentId}",
+      "operationId": "AdminAgents_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-admin-agents-not-found"
+        }
+      }
+    },
+    {
+      "id": "admin-agents.versions-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents/{agentId}/versions",
+      "operationId": "AdminAgents_Versions",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-versions-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-versions-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-admin-agents-versions-not-found"
+        }
+      }
+    },
+    {
+      "id": "admin-agents.version-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents/{agentId}/versions/{versionId}",
+      "operationId": "AdminAgents_GetVersion",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001/versions/30000000-0000-0000-0000-000000000002",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-version-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-version-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-admin-agents-version-not-found"
+        }
+      }
+    },
+    {
+      "id": "admin-agents.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents",
+      "operationId": "AdminAgents_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/agents",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-admin-agents-invalid-create",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "admin-agents.invalid-update",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents/{agentId}",
+      "operationId": "AdminAgents_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-invalid-update",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-invalid-update",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-admin-agents-invalid-update",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "admin-agents.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/agents/{agentId}",
+      "operationId": "AdminAgents_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/agents/30000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-admin-agents-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-admin-agents-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-admin-agents-delete-not-found"
+        }
+      }
+    },
+    {
+      "id": "sources.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "operationId": "AdminKnowledgeSources_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-sources-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-sources-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "jobs.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/jobs",
+      "operationId": "Jobs_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/jobs?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "audit.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/audit-events",
+      "operationId": "AuditEvents_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/audit-events?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-audit-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-audit-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "groups.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups",
+      "operationId": "AdminGroups_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-groups-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-groups-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "groups.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "operationId": "AdminGroups_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-groups-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-groups-not-found"
+        }
+      }
+    },
+    {
+      "id": "groups.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups",
+      "operationId": "AdminGroups_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/groups",
+        "headers": {
+          "X-Request-ID": "fixture-groups-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-groups-invalid-create",
+          "errors": {
+            "name": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "groups.invalid-update",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "operationId": "AdminGroups_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-groups-invalid-update",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-invalid-update",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-groups-invalid-update",
+          "errors": {
+            "name": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "groups.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/groups/{groupId}",
+      "operationId": "AdminGroups_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/groups/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-groups-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-groups-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-groups-delete-not-found"
+        }
+      }
+    },
+    {
+      "id": "roles.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/roles",
+      "operationId": "AdminRoles_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/roles?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-roles-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-roles-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "audit.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/audit-events/{eventId}",
+      "operationId": "AuditEvents_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/audit-events/80000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-audit-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-audit-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-audit-not-found"
+        }
+      }
+    },
+    {
+      "id": "jobs.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/jobs/{jobId}",
+      "operationId": "Jobs_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/jobs/90000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-jobs-not-found"
+        }
+      }
+    },
+    {
+      "id": "jobs.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/jobs",
+      "operationId": "AdminJobs_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/jobs",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-jobs-invalid-create",
+          "errors": {
+            "documentId": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "jobs.retry-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/jobs/retry",
+      "operationId": "AdminJobs_Retry",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/jobs/retry",
+        "headers": {
+          "X-Request-ID": "fixture-jobs-retry-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "jobId": "90000000-0000-0000-0000-000000000001"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-jobs-retry-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-jobs-retry-not-found"
+        }
+      }
+    },
+    {
+      "id": "sources.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "operationId": "AdminKnowledgeSources_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-sources-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-sources-not-found"
+        }
+      }
+    },
+    {
+      "id": "sources.invalid-create",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources",
+      "operationId": "AdminKnowledgeSources_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/knowledge-sources",
+        "headers": {
+          "X-Request-ID": "fixture-sources-invalid-create",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-invalid-create",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-sources-invalid-create",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sources.invalid-update",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "operationId": "AdminKnowledgeSources_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-sources-invalid-update",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-invalid-update",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-sources-invalid-update",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sources.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/knowledge-sources/{sourceId}",
+      "operationId": "AdminKnowledgeSources_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/knowledge-sources/70000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-sources-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-sources-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-sources-delete-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.agent-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats",
+      "operationId": "AgentChats_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/agent-chats",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-agent-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "agentId": "30000000-0000-0000-0000-000000000001",
+          "title": "Test"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-agent-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-agent-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats",
+      "operationId": "AgentChats_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "agent-chats.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}",
+      "operationId": "AgentChats_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.messages-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}/messages",
+      "operationId": "AgentMessages_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/messages",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-messages-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-messages-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-messages-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.send-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}/messages",
+      "operationId": "AgentMessages_Send",
+      "request": {
+        "method": "POST",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/messages",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-send-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "test",
+          "useDocuments": false
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-send-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-send-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.export-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}/export",
+      "operationId": "AgentChats_Export",
+      "request": {
+        "method": "GET",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/export",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-export-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-export-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-export-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.rename-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}",
+      "operationId": "AgentChats_Rename",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-rename-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "title": "New title"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-rename-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-rename-not-found"
+        }
+      }
+    },
+    {
+      "id": "agent-chats.delete-not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/agent-chats/{chatId}",
+      "operationId": "AgentChats_Delete",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-agent-chats-delete-not-found",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-agent-chats-delete-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-agent-chats-delete-not-found"
+        }
+      }
+    },
+    {
       "id": "chats.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/chats/{chatId}",
@@ -538,7 +2203,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "pending",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "9223372036854775807",
@@ -549,7 +2215,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Синтетическая ошибка генерации."
+            "error": "Синтетическая ошибка генерации.",
+            "documentLinks": []
           }
         ]
       }
@@ -586,7 +2253,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "9007199254740994",
@@ -597,7 +2265,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           }
         ]
       }
@@ -761,7 +2430,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "pending",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "9223372036854775807",
@@ -772,7 +2442,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Синтетическая ошибка генерации."
+            "error": "Синтетическая ошибка генерации.",
+            "documentLinks": []
           }
         ]
       }
@@ -971,7 +2642,8 @@
           "documentsSearched": 0,
           "sources": [],
           "status": "completed",
-          "error": null
+          "error": null,
+          "documentLinks": []
         }
       }
     },
@@ -1046,7 +2718,8 @@
           "answer": "answer",
           "usedDocuments": false,
           "documentsSearched": 0,
-          "sources": []
+          "sources": [],
+          "documentLinks": []
         }
       }
     },
@@ -1492,7 +3165,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "completed",
-            "error": null
+            "error": null,
+            "documentLinks": []
           },
           {
             "id": "6",
@@ -1503,7 +3177,8 @@
             "documentsSearched": 0,
             "sources": [],
             "status": "failed",
-            "error": "Не удалось получить ответ. Повторите запрос позже."
+            "error": "Не удалось получить ответ. Повторите запрос позже.",
+            "documentLinks": []
           }
         ]
       }
@@ -1540,6 +3215,134 @@
           "status": 503,
           "code": "query_failed",
           "requestId": "fixture-query-generation-failed"
+        }
+      }
+    },
+    {
+      "id": "query.document-access-denied",
+      "precondition": "admin-without-document-assignment",
+      "routeTemplate": "/query",
+      "operationId": "Query_Query",
+      "request": {
+        "method": "POST",
+        "path": "/query",
+        "headers": {
+          "X-Request-ID": "fixture-query-document-access-denied",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": true
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-query-document-access-denied",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:access_denied",
+          "title": "Недостаточно прав для выполнения операции.",
+          "status": 403,
+          "code": "access_denied",
+          "requestId": "fixture-query-document-access-denied"
+        }
+      }
+    },
+    {
+      "id": "messages.document-access-denied",
+      "precondition": "admin-without-document-assignment",
+      "routeTemplate": "/api/chats/{chatId}/messages",
+      "operationId": "Chats_SendMessage",
+      "request": {
+        "method": "POST",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000002/messages",
+        "headers": {
+          "X-Request-ID": "fixture-messages-document-access-denied",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "prompt": "Привет",
+          "useDocuments": true
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-messages-document-access-denied",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:access_denied",
+          "title": "Недостаточно прав для выполнения операции.",
+          "status": 403,
+          "code": "access_denied",
+          "requestId": "fixture-messages-document-access-denied"
+        }
+      }
+    },
+    {
+      "id": "users.other-history-hidden",
+      "precondition": "admin-without-history-assignment",
+      "routeTemplate": "/api/users/{userId}/chats",
+      "operationId": "Users_GetChats",
+      "request": {
+        "method": "GET",
+        "path": "/api/users/20000000-0000-0000-0000-000000000002/chats",
+        "headers": {
+          "X-Request-ID": "fixture-users-other-history-hidden",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-users-other-history-hidden",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:user_not_found",
+          "title": "Пользователь не найден.",
+          "status": 404,
+          "code": "user_not_found",
+          "requestId": "fixture-users-other-history-hidden"
+        }
+      }
+    },
+    {
+      "id": "users.other-messages-hidden",
+      "precondition": "admin-without-history-assignment",
+      "routeTemplate": "/api/users/{userId}/chats/{chatId}/messages",
+      "operationId": "Users_GetMessages",
+      "request": {
+        "method": "GET",
+        "path": "/api/users/20000000-0000-0000-0000-000000000002/chats/10000000-0000-0000-0000-000000000001/messages",
+        "headers": {
+          "X-Request-ID": "fixture-users-other-messages-hidden",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-users-other-messages-hidden",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:chat_not_found",
+          "title": "Диалог не найден.",
+          "status": 404,
+          "code": "chat_not_found",
+          "requestId": "fixture-users-other-messages-hidden"
         }
       }
     },
