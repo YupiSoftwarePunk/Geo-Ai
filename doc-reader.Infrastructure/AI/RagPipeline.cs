@@ -26,20 +26,25 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
     private string? _indexedCorpusHash;
     private readonly doc_reader.Infrastructure.Configuration.BackendOptions _options;
     private readonly IDocumentScopeValidator? _scopeValidator;
+    private readonly IInferenceExecutor _executor;
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options)) { }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator)
         : this(options, ModelHandler(options), scopeValidator) { }
 
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator, IInferenceExecutor executor)
+        : this(options, ModelHandler(options), scopeValidator, executor: executor) { }
+
     private static HttpMessageHandler ModelHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
         new InferenceHttpHandler(options.Inference.BaseUrl is { } endpoint ? [endpoint] : options.OllamaWorkerEndpoints, options.Inference.Credential);
 
-    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null)
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null, IInferenceExecutor? executor = null)
     {
         _options = options;
         _scopeValidator = scopeValidator;
         _contextLength = options.Model.ContextLength;
+        _executor = executor ?? new InferenceExecutor(options.InferenceRequests);
         if (options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi)
         {
             _generationWorkers = [new OpenAiTextGenerationClient(new HttpClient(modelHandler)
@@ -79,7 +84,11 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         catch (Grpc.Core.RpcException exception) when (exception.StatusCode == Grpc.Core.StatusCode.AlreadyExists) { }
     }
 
-    public async Task<string> QueryDocumentsAsync(
+    public Task<string> QueryDocumentsAsync(string userQuestion, IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
+        _executor.ExecuteAsync(token => QueryDocumentsCoreAsync(userQuestion, documents, token, validateAccess), cancellationToken);
+
+    private async Task<string> QueryDocumentsCoreAsync(
         string userQuestion,
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
@@ -110,7 +119,10 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         return answer;
     }
 
-    public async Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
+    public Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
+        _executor.ExecuteAsync(token => QueryModelCoreAsync(userPrompt, token, validateAccess), cancellationToken);
+
+    private async Task<string> QueryModelCoreAsync(string userPrompt, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
         var prompt = $"""
             Answer the user's request directly using your general knowledge. Do not use or refer to the documents folder.
@@ -126,14 +138,14 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 
     public Task<ChatAnswer> AnswerInConversationAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
         IReadOnlyList<SourceDocument> documents, int? contextTokens = null, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null, Func<string, CancellationToken, Task>? onDelta = null) =>
-        AnswerConversationCoreAsync(userQuestion, history, useDocuments, documents, contextTokens, cancellationToken, validateAccess, null, onDelta);
+        _executor.ExecuteAsync(token => AnswerConversationCoreAsync(userQuestion, history, useDocuments, documents, contextTokens, token, validateAccess, null, onDelta), cancellationToken);
 
     public Task<ChatAnswer> AnswerForAgentAsync(AgentGenerationSettings settings, string prompt, IReadOnlyList<ConversationTurn> history,
         bool useDocuments, IReadOnlyList<SourceDocument> documents, Func<CancellationToken, Task> validateAccess, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(settings.Model) || settings.Temperature is double temperature && (!double.IsFinite(temperature) || temperature < 0 || temperature > float.MaxValue))
             throw new InvalidOperationException("Unsupported agent model settings.");
-        return AnswerConversationCoreAsync(prompt, history, useDocuments, documents, settings.ContextTokens, token, validateAccess, settings);
+        return _executor.ExecuteAsync(cancellation => AnswerConversationCoreAsync(prompt, history, useDocuments, documents, settings.ContextTokens, cancellation, validateAccess, settings), token);
     }
 
     private async Task<ChatAnswer> AnswerConversationCoreAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
@@ -231,7 +243,11 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         return new ChatAnswer(answer, true, documents.Count, sources);
     }
 
-    internal async Task IngestDocumentsAsync(
+    internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
+        _executor.ExecuteAsync(async token => { await IngestDocumentsCoreAsync(documents, token, validateAccess); return true; }, cancellationToken);
+
+    private async Task IngestDocumentsCoreAsync(
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {

@@ -18,7 +18,7 @@ public sealed class ApplicationServicesTests
     {
         var documents = new FakeDocuments();
         var generator = new FakeGenerator();
-        var result = await new QueryService(generator, documents, new State(), new AllowGenerationAccess()).QueryAsync("hello", false, default);
+        var result = await new QueryService(generator, documents, new State(), new AllowGenerationAccess(), new ImmediateInferenceExecutor()).QueryAsync("hello", false, default);
         Assert.Equal("answer", result.Answer);
         Assert.False(result.UsedDocuments);
         Assert.Empty(result.Sources);
@@ -31,7 +31,7 @@ public sealed class ApplicationServicesTests
     {
         var documents = new FakeDocuments { Documents = [new("a.txt", "content"), new("b.txt", "more")] };
         var generator = new FakeGenerator();
-        var result = await new QueryService(generator, documents, new State(), new AllowGenerationAccess()).QueryAsync("hello", true, default);
+        var result = await new QueryService(generator, documents, new State(), new AllowGenerationAccess(), new ImmediateInferenceExecutor()).QueryAsync("hello", true, default);
         Assert.True(result.UsedDocuments);
         Assert.Equal(2, result.DocumentsSearched);
         Assert.Equal(new[] { "a.txt", "b.txt" }, result.Sources);
@@ -42,7 +42,7 @@ public sealed class ApplicationServicesTests
     public async Task EmptyLibraryIsRejectedBeforeCallingGenerator()
     {
         var generator = new FakeGenerator();
-        await Assert.ThrowsAsync<NoReadableDocumentsException>(() => new QueryService(generator, new FakeDocuments(), new State(), new AllowGenerationAccess()).QueryAsync("hello", true, default));
+        await Assert.ThrowsAsync<NoReadableDocumentsException>(() => new QueryService(generator, new FakeDocuments(), new State(), new AllowGenerationAccess(), new ImmediateInferenceExecutor()).QueryAsync("hello", true, default));
         Assert.Equal(0, generator.Calls);
     }
 
@@ -258,7 +258,7 @@ public sealed class ApplicationServicesTests
 
     private static AccountService Accounts(State state) => new(state, state, new doc_reader.Infrastructure.Authentication.UserPasswordHasher(), state, PaginationOptions.Default, new FakeDocuments(), SessionLifetimeOptions.Default, TimeProvider.System, LoginProtectionOptions.Default);
     private static ChatService ChatService(State state, FakeGenerator generator) => new(state, generator,
-        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess());
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
 
     internal sealed class FakeDocuments : IDocumentLibrary
     {

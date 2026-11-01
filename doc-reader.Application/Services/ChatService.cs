@@ -18,7 +18,8 @@ public sealed class ChatService(
     ILogger<ChatService> logger,
     ICurrentUser currentUser,
     IDocumentLibrary documentLibrary,
-    IGenerationAccessValidator access)
+    IGenerationAccessValidator access,
+    IInferenceExecutor executor)
 {
     private Guid CurrentUserId => currentUser.UserId;
     private static readonly ChatMessageLock ChatLocks = new();
@@ -62,7 +63,11 @@ public sealed class ChatService(
         var links = await documentLibrary.GetDocumentLinksAsync(messages, cancellationToken);
         return PageResult.FromMessages(messages, limit, message => ToResponse(message, links[message.Id]));
     }
-    public async Task<ChatMessageResponse?> SendMessageAsync(
+    public Task<ChatMessageResponse?> SendMessageAsync(Guid chatId, string prompt, bool useDocuments, int? contextTokens,
+        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null) =>
+        executor.ExecuteAsync(token => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, token, onDelta), cancellationToken);
+
+    private async Task<ChatMessageResponse?> SendMessageCoreAsync(
         Guid chatId,
         string prompt,
         bool useDocuments,

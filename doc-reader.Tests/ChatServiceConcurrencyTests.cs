@@ -48,7 +48,7 @@ public sealed class ChatServiceConcurrencyTests
 
     private static ChatService Service(ApplicationServicesTests.State state, IAnswerGenerator generator) =>
         new(state, generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess());
+            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
 
     private sealed class PausingGenerator : IAnswerGenerator
     {

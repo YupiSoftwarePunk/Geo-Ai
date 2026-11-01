@@ -71,6 +71,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
     public InferenceOptions Inference { get; init; } = InferenceOptions.Native;
+    public InferenceRequestLimits InferenceRequests { get; init; } = InferenceRequestLimits.Default;
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
     public IReadOnlyList<Uri> OllamaWorkerEndpoints => Enumerable.Range(0, Model.Workers)
         .Select(index => new UriBuilder(Endpoints.Ollama) { Port = Endpoints.Ollama.Port + index }.Uri).ToArray();
@@ -136,6 +137,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
         {
             Inference = inference,
+            InferenceRequests = InferenceRequestLimits.Read(configuration),
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
                 (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1))),

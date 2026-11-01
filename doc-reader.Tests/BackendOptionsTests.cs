@@ -1,4 +1,5 @@
 using doc_reader.Infrastructure.AI;
+using doc_reader.Application.Exceptions;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -152,7 +153,8 @@ public sealed class BackendOptionsTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
         var pipeline = new RagPipeline(options, handler);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.QueryModelAsync("test").WaitAsync(TimeSpan.FromSeconds(5)));
+        var error = await Assert.ThrowsAsync<InferenceTimeoutException>(() => pipeline.QueryModelAsync("test").WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(InferenceTimeoutStage.Runtime, error.Stage);
     }
 
     [Fact]

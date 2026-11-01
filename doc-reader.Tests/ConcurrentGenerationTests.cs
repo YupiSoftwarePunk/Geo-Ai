@@ -38,7 +38,8 @@ public sealed class ConcurrentGenerationTests
         });
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["START_LOCAL_SERVICES"] = "true"
+            ["START_LOCAL_SERVICES"] = "true",
+            ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = "2"
         }).Build();
         var pipeline = new RagPipeline(BackendOptions.Read(configuration, Path.GetTempPath()), handler);
         var first = pipeline.AnswerInConversationAsync("first", [], false, []);
@@ -172,7 +173,8 @@ public sealed class ConcurrentGenerationTests
         });
         var vectors = new VectorInvoker();
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
-        var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
+        var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = "2" }).Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
         Task<string> Run(string name) => conversation
             ? Chat(name) : pipeline.QueryDocumentsAsync("question", [new(name + ".txt", name + " context")], timeout.Token);
         async Task<string> Chat(string name)
@@ -204,7 +206,7 @@ public sealed class ConcurrentGenerationTests
         Content = new StringContent(value, Encoding.UTF8, "application/json")
     };
     private static ChatService Service(State state, FakeGenerator generator) => new(state, generator,
-        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess());
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
 
     private sealed class AllowedScope : doc_reader.Application.Contracts.IDocumentScopeValidator
     {

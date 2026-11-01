@@ -18,7 +18,7 @@ public sealed class AgentMessageFailureTests
         using var source = new CancellationTokenSource();
         var generator = new Generator(cancellation ? source.Cancel : null);
         var service = new AgentMessageService(store, generator, new EmptyAgentDocuments(), new ApplicationServicesTests.FakeDocuments(),
-            new AllowGenerationAccess(), new ApplicationServicesTests.State(), new(12), NullLogger<AgentMessageService>.Instance);
+            new AllowGenerationAccess(), new ApplicationServicesTests.State(), new(12), NullLogger<AgentMessageService>.Instance, new ImmediateInferenceExecutor());
         await Assert.ThrowsAnyAsync<Exception>(() => service.SendAsync(store.Conversation.Chat.Id, "question", false, source.Token));
         var assistant = Assert.Single(store.Messages, message => message.Role == ChatMessageRole.Assistant);
         Assert.Equal(ChatMessageStatus.Failed, assistant.Status);

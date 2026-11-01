@@ -152,7 +152,7 @@ public sealed class PostgresDocumentAccessTests
             var current = new CurrentUser(fixture.Reader.Id);
             var generator = new ApplicationServicesTests.FakeGenerator();
             var service = new ChatService(new EfChatStore(database), generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess());
+                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
             var chat = await service.CreateAsync("safe chat", default);
             chatId = chat.Id;
             await service.SendMessageAsync(chatId, "question", true, null, default);
@@ -166,7 +166,7 @@ public sealed class PostgresDocumentAccessTests
             var current = new CurrentUser(fixture.Reader.Id);
             var generator = new ApplicationServicesTests.FakeGenerator();
             var service = new ChatService(new EfChatStore(database), generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess());
+                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => service.GetMessagesAsync(chatId, new(), default));
             await service.SendMessageAsync(chatId, "new ordinary question", false, null, default);
             Assert.Empty(generator.History);

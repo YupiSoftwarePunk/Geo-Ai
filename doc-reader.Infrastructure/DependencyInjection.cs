@@ -15,7 +15,8 @@ public static class DependencyInjection
     {
         services.AddDbContext<ChatDbContext>(database => database.UseNpgsql(connectionString));
         services.AddSingleton(options);
-        services.AddSingleton<RagPipeline>(provider => new RagPipeline(options, provider.GetRequiredService<IDocumentScopeValidator>()));
+        services.AddSingleton<IInferenceExecutor>(_ => new InferenceExecutor(options.InferenceRequests));
+        services.AddSingleton<RagPipeline>(provider => new RagPipeline(options, provider.GetRequiredService<IDocumentScopeValidator>(), provider.GetRequiredService<IInferenceExecutor>()));
         services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();

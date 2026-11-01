@@ -4,11 +4,14 @@ using doc_reader.Application.Contracts;
 
 namespace doc_reader.Application.Services;
 
-public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary library, ICurrentUser currentUser, IGenerationAccessValidator access)
+public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary library, ICurrentUser currentUser, IGenerationAccessValidator access, IInferenceExecutor executor)
 {
     public IReadOnlyList<string> SupportedExtensions => library.SupportedExtensions;
 
-    public async Task<QueryResponse> QueryAsync(string prompt, bool useDocuments, CancellationToken token)
+    public Task<QueryResponse> QueryAsync(string prompt, bool useDocuments, CancellationToken token) =>
+        executor.ExecuteAsync(cancellation => QueryCoreAsync(prompt, useDocuments, cancellation), token);
+
+    private async Task<QueryResponse> QueryCoreAsync(string prompt, bool useDocuments, CancellationToken token)
     {
         await access.ValidateAsync(currentUser.UserId, currentUser.SessionId, null, token);
         if (!useDocuments)

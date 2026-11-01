@@ -9,11 +9,14 @@ using Microsoft.Extensions.Logging;
 namespace doc_reader.Application.Services;
 
 public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
-    IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger)
+    IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor)
 {
     private static readonly ChatMessageLock Locks = new();
 
-    public async Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token)
+    public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token) =>
+        executor.ExecuteAsync(cancellation => SendCoreAsync(chatId, prompt, useDocuments, cancellation), token);
+
+    private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token)
     {
         using var lease = await Locks.AcquireAsync(chatId, token);
         var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
