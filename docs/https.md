@@ -81,6 +81,60 @@ locally trusted certificate covering `localhost` in the same lineage layout.
 It does not silently generate an untrusted certificate or modify OS trust stores.
 `start.cmd` selects this local mode. Use PowerShell with `-Public` for public hosting.
 
+### Local Windows setup
+
+From the repository root, using PowerShell 7.4 or newer:
+
+```powershell
+pwsh -NoProfile -File scripts/setup-local-https.ps1 -Trust
+docker compose up -d --build --no-deps --wait frontend
+```
+
+The helper creates a one-year self-signed localhost development certificate and
+matching key under the configured private TLS directory. `-Trust` explicitly adds
+only that public leaf certificate to the Windows current user's trusted root
+store; it does not install a signing CA or change machine-wide trust. Windows may
+ask for confirmation. Without `-Trust`, it only prepares the files. Existing valid
+files are reused; incomplete, mismatched or expiring files require explicit repair
+or renewal and are not overwritten. This helper rejects LAN/public hostnames.
+
+Open **https://localhost:3443/** (or the configured HTTPS port). HTTP on port 3000
+redirects to the canonical HTTPS URL, including entry through `127.0.0.1:3000`;
+use `localhost` for the final HTTPS URL.
+An anonymous `/backend/api/auth/me` over HTTPS must return `401` with
+`authentication_required`, allowing the frontend to show login. HTTP sent directly
+to protected backend routes is deliberately rejected with `403`; do not disable
+`AUTH_REQUIRE_HTTPS` to work around an outdated frontend image. If port 3443 is
+absent from `docker compose ps`, recreate the frontend using the command above.
+This recreates only frontend; rebuild backend separately when its code changes.
+
+For subsequent full local starts on a host without NVIDIA Docker support, use
+`./start.ps1 -Cpu -OpenBrowser`. Keep `-Cpu` for that host; the base Compose file
+requests GPU access. The optional `deploy/compose.debug.yaml` overlay publishes
+backend port 5080 for local tools; browser traffic still uses HTTPS through Nginx.
+
+If HTTPS works but auth still returns `403`, compare the actual
+`doc-reader_frontend` Docker subnet with `TRUSTED_PROXY_NETWORKS` and the Compose
+`PROXY_SUBNET`. An old network can survive an image rebuild. They must agree;
+recreate the dedicated proxy network with app/frontend stopped when migrating an
+older setup, preserving persistent volumes and PostgreSQL. Do not trust arbitrary
+forwarded headers or disable HTTPS to hide a network mismatch.
+
+To remove local trust later, remove this certificate by its thumbprint from
+`Cert:\CurrentUser\Root` using the Windows certificate manager. Never commit the
+private TLS directory or use this development certificate for public deployment.
+
+Verified locally on 2026-11-01: certificate creation and repeat reuse succeeded;
+frontend image built and Nginx configuration passed `nginx -t`. The legacy proxy
+network was replaced with configured `172.29.244.0/24`; app/frontend are healthy,
+PostgreSQL was not restarted. Curl verified TLS without `-k`: HTTP IP entry gives
+308 to `https://localhost:3443/`, HTTPS page gives 200, anonymous auth/me gives
+401 `authentication_required`, and readiness reports healthy PostgreSQL/Ollama/
+Qdrant. A real Chromium check with TLS verification enabled followed the redirect
+to `/login`, observed auth/me 401 and found the visible password input. No login
+credentials or model prompts were submitted. Backend reused its existing image;
+this check does not verify merged backend code or model inference.
+
 ## Local network access
 
 To share the app with several people on a LAN, set these values in the root

@@ -15,7 +15,8 @@ server {
 
 server {
     listen 80;
-    server_name ${PUBLIC_HOST};
+    # Preserve the common local entry URL; always redirect to the configured host.
+    server_name ${PUBLIC_HOST} 127.0.0.1;
     # Public HTTP carries only ACME validation tokens; application access redirects.
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/acme;

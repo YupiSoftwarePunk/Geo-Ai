@@ -26,7 +26,7 @@ $hostname = [string]$configuration.services.frontend.environment.PUBLIC_HOST
 $tlsMount = $configuration.services.frontend.volumes | Where-Object target -eq '/etc/nginx/tls'
 foreach ($name in @('fullchain.pem', 'privkey.pem')) {
     if (-not (Test-Path -LiteralPath (Join-Path $tlsMount.source "live/$hostname/$name") -PathType Leaf)) {
-        throw 'TLS files are missing. Follow docs/https.md to provision a certificate before starting the stack.'
+        throw 'TLS files are missing. For local Windows development run: pwsh -NoProfile -File scripts/setup-local-https.ps1 -Trust. For LAN/public deployment follow docs/https.md.'
     }
 }
 & (Join-Path $PSScriptRoot 'setup-local.ps1') -Public:$Public -Cpu:$Cpu
