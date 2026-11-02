@@ -11,6 +11,9 @@ using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using doc_reader.Api.Pagination;
+using doc_reader.Api.Errors;
+using doc_reader.Application.Options;
 
 namespace doc_reader.Api.Controllers;
 
@@ -18,13 +21,18 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/documents")]
-public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, ICurrentUser currentUser) : ControllerBase
+public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
     [HttpGet]
-    [FixtureEndpoint("AdminDocuments_List")]
-    [EndpointSummary("Заглушка: AdminDocuments List")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Получить страницу административных метаданных документов")]
     [ProducesResponseType<IReadOnlyList<DocumentAdministrationResponse>>(200)]
-    public IActionResult List([FromQuery(Name = "")] ListPageRequest page) => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    {
+        var result = await documents.ListAdministrationAsync(currentUser.UserId, page, pagination, token);
+        Response.SetPage(result);
+        return Ok(result.Items);
+    }
 
     [HttpPost]
     [FixtureEndpoint("AdminDocuments_Register")]
@@ -33,10 +41,15 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, Docum
     public IActionResult Register(RegisterDocumentRequest request) => fixtures.Respond(HttpContext);
 
     [HttpGet("{documentId}")]
-    [FixtureEndpoint("AdminDocuments_Get")]
-    [EndpointSummary("Заглушка: AdminDocuments Get")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Получить административные метаданные и ACL документа")]
     [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult Get([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Get([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        var result = await documents.GetAdministrationAsync(currentUser.UserId, documentId, token);
+        return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
+    }
 
     [HttpPut("{documentId}/enabled")]
     [FixtureEndpoint("AdminDocuments_SetEnabled")]

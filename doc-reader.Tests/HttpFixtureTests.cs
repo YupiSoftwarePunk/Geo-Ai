@@ -87,6 +87,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "admin-agents.invalid-update", "admin", HttpMethod.Put, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}", "{}");
         await Capture(host, "admin-agents.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
         await Capture(host, "sources.empty", "admin", HttpMethod.Get, "/api/admin/knowledge-sources?limit=1", "/api/admin/knowledge-sources");
+        await Capture(host, "documents.admin.empty", "admin", HttpMethod.Get, "/api/admin/documents?limit=1", "/api/admin/documents");
+        await Capture(host, "documents.admin.not-found", "admin", HttpMethod.Get, "/api/admin/documents/60000000-0000-0000-0000-000000000001", "/api/admin/documents/{documentId}");
         await Capture(host, "jobs.empty", "admin", HttpMethod.Get, "/api/jobs?limit=1", "/api/jobs");
         await Capture(host, "audit.empty", "admin", HttpMethod.Get, "/api/admin/audit-events?limit=1", "/api/admin/audit-events");
         await Capture(host, "groups.empty", "admin", HttpMethod.Get, "/api/admin/groups?limit=1", "/api/admin/groups");

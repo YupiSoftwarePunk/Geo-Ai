@@ -25,6 +25,23 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         return entry is null ? null : ToResponse(entry);
     }
 
+    public async Task<PageResult<DocumentAdministrationResponse>> ListAdministrationAsync(Guid actorId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        var entries = await store.ListAdministrationAsync(actorId, page.Offset, limit + 1, token);
+        return PageResult.FromOffset(entries.Select(ToAdministrationResponse).ToArray(), limit, page.Offset);
+    }
+
+    public async Task<DocumentAdministrationResponse?> GetAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token)
+    {
+        var entry = await store.FindAdministrationAsync(actorId, documentId, token);
+        return entry is null ? null : ToAdministrationResponse(entry);
+    }
+
+    private static DocumentAdministrationResponse ToAdministrationResponse(DocumentCatalogEntry entry) =>
+        new(ToResponse(entry), new AccessPolicy(entry.Document.Users.Select(access => access.UserId).Distinct().Order().ToArray(),
+            entry.Document.Groups.Select(access => access.GroupId).Distinct().Order().ToArray()));
+
     private static DocumentResponse ToResponse(DocumentCatalogEntry entry)
     {
         var document = entry.Document;

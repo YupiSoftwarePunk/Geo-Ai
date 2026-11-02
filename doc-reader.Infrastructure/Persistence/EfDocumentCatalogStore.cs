@@ -46,12 +46,62 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         return document is null ? null : (await WithJobsAsync([document], token)).Single();
     }
 
-    private async Task<IReadOnlyList<DocumentCatalogEntry>> WithJobsAsync(Document[] documents, CancellationToken token)
+    private IQueryable<Guid> ManagedSourceIds(Guid actorId) => database.KnowledgeSources.Where(source =>
+        source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
+            database.GroupMemberships.Any(member => member.UserId == actorId && member.GroupId == access.GroupId))).Select(source => source.Id);
+
+    // Administrative metadata is not permission to read/download document contents.
+    // A shared document exposes its ACL only when every current source is assigned to the knowledge manager.
+    private IQueryable<Document> AdministrationScope(Guid actorId)
+    {
+        var sources = ManagedSourceIds(actorId);
+        return database.Documents.AsNoTracking().Where(document => database.Users.Any(actor => actor.Id == actorId &&
+            (actor.Role == SystemRoles.SystemAdmin || actor.Role == SystemRoles.KnowledgeAdmin && document.KnowledgeSources.Any() &&
+                document.KnowledgeSources.All(link => sources.Contains(link.KnowledgeSourceId)))));
+    }
+
+    private async Task RequireAdministrationRoleAsync(Guid actorId, CancellationToken token)
+    {
+        if (!await database.Users.AnyAsync(actor => actor.Id == actorId &&
+            (actor.Role == SystemRoles.SystemAdmin || actor.Role == SystemRoles.KnowledgeAdmin), token)) throw new ResourceAccessDeniedException();
+    }
+
+    public async Task<IReadOnlyList<DocumentCatalogEntry>> ListAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token)
+    {
+        await RequireAdministrationRoleAsync(actorId, token);
+        var documents = await AdministrationScope(actorId).Include(document => document.Users).Include(document => document.Groups)
+            .AsSplitQuery().OrderBy(document => document.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+        return await AdministrationEntriesAsync(actorId, documents, token);
+    }
+
+    public async Task<DocumentCatalogEntry?> FindAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token)
+    {
+        await RequireAdministrationRoleAsync(actorId, token);
+        var document = await AdministrationScope(actorId).Include(document => document.Users).Include(document => document.Groups)
+            .AsSplitQuery().SingleOrDefaultAsync(document => document.Id == documentId, token);
+        return document is null ? null : (await AdministrationEntriesAsync(actorId, [document], token)).SingleOrDefault();
+    }
+
+    private async Task<IReadOnlyList<DocumentCatalogEntry>> AdministrationEntriesAsync(Guid actorId, Document[] documents, CancellationToken token)
+    {
+        var sources = ManagedSourceIds(actorId);
+        var jobs = database.ProcessingJobs.Where(job => database.Users.Any(actor => actor.Id == actorId &&
+            (actor.Role == SystemRoles.SystemAdmin || actor.Role == SystemRoles.KnowledgeAdmin &&
+                sources.Contains(job.KnowledgeSourceId) && database.DocumentKnowledgeSources.Any(link =>
+                    link.DocumentId == job.DocumentId && link.KnowledgeSourceId == job.KnowledgeSourceId))));
+        var entries = await WithJobsAsync(documents, token, jobs);
+        await RequireAdministrationRoleAsync(actorId, token);
+        var ids = documents.Select(document => document.Id).ToArray();
+        var current = await AdministrationScope(actorId).Where(document => ids.Contains(document.Id)).Select(document => document.Id).ToArrayAsync(token);
+        return entries.Where(entry => current.Contains(entry.Document.Id)).ToArray();
+    }
+
+    private async Task<IReadOnlyList<DocumentCatalogEntry>> WithJobsAsync(Document[] documents, CancellationToken token, IQueryable<ProcessingJob>? jobScope = null)
     {
         if (documents.Length == 0) return [];
         var ids = documents.Select(document => document.Id).ToArray();
         // One query for the page; never load claim credentials or document text into the public projection.
-        var jobs = await database.ProcessingJobs.AsNoTracking().Where(job => ids.Contains(job.DocumentId))
+        var jobs = await (jobScope ?? database.ProcessingJobs).AsNoTracking().Where(job => ids.Contains(job.DocumentId))
             .GroupBy(job => job.DocumentId).Select(group => group.OrderByDescending(job => job.CreatedAtUtc).ThenByDescending(job => job.Id)
                 .Select(job => new ProcessingJob { Id = job.Id, DocumentId = job.DocumentId, Status = job.Status, Warnings = job.Warnings, Failure = job.Failure }).First())
             .ToDictionaryAsync(job => job.DocumentId, token);

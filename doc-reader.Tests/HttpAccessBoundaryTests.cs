@@ -226,6 +226,7 @@ public sealed class HttpAccessBoundaryTests
             "AdminKnowledgeSources" => "Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений",
             "Jobs" or "AdminJobs" => "Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом",
             "AuditEvents" => "Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin",
+            "AdminDocuments" when operation.Action.ActionName is "List" or "Get" => "Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно",
             "AdminDocuments" => "Изменение ACL только admin; валидация объектов и аудит",
             _ => throw new InvalidOperationException("Describe the object boundary for " + operation.Action.ControllerName)
         };

@@ -1361,6 +1361,60 @@
       }
     },
     {
+      "id": "documents.admin.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents",
+      "operationId": "AdminDocuments_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "documents.admin.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}",
+      "operationId": "AdminDocuments_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-documents-admin-not-found"
+        }
+      }
+    },
+    {
       "id": "jobs.empty",
       "precondition": "admin",
       "routeTemplate": "/api/jobs",

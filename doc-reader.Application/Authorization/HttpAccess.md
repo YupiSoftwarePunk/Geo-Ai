@@ -21,8 +21,8 @@
 | GET | `/api/admin/audit-events` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
 | GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| GET | `/api/admin/documents/{documentId}` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/documents/{documentId}` | real | knowledge_admin, admin | Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно |
+| GET | `/api/admin/documents` | real | knowledge_admin, admin | Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно |
 | GET | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/groups` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |

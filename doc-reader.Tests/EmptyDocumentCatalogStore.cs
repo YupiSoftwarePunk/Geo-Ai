@@ -11,6 +11,8 @@ internal class EmptyDocumentCatalogStore : IDocumentCatalogStore
     public virtual Task<IReadOnlyList<Document>> ReadReferenceDocumentsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken token) => Task.FromResult<IReadOnlyList<Document>>([]);
     public Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<DocumentCatalogEntry>>([]);
     public virtual Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token) => Task.FromResult<DocumentCatalogEntry?>(null);
+    public virtual Task<IReadOnlyList<DocumentCatalogEntry>> ListAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<DocumentCatalogEntry>>([]);
+    public virtual Task<DocumentCatalogEntry?> FindAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token) => Task.FromResult<DocumentCatalogEntry?>(null);
     public virtual Task ValidateAsync(Guid userId, IReadOnlyList<SourceDocument> documents, CancellationToken token) => documents.Count == 0 ? Task.CompletedTask : throw new ResourceAccessDeniedException();
     public Task EnsureReadableAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken token) => ids.Count == 0 ? Task.CompletedTask : throw new ResourceAccessDeniedException();
     public Task<bool> IsSystemAdministratorAsync(Guid userId, CancellationToken token) => Task.FromResult(false);
