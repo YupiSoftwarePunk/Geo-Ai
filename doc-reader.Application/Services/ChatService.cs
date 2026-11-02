@@ -22,7 +22,7 @@ public sealed class ChatService(
     IInferenceExecutor executor)
 {
     private Guid CurrentUserId => currentUser.UserId;
-    private static readonly ChatMessageLock ChatLocks = new();
+    private static ChatMessageLock ChatLocks => ChatMessageLock.Shared;
 
     public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
 
@@ -255,12 +255,14 @@ public sealed class ChatService(
 
     public async Task<bool> DeleteAsync(Guid chatId, CancellationToken cancellationToken)
     {
+        using var lease = await ChatLocks.AcquireAsync(chatId, cancellationToken);
         var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
         if (chat is null)
         {
             return false;
         }
 
+        await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, cancellationToken);
         store.Remove(chat);
         await store.SaveAsync(cancellationToken);
         return true;

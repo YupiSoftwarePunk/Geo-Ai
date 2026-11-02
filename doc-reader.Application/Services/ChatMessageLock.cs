@@ -1,8 +1,11 @@
 namespace doc_reader.Application.Services;
 
-// Coordinates requests inside one backend process. Entries live only while held or awaited.
+// Coordinates sends, renames and deletes across services inside one backend process.
+// Entries live only while held or awaited.
 internal sealed class ChatMessageLock
 {
+    internal static ChatMessageLock Shared { get; } = new();
+
     private readonly object sync = new();
     private readonly Dictionary<Guid, Entry> entries = [];
 

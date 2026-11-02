@@ -177,7 +177,7 @@ public sealed class PostgresAgentChatTests
         {
             await using var database = Database.CreateContext();
             return await new AgentChatService(new EfAgentChatStore(database), new CurrentUser(Reader.Id), new ApplicationServicesTests.FakeDocuments(),
-                doc_reader.Application.Options.PaginationOptions.Default, new EmptyAgentDocuments()).CreateAsync(new(agentId, " Test chat "), default);
+                doc_reader.Application.Options.PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess()).CreateAsync(new(agentId, " Test chat "), default);
         }
 
         private static AppUser User(string name, string role)

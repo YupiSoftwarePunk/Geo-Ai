@@ -11,7 +11,7 @@ namespace doc_reader.Application.Services;
 public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
     IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor)
 {
-    private static readonly ChatMessageLock Locks = new();
+    private static ChatMessageLock Locks => ChatMessageLock.Shared;
 
     public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token) =>
         executor.ExecuteAsync(cancellation => SendCoreAsync(chatId, prompt, useDocuments, cancellation), token);

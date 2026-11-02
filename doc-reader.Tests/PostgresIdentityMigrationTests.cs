@@ -279,13 +279,15 @@ public sealed class PostgresIdentityMigrationTests
 
     internal sealed class IsolatedDatabase(string adminConnection, string name) : IAsyncDisposable
     {
-        public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(adminConnection) { Database = name, Pooling = false }.ConnectionString;
+        // Reuse sockets within this database; the suite otherwise exhausts Windows
+        // ephemeral ports during repeated authorization checks. Pools never cross databases.
+        public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(adminConnection) { Database = name, Pooling = true }.ConnectionString;
 
         public ChatDbContext CreateContext() => new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(ConnectionString).Options);
 
         public static async Task<IsolatedDatabase> CreateAsync()
         {
-            var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable)) { Pooling = false };
+            var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable)) { Pooling = true };
             var name = "geo_ai_migration_" + Guid.NewGuid().ToString("N");
             await using var connection = new NpgsqlConnection(settings.ConnectionString);
             await connection.OpenAsync();
@@ -310,6 +312,8 @@ public sealed class PostgresIdentityMigrationTests
             if (!name.StartsWith("geo_ai_migration_", StringComparison.Ordinal) ||
                 !Guid.TryParseExact(name["geo_ai_migration_".Length..], "N", out _))
                 throw new InvalidOperationException("Unexpected test database name.");
+            using var pooled = new NpgsqlConnection(ConnectionString);
+            NpgsqlConnection.ClearPool(pooled);
             await using var connection = new NpgsqlConnection(adminConnection);
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", connection);
