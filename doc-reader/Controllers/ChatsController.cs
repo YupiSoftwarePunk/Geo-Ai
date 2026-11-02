@@ -128,12 +128,13 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         catch (Exception exception)
         {
             logger.LogError("Chat message generation failed with {ExceptionType} for chat {ChatId}.", exception.GetType().Name, chatId);
+            var error = ApiErrors.ForInferenceFailure(exception, ApiErrors.ChatGenerationFailed);
             if (Response.HasStarted)
             {
-                await WriteStreamEventAsync(new { type = "error", error = ApiErrors.Create(HttpContext, ApiErrors.ChatGenerationFailed) }, cancellationToken);
+                await WriteStreamEventAsync(new { type = "error", error = ApiErrors.Create(HttpContext, error) }, cancellationToken);
                 return new EmptyResult();
             }
-            return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
+            return ApiErrors.ToResult(HttpContext, error);
         }
     }
 

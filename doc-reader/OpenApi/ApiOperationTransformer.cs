@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.Options;
 using Microsoft.AspNetCore.Authorization;
@@ -169,9 +170,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
 
         if (action.ControllerName == "Query" && action.ActionName == "Query")
             operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
-                (action.ControllerName == "Chats"
-                    ? "При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed."
-                    : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.");
+                "Диалог и сообщения не сохраняются. Прочие сбои генерации — 503/query_failed.";
         if (action.ControllerName == "Chats" && action.ActionName == "SendMessage")
         {
             operation.Description = "По умолчанию дождитесь одного application/json после генерации: сохранённое сообщение assistant со status=completed. " +
@@ -204,6 +203,25 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
                 "Отзыв доступа — 403/access_denied до начала ответа; после начала потока — событие error/access_denied без новых токенов. Уже отправленные данные нельзя отозвать.";
         if (action.ControllerName == "AgentMessages" && action.ActionName == "Send")
             operation.Description = "Синхронный полный JSON сохранённого assistant. Используются закреплённые модель/инструкции/параметры и источники версии. Настройки тела не заменяют конфигурацию. Текущий ACL, роль, сессия и документы проверяются до поиска/модели и после генерации; отзыв — 403/access_denied без текста, ошибка модели — 503/chat_generation_failed. Инструменты не исполняются; responseFormat передаётся как инструкция, без гарантии структурированного вывода.";
+        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query") or ("AgentMessages", "Send"))
+        {
+            operation.Description += " Ошибки inference: 503/inference_overloaded (очередь заполнена или runtime вернул 429), " +
+                "inference_queue_timeout (ожидание), inference_deadline_exceeded (общий бюджет), inference_timeout (HTTP timeout runtime), " +
+                "inference_unavailable (соединение/отказ HTTP runtime). После начала NDJSON — error с тем же code/status/requestId, без completed. " +
+                "Автоматического повтора POST нет; частичный ответ не является завершённым. Отмена клиента не преобразуется в 503. Retry-After не задан: время восстановления неизвестно.";
+            operation.Responses["503"].Content!["application/problem+json"].Examples = ApiErrors.InferenceFailures.ToDictionary(
+                error => error.Code, error => (IOpenApiExample)new OpenApiExample
+                {
+                    Value = new JsonObject
+                    {
+                        ["type"] = "urn:doc-reader:error:" + error.Code,
+                        ["title"] = error.Title,
+                        ["status"] = error.Status,
+                        ["code"] = error.Code,
+                        ["requestId"] = "example-inference-request"
+                    }
+                });
+        }
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
     }

@@ -35,7 +35,7 @@ public sealed class QueryController(QueryService queries, ILogger<QueryControlle
         {
             logger.LogError("Document query failed with {ExceptionType} while {FailedStep}.", exception.GetType().Name, request.UseDocuments
                 ? "indexing the documents folder and generating an answer" : "generating an answer with the model");
-            return ApiErrors.ToResult(HttpContext, ApiErrors.QueryFailed);
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(exception, ApiErrors.QueryFailed));
         }
     }
 }

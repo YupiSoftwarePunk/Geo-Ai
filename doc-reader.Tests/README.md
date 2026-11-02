@@ -1225,3 +1225,46 @@ Release-сборка завершилась без предупреждений/
 пересобранному backend. Следующий шаг — стабильные HTTP/NDJSON коды перегрузки и
 timeout вместо общего 503 генерации; затем smoke настоящей модели. Карточка
 BE-07 остаётся незакрытой. Границы бюджета — [LocalModel.md](../doc-reader.Infrastructure/AI/LocalModel.md).
+
+## BE-07, шаг 5: HTTP/NDJSON-ошибки inference (02.11.2026)
+
+API единообразно переводит перегрузку, timeout очереди, общий deadline,
+HTTP timeout runtime и ошибки соединения/HTTP-отказ runtime в отдельные коды
+503: `inference_overloaded`, `inference_queue_timeout`,
+`inference_deadline_exceeded`, `inference_timeout`, `inference_unavailable`.
+Upstream HTTP 429 относится к перегрузке, 401/403 не подменяют сессию пользователя.
+Неизвестные сбои сохранили `chat_generation_failed`/`query_failed`. Application и
+Infrastructure не получили зависимостей от HTTP. Ошибка после начала NDJSON
+завершает поток событием error с тем же requestId, HTTP 200, без completed.
+
+46 новых HTTP-проверок (`InferenceErrorHttpTests`) используют production
+AddBackend/UseBackend, действующие cookie/CSRF, контроллеры и общий executor:
+
+- Все коды и безопасный fallback на /query, обычном/потоковом/агентском чате;
+  тело и логи не содержат synthetic credential/inner exception/stack trace.
+- Error после delta: логический status=503, тот же requestId, отсутствие completed,
+  сохранённый авторизованный prefix имеет failed, а не completed.
+- Действительная заполненная очередь и queue timeout на управляемых часах:
+  генератор не вызван, сообщения не созданы.
+- Действительный deadline на всех каналах: конечная ошибка, нет pending,
+  место ограничителя освобождено.
+- Отмена HTTP-запроса клиентом на трёх каналах не становится timeout/503;
+  ожидаются OperationCanceledException, очистка pending и освобождение места.
+- Пять OpenAPI/503-примеров всех трёх операций валидируются общей схемой;
+  DTO-фикстуры дополнены этими ответами. Полная регрессия проверяет прежние
+  fixture captures, OpenAPI и объектную авторизацию.
+
+| Команда | Фактический результат |
+|---|---|
+| `dotnet test doc-reader.slnx --configuration Release --no-restore --logger 'trx;LogFileName=be07-inference-errors.trx' --logger 'console;verbosity=quiet'` | 622 успешно, 0 ошибок; 141 PostgreSQL-тест отдельно ниже |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 141 успешно, 0 ошибок/пропусков; временные PostgreSQL/Qdrant удалены |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `git diff --check` | exit 0 |
+
+Модель и хранилища в новых HTTP-тестах синтетические; PostgreSQL/Qdrant отдельно
+реальные, временные. Настоящая модель/GPU не проверялись, контейнер не
+пересобирался. Frontend, пользовательские настройки/секреты и миграции не
+менялись. Сохранение failed при отказавшей БД остаётся best effort, а закрытое
+клиентом соединение не гарантирует доставку события. Retry-After не назначен,
+автоматических повторов нет. Шаг 6 с настоящей моделью и DO-02 остаётся до
+полного закрытия BE-07. [Контракт ошибок](../doc-reader.Application/DTO/Errors/README.md).

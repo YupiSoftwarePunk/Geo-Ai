@@ -47,7 +47,7 @@ public sealed class AgentMessagesController(AgentChatService chats, AgentMessage
         catch (Exception exception)
         {
             logger.LogError("Agent generation failed with {ExceptionType} for {ChatId}.", exception.GetType().Name, chatId);
-            return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(exception, ApiErrors.ChatGenerationFailed));
         }
     }
 }

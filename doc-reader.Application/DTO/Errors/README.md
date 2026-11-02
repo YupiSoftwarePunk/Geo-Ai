@@ -8,7 +8,7 @@
 |---|---|
 | `type` | Стабильный идентификатор `urn:doc-reader:error:{code}` |
 | `title` | Безопасное сообщение для отображения; клиент не должен распознавать ошибку по его тексту |
-| `status` | Численный HTTP-код, совпадает со статусом ответа |
+| `status` | Численный HTTP-код, совпадает со статусом полного ответа; в NDJSON error — статус ошибки операции внутри уже начатого HTTP 200 |
 | `code` | Стабильный код ошибки в snake_case |
 | `requestId` | Совпадает с заголовком `X-Request-ID` |
 
@@ -100,8 +100,42 @@ HEAD не содержит тела по правилам HTTP. Ошибки д�
 
 Ошибка сохранённого сообщения (`ChatMessageResponse.error`) и `ProcessingIssue` фонового задания — данные состояния, а не HTTP-ответ; они не оборачиваются в HTTP DTO. Контракт ошибки не назначает SLA. Правила страниц, конфигурация лимитов и ID описаны в [контракте пагинации](../Pagination/README.md).
 
+## Ошибки inference (BE-07)
+
+Для POST `/query`, `/api/chats/{chatId}/messages` и
+`/api/agent-chats/{chatId}/messages` используются одинаковые коды:
+
+| HTTP/status | code | Условие |
+|---|---|---|
+| 503 | inference_overloaded | Очередь backend заполнена либо runtime вернул HTTP 429 |
+| 503 | inference_queue_timeout | Истекло ожидание места в очереди |
+| 503 | inference_deadline_exceeded | Истёк общий бюджет операции, включая очередь и RAG |
+| 503 | inference_timeout | HTTP timeout runtime при ещё действующем запросе клиента |
+| 503 | inference_unavailable | Ошибка соединения или HTTP-отказ runtime, кроме 429 |
+
+Прочие сбои сохраняют прежние `chat_generation_failed` / `query_failed`.
+HTTP 401/403 runtime не означает ошибку сессии пользователя: наружу возвращается
+503/inference_unavailable без upstream body, URI, заголовков и credentials.
+`rate_limit_exceeded`/429 по-прежнему относится к ограничению входа.
+Retry-After не назначается, время восстановления неизвестно. Автоматического
+повтора POST нет: при сбое начатое сообщение могло быть уже сохранено.
+
+До первой строки NDJSON возвращается обычный application/problem+json с HTTP
+503. После начала потока HTTP остаётся 200, последняя строка имеет вид
+`{"type":"error","error":{"type":"urn:doc-reader:error:inference_timeout","title":"Модель не ответила за отведённое время.","status":503,"code":"inference_timeout","requestId":"example-request"}}`.
+После error не следует completed; отсутствие completed не является успешным
+ответом. requestId совпадает с X-Request-ID потока. Отмена клиентом не
+превращается в 503: при закрытом соединении доставка error не гарантируется.
+История начатого сообщения содержит failed; авторизованный прерванный поток
+может сохранять prefix по существующей политике. Отзыв доступа очищает его.
+Отказ admission до выполнения не создаёт pending-сообщений. Запись failed при
+недоступной БД остаётся отдельной попыткой, а не гарантией сохранения.
+
+Пять DTO-фикстур находятся в `Fixtures/DTO/errors.json`, примеры публикуются в
+OpenAPI/503 всех трёх операций и проверяются по схеме и настоящему HTTP-конвейеру.
+
 ## Проверка и статус BE-02
 
-JSON-фикстуры: `doc-reader.Tests/Fixtures/DTO/errors.json`. HTTP-проверки: `ApiErrorHttpTests`; они используют production AddBackend/UseBackend с настоящими cookie, CSRF и rate limiter, заменяя только внешние хранилища/генератор. Smoke-health проверяет общий конверт на настоящем API и временной PostgreSQL. Старые HTTP-проверки health/DTO и тесты onion-границ сохранены.
+JSON-фикстуры: `doc-reader.Tests/Fixtures/DTO/errors.json`. HTTP-проверки: `ApiErrorHttpTests` и `InferenceErrorHttpTests`; они используют production AddBackend/UseBackend с настоящими cookie, CSRF и rate limiter, заменяя только внешние хранилища/генератор. Smoke-health проверяет общий конверт на настоящем API и временной PostgreSQL. Старые HTTP-проверки health/DTO и тесты onion-границ сохранены.
 
 Первый пункт BE-02 (описание DTO) подготовлен к закрытию после ревью моделей. Эта подзадача реализует общий HTTP-контракт ошибок и соответствующий критерий приёмки. Правила идентификаторов, пагинации и действующей валидации реализованы и описаны в [Pagination/README.md](../Pagination/README.md); второй пункт подготовлен к закрытию после ревью. Публикация OpenAPI и полный набор HTTP-фикстур endpoint выполняются после него.

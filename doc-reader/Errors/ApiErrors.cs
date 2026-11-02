@@ -1,5 +1,6 @@
 using System.Text.Json;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 
 namespace doc_reader.Api.Errors;
@@ -34,6 +35,25 @@ public static class ApiErrors
     public static readonly Definition ChatGenerationFailed = new(503, "chat_generation_failed", "The chat message could not be completed.");
     public static readonly Definition QueryFailed = new(503, "query_failed", "The document query could not be completed.");
     public static readonly Definition DependenciesUnavailable = new(503, "dependencies_unavailable", "Зависимости сервиса не готовы.");
+    public static readonly Definition InferenceOverloaded = new(503, "inference_overloaded", "Модель перегружена. Повторите запрос позже.");
+    public static readonly Definition InferenceQueueTimeout = new(503, "inference_queue_timeout", "Превышено время ожидания модели в очереди.");
+    public static readonly Definition InferenceDeadlineExceeded = new(503, "inference_deadline_exceeded", "Превышено общее время выполнения запроса к модели.");
+    public static readonly Definition InferenceTimeout = new(503, "inference_timeout", "Модель не ответила за отведённое время.");
+    public static readonly Definition InferenceUnavailable = new(503, "inference_unavailable", "Не удалось связаться с локальной моделью.");
+
+    public static IReadOnlyList<Definition> InferenceFailures { get; } =
+        [InferenceOverloaded, InferenceQueueTimeout, InferenceDeadlineExceeded, InferenceTimeout, InferenceUnavailable];
+
+    public static Definition ForInferenceFailure(Exception exception, Definition fallback) => exception switch
+    {
+        InferenceOverloadedException => InferenceOverloaded,
+        InferenceTimeoutException { Stage: InferenceTimeoutStage.Queue } => InferenceQueueTimeout,
+        InferenceTimeoutException { Stage: InferenceTimeoutStage.Request } => InferenceDeadlineExceeded,
+        InferenceTimeoutException => InferenceTimeout,
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => InferenceOverloaded,
+        HttpRequestException => InferenceUnavailable,
+        _ => fallback
+    };
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

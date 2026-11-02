@@ -28,6 +28,41 @@
     "code": "chat_generation_failed",
     "requestId": "fixture-request-004"
   },
+  "inference_overloaded": {
+    "type": "urn:doc-reader:error:inference_overloaded",
+    "title": "Модель перегружена. Повторите запрос позже.",
+    "status": 503,
+    "code": "inference_overloaded",
+    "requestId": "fixture-request-006"
+  },
+  "inference_queue_timeout": {
+    "type": "urn:doc-reader:error:inference_queue_timeout",
+    "title": "Превышено время ожидания модели в очереди.",
+    "status": 503,
+    "code": "inference_queue_timeout",
+    "requestId": "fixture-request-007"
+  },
+  "inference_deadline_exceeded": {
+    "type": "urn:doc-reader:error:inference_deadline_exceeded",
+    "title": "Превышено общее время выполнения запроса к модели.",
+    "status": 503,
+    "code": "inference_deadline_exceeded",
+    "requestId": "fixture-request-008"
+  },
+  "inference_timeout": {
+    "type": "urn:doc-reader:error:inference_timeout",
+    "title": "Модель не ответила за отведённое время.",
+    "status": 503,
+    "code": "inference_timeout",
+    "requestId": "fixture-request-009"
+  },
+  "inference_unavailable": {
+    "type": "urn:doc-reader:error:inference_unavailable",
+    "title": "Не удалось связаться с локальной моделью.",
+    "status": 503,
+    "code": "inference_unavailable",
+    "requestId": "fixture-request-010"
+  },
   "readiness": {
     "type": "urn:doc-reader:error:dependencies_unavailable",
     "title": "Зависимости сервиса не готовы.",
