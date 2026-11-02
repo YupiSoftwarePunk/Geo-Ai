@@ -7,14 +7,17 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
 } from "react";
-import { chatsApi, apiErrorText, type ChatMessageResponse } from "../api";
+import { isAxiosError } from "axios";
+import { chatsApi, apiErrorText, type ChatMessageResponse, type ChatSummaryResponse } from "../api";
 import { SwitchButton } from "../components/SwitchButton";
 import { Message } from "../components/Message";
+import { OwnChatHistory } from "../components/OwnChatHistory";
 
 import { ErrorState, LoadingState } from "../components/AsyncState";
 
@@ -23,9 +26,83 @@ const generationTimeoutMs = 120_000;
 const historyTimeoutMs = 15_000;
 
 export const ChatPage = () => {
+  const [selection, setSelection] = useState<{ chat?: ChatSummaryResponse | null; version: number }>({ version: 0 });
+  const [activity, setActivity] = useState({ chatId: undefined as string | undefined, hasDraft: false, busy: false, unavailable: false });
+  const [historyWidth, setHistoryWidth] = useState(280);
+  const [minimumWidth, setMinimumWidth] = useState(220);
+  const [maximumWidth, setMaximumWidth] = useState(480);
+  const [confirming, setConfirming] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [historyTitle, setHistoryTitle] = useState<{ id: string; title: string }>();
+  const workspace = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const reportActivity = useCallback((next: typeof activity) => setActivity(next), []);
+  const refreshHistory = useCallback(() => setHistoryRevision(current => current + 1), []);
+  const reportTitle = useCallback((chat: { id: string; title: string }) => setHistoryTitle(chat), []);
+  useEffect(() => {
+    const element = workspace.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (!element.clientWidth) return;
+      const minimum = element.clientWidth < 600 ? 120 : 220;
+      const maximum = Math.max(minimum, Math.min(480, element.clientWidth - (element.clientWidth < 600 ? 188 : 328)));
+      setMinimumWidth(minimum);
+      setMaximumWidth(maximum);
+      setHistoryWidth(current => Math.max(minimum, Math.min(current, maximum)));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const resize = (width: number) => setHistoryWidth(Math.max(minimumWidth, Math.min(maximumWidth, width)));
+  const choose = (chat: ChatSummaryResponse | null) => {
+    setActivity({ chatId: chat?.id, hasDraft: false, busy: false, unavailable: false });
+    setSelection(current => ({ chat, version: current.version + 1 }));
+  };
+  return <div ref={workspace} className="chat-workspace">
+      <div className="chat-history-sidebar" style={{ width: historyWidth }}>
+        <OwnChatHistory key={historyRevision} activeChatId={activity.chatId} hasDraft={activity.hasDraft} disabled={activity.busy}
+          onNew={() => choose(null)} onConfirmingChange={setConfirming} onActiveChat={reportTitle}
+          onOpen={chat => {
+            if (chat.id !== activity.chatId || activity.unavailable) choose(chat);
+          }}
+          onDeleted={id => { if (id === activity.chatId) choose(null); }} />
+      </div>
+      <div role="separator" tabIndex={0} aria-label="Ширина истории диалогов" aria-orientation="vertical"
+        aria-controls="own-chat-history"
+        aria-valuemin={minimumWidth} aria-valuemax={maximumWidth} aria-valuenow={historyWidth}
+        className="history-resize-handle"
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          drag.current = { x: event.clientX, width: historyWidth };
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+        }}
+        onPointerMove={event => { if (drag.current) resize(drag.current.width + event.clientX - drag.current.x); }}
+        onPointerUp={event => { drag.current = null; event.currentTarget.releasePointerCapture(event.pointerId); }}
+        onPointerCancel={() => { drag.current = null; }}
+        onLostPointerCapture={() => { drag.current = null; }}
+        onKeyDown={event => {
+          const widths: Record<string, number> = { ArrowLeft: historyWidth - 20, ArrowRight: historyWidth + 20, Home: minimumWidth, End: maximumWidth };
+          if (event.key in widths) { event.preventDefault(); resize(widths[event.key]); }
+        }} />
+    <ChatConversation key={selection.version} initialChat={selection.chat}
+      historyTitle={historyTitle}
+      historyBusy={confirming} onActivity={reportActivity} onHistoryChanged={refreshHistory} />
+  </div>;
+};
+
+const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, onHistoryChanged }: {
+  initialChat?: ChatSummaryResponse | null;
+  historyTitle?: { id: string; title: string };
+  historyBusy: boolean;
+  onActivity: (activity: { chatId: string | undefined; hasDraft: boolean; busy: boolean; unavailable: boolean }) => void;
+  onHistoryChanged?: () => void;
+}) => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
-  const [chatId, setChatId] = useState<string>();
-  const selectedChatId = useRef<string | undefined>(undefined);
+  const [chatId, setChatId] = useState<string | undefined>(initialChat?.id);
+  const selectedChatId = useRef<string | undefined>(initialChat?.id);
+  const [chatTitle, setChatTitle] = useState(initialChat?.title ?? "");
+  const [unavailable, setUnavailable] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [useDocuments, setUseDocuments] = useState(false);
   const [messageBeingSent, setMessageBeingSent] = useState(false);
@@ -41,11 +118,16 @@ export const ChatPage = () => {
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const lifetime = useRef(new AbortController());
   const followBottom = useRef(true);
+  const scrollSnapshot = useRef({ top: 0, height: 0 });
   const prependPosition = useRef<{ height: number; top: number } | null>(null);
   const sending = useRef(false);
   const sendController = useRef<AbortController | null>(null);
   const messageList = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.at(-1)?.id;
+
+  useEffect(() => {
+    onActivity({ chatId, hasDraft: !!prompt.trim(), busy: messageBeingSent, unavailable });
+  }, [chatId, prompt, messageBeingSent, unavailable, onActivity]);
 
   useEffect(() => {
     lifetime.current = new AbortController();
@@ -62,9 +144,9 @@ export const ChatPage = () => {
       setLoading(true);
       setError(undefined);
       try {
-        const chats = await chatsApi.list(signal);
         const currentChatId = selectedChatId.current;
-        const latestChat = currentChatId ? { id: currentChatId } : chats[0];
+        const chats = currentChatId || initialChat === null ? [] : await chatsApi.list(signal);
+        const latestChat = currentChatId ? { id: currentChatId, title: initialChat?.title } : chats[0];
         const history = latestChat
           ? await chatsApi.getMessages(
               latestChat.id,
@@ -74,6 +156,8 @@ export const ChatPage = () => {
           : [];
         if (controller.signal.aborted) return;
         setNeedsRefresh(false);
+        setUnavailable(false);
+        if (latestChat?.title) setChatTitle(latestChat.title);
         setSendingPrompt("");
         setUnconfirmedReply(undefined);
         setChatId(latestChat?.id);
@@ -82,6 +166,7 @@ export const ChatPage = () => {
         setHasOlderMessages(history.length === historyLimit);
       } catch (error) {
         if (!controller.signal.aborted) {
+          setUnavailable(isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0));
           setNeedsRefresh(true);
           setError(apiErrorText(error));
         }
@@ -91,16 +176,22 @@ export const ChatPage = () => {
     };
     void loadChat();
     return () => controller.abort();
-  }, [loadAttempt]);
+  }, [loadAttempt, initialChat]);
 
   useLayoutEffect(() => {
     const list = messageList.current;
     if (!list) return;
+    // A response may arrive before the browser dispatches the user's scroll event.
+    // Compare the actual position as well, accounting for a shorter message list.
+    const previous = scrollSnapshot.current;
+    const clampedTop = Math.min(previous.top, Math.max(0, list.scrollHeight - list.clientHeight));
+    if (previous.height > 0 && list.scrollTop < clampedTop - 1) followBottom.current = false;
     if (prependPosition.current) {
       const { height, top } = prependPosition.current;
       list.scrollTop = top + list.scrollHeight - height;
       prependPosition.current = null;
     } else if (followBottom.current) list.scrollTop = list.scrollHeight;
+    scrollSnapshot.current = { top: list.scrollTop, height: list.scrollHeight };
   }, [messages, lastMessageId, loading, loadingOlder, messageBeingSent, streamingReply]);
 
   useLayoutEffect(() => {
@@ -142,7 +233,7 @@ export const ChatPage = () => {
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const content = prompt.trim();
-    if (!content || sending.current || loading || loadingOlder || needsRefresh) return;
+    if (!content || sending.current || loading || loadingOlder || needsRefresh || historyBusy) return;
     sending.current = true;
     followBottom.current = true;
     const controller = new AbortController();
@@ -166,6 +257,7 @@ export const ChatPage = () => {
         activeChatId = chat.id;
         if (lifetime.current.signal.aborted) return;
         setChatId(chat.id);
+        setChatTitle(chat.title);
         selectedChatId.current = chat.id;
       }
       reply = await chatsApi.sendMessage(
@@ -229,10 +321,11 @@ export const ChatPage = () => {
       if (historyRefreshed || !activeChatId) setSendingPrompt("");
       setStreamingReply("");
       sendController.current = null;
+      onHistoryChanged?.();
     }
   };
 
-  const busy = loading || loadingOlder || messageBeingSent;
+  const busy = loading || loadingOlder || messageBeingSent || historyBusy;
 
   return (
     <section aria-labelledby="chat-title" className="chat-page page-text">
@@ -240,18 +333,10 @@ export const ChatPage = () => {
         <div>
           <span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span>
           <h2 id="chat-title">Ваш диалог</h2>
+          {(chatTitle || (historyTitle?.id === chatId && historyTitle?.title)) && <p className="max-w-72 truncate text-sm"
+            title={historyTitle?.id === chatId ? historyTitle?.title : chatTitle}>
+            {historyTitle?.id === chatId ? historyTitle?.title : chatTitle}</p>}
         </div>
-        <button type="button" disabled={busy || needsRefresh}
-          className="text-sm underline disabled:opacity-50"
-          onClick={() => {
-            setChatId(undefined);
-            selectedChatId.current = undefined;
-            setMessages([]);
-            setPrompt("");
-            setError(undefined);
-            setHasOlderMessages(false);
-            followBottom.current = true;
-          }}>Новый диалог</button>
         <span className="mode-badge">
           <BookOpen size={14} aria-hidden="true" />
           {useDocuments ? "Поиск в библиотеке" : "Свободный диалог"}
@@ -261,12 +346,16 @@ export const ChatPage = () => {
         ref={messageList}
         onScroll={() => {
           const list = messageList.current;
-          if (list) followBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
+          if (list) {
+            followBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
+            scrollSnapshot.current = { top: list.scrollTop, height: list.scrollHeight };
+          }
         }}
         aria-busy={loading || messageBeingSent}
         className="message-list"
       >
         {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
+        {unavailable && <p role="status">Диалог удалён или недоступен. Выберите другой диалог в истории.</p>}
         {hasOlderMessages && (
           <button
             type="button"

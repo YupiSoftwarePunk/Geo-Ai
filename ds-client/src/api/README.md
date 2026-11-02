@@ -96,5 +96,37 @@ unified `400 validation_failed` response.
 Collection endpoints now accept `offset`/`limit`; history accepts
 `beforeMessageId`/`limit`. Array response bodies are retained. Pagination metadata
 is in `X-Page-Limit`, `X-Has-More`, `X-Next-Offset` or `X-Next-Cursor` headers.
-Existing list screens currently show the default first page; page navigation for
-those screens remains a separate frontend task.
+The resizable left history panel uses `chatsApi.listPage({ offset, limit }, signal)` and
+the server's `X-Has-More`/`X-Next-Offset` headers for next/previous navigation.
+It opens ordinary `/api/chats` conversations, resets the previous message view
+on switching, and cancels its outstanding requests. Reopening the active chat
+preserves the draft and reading position. Opening another chat clears the draft;
+the panel warns about that before selection. Drag the divider or focus it and use
+Left/Right (20px steps), Home (minimum), or End (maximum). Its width is retained
+while switching chats and navigating between app pages. History is permanent and
+has no close control; both history and chat remain visible on narrow screens.
+Width is bounded to 220–480px on desktop, with a 120px minimum in narrow workspaces,
+while reserving room for the conversation. The chat-style “Новый диалог” row opens
+an empty draft without a POST. The first send creates the chat; completing the
+request refreshes the first history page and synchronizes the saved title.
+Each saved chat has an ellipsis button that opens its rename/delete menu; Escape
+or an outside click dismisses it. The list refreshes after sends; switching/deletion is disabled
+while a send is active, and composing is blocked during deletion confirmation.
+
+Deletion requires explicit confirmation and only removes a row after HTTP
+success. A failed delete keeps the chat and allows an explicit retry. Deleting
+the active conversation clears its messages/title and starts a new empty view;
+deleting an inactive one preserves the active conversation. Empty later pages
+return to the preceding page. A missing/inaccessible conversation disables
+sending and offers history selection or a new chat. Admin history remains a
+separate existing screen.
+
+FE-05 dependencies: the implemented contract has no rename operation for ordinary
+`/api/chats/{chatId}`. `PATCH /api/agent-chats/{chatId}` and `RenameChatRequest`
+apply to a different resource, so they must not be used for ordinary chats.
+Rename is visibly unavailable until a matching contract/fixture is supplied;
+the client does not invent a route or persist a local-only title. The referenced
+Word specification and its retention wording are absent from the repository.
+The confirmation therefore states only removal from history, lack of UI restore,
+and that deleting history does not establish backup erasure. Exact retention
+terms still require confirmation before full FE-05 acceptance.

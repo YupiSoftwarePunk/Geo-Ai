@@ -7,6 +7,7 @@ import type {
   ChatSummaryResponse,
   CreateChatRequest,
   GetMessagesParams,
+  ListChatsParams,
   SendChatMessageRequest,
 } from "./types";
 
@@ -21,6 +22,20 @@ export const chatsApi = {
   async list(signal?: AbortSignal) {
     const { data } = await apiClient.get<ChatSummaryResponse[]>("/api/chats", { signal });
     return data;
+  },
+
+  async listPage(params: ListChatsParams = {}, signal?: AbortSignal) {
+    const { data, headers } = await apiClient.get<ChatSummaryResponse[]>("/api/chats", { params, signal });
+    const offset = params.offset ?? 0;
+    const limit = Number(headers["x-page-limit"]) || params.limit || 20;
+    const hasMore = headers["x-has-more"] === undefined
+      ? data.length === limit : String(headers["x-has-more"]).toLowerCase() === "true";
+    const next = Number(headers["x-next-offset"]);
+    return {
+      items: data,
+      hasMore,
+      nextOffset: Number.isSafeInteger(next) && next > offset ? next : offset + data.length,
+    };
   },
 
   async get(chatId: string, signal?: AbortSignal) {

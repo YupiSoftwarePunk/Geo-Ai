@@ -8,3 +8,8 @@ export interface GetMessagesParams {
   beforeMessageId?: string;
   limit?: number;
 }
+
+export interface ListChatsParams {
+  offset?: number;
+  limit?: number;
+}
