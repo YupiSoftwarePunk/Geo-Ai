@@ -59,7 +59,7 @@
 | POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
-| POST | `/api/admin/documents` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| POST | `/api/admin/documents` | real | admin | Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит |
 | POST | `/api/admin/groups` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/jobs/retry` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
 | POST | `/api/admin/jobs` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |

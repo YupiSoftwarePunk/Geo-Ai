@@ -24,9 +24,9 @@ public sealed record ServerDocumentFileResponse(string SourceFileId, string File
 
 // This describes document registration metadata, not a binary upload protocol.
 public sealed record RegisterDocumentRequest(
-    string SourceFileId,
-    IReadOnlyList<Guid> KnowledgeSourceIds,
-    AccessPolicy Access);
+    [System.ComponentModel.DataAnnotations.Required] string SourceFileId,
+    [System.ComponentModel.DataAnnotations.Required, doc_reader.Application.DTO.Validation.NonEmptyGuids] IReadOnlyList<Guid> KnowledgeSourceIds,
+    [System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
 
 public sealed record SetDocumentEnabledRequest(bool IsEnabled);
 public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);

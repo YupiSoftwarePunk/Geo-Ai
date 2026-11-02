@@ -11,6 +11,10 @@ public static class ApiErrors
     public sealed record Definition(int Status, string Code, string Title);
 
     public static readonly Definition InvalidRequest = new(400, "invalid_request", "Некорректный запрос.");
+    public static readonly Definition InvalidSourceFile = new(400, "invalid_source_file", "Выберите файл из серверного каталога. Неверный идентификатор файла.");
+    public static readonly Definition SourceFileChanged = new(409, "source_file_changed", "Файл изменился после выбора. Обновите каталог и выберите его снова.");
+    public static readonly Definition DocumentAlreadyRegistered = new(409, "document_already_registered", "Этот путь файла уже зарегистрирован. Используйте существующий документ.");
+    public static readonly Definition DocumentReferenceConflict = new(409, "document_reference_conflict", "Пользователь, группа или источник недоступны. Проверьте назначения регистрации.");
     public static readonly Definition InvalidIdempotencyKey = new(400, "invalid_idempotency_key", "Idempotency-Key должен содержать один непустой UUID в формате D.");
     public static readonly Definition IdempotencyConflict = new(409, "idempotency_conflict", "Этот ключ уже использован с другим телом запроса.");
     public static readonly Definition MessageRequestInProgress = new(409, "message_request_in_progress", "Запрос уже принят. Проверьте историю; повторный запуск модели с этим ключом запрещён.");

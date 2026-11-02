@@ -53,15 +53,29 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
             job?.Failure is null ? null : ProcessingResultMapper.Failure(job.Failure.Value));
     }
 
-    public async Task<Document> RegisterAsync(Guid actorId, Guid ownerId, string relativePath,
-        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, IReadOnlyCollection<Guid>? sourceIds = null)
+    public Task<Document> RegisterAsync(Guid actorId, Guid ownerId, string relativePath,
+        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, IReadOnlyCollection<Guid>? sourceIds = null) =>
+        RegisterCoreAsync(actorId, ownerId, relativePath, users, groups, requestId, token, sourceIds, null);
+
+    public Task<Document> RegisterSelectedAsync(Guid actorId, DocumentFileSelection selection, IReadOnlyCollection<Guid> users,
+        IReadOnlyCollection<Guid> groups, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token) =>
+        RegisterCoreAsync(actorId, actorId, selection.RelativePath, users, groups, requestId, token, sourceIds, selection);
+
+    private async Task<Document> RegisterCoreAsync(Guid actorId, Guid ownerId, string relativePath,
+        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token,
+        IReadOnlyCollection<Guid>? sourceIds, DocumentFileSelection? selection)
     {
         await AuthorizeAsync(actorId, token);
         if (ownerId == Guid.Empty) throw new ArgumentException("Owner ID is required.");
         ValidateIds(users, groups);
         if (sourceIds?.Any(id => id == Guid.Empty) == true) throw new ArgumentException("Source IDs must be non-empty UUIDs.");
         relativePath = relativePath.Replace('\\', '/');
-        var content = await reader.ReadAsync(relativePath, token);
+        DocumentContentSnapshot content;
+        try { content = await reader.ReadAsync(relativePath, token); }
+        catch (Exception error) when (selection is not null && error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new DocumentFileUnavailableException(); }
+        if (selection is not null && (content.SizeBytes != selection.SizeBytes || content.ModifiedAtUtc != selection.ModifiedAtUtc))
+            throw new DocumentFileChangedException();
         if (string.IsNullOrWhiteSpace(content.Text)) throw new NoReadableDocumentsException("The document has no readable text.");
         var document = new Document
         {

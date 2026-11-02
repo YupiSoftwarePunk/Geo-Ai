@@ -1415,6 +1415,49 @@
       }
     },
     {
+      "id": "documents.admin.invalid-register",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents",
+      "operationId": "AdminDocuments_Register",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-register",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-register",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-register",
+          "errors": {
+            "access": [
+              "Недопустимое значение поля."
+            ],
+            "sourceFileId": [
+              "Недопустимое значение поля."
+            ],
+            "knowledgeSourceIds": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "documents.admin.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/documents/{documentId}",

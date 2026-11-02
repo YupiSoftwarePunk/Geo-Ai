@@ -21,7 +21,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/documents")]
-public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
+public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, DocumentRegistrationService registration, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
     [HttpGet]
     [ApiExplorerSettings(GroupName = "v1")]
@@ -35,10 +35,28 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, Docum
     }
 
     [HttpPost]
-    [FixtureEndpoint("AdminDocuments_Register")]
-    [EndpointSummary("Заглушка: AdminDocuments Register")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Зарегистрировать выбранный серверный файл и его ACL")]
     [ProducesResponseType<DocumentAdministrationResponse>(201)]
-    public IActionResult Register(RegisterDocumentRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Register(RegisterDocumentRequest request, CancellationToken token)
+    {
+        try
+        {
+            var result = await registration.RegisterAsync(currentUser.UserId, request, HttpContext.TraceIdentifier, token);
+            return CreatedAtAction(nameof(Get), new { documentId = result.Document.Id }, result);
+        }
+        catch (doc_reader.Application.Exceptions.InvalidDocumentFileReferenceException) { return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidSourceFile); }
+        catch (doc_reader.Application.Exceptions.DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.SourceFileChanged); }
+        catch (doc_reader.Application.Exceptions.DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+        catch (doc_reader.Application.Exceptions.NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsDocumentAlreadyRegistered(error))
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentAlreadyRegistered); }
+        catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsReferenceConflict(error))
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentReferenceConflict); }
+    }
 
     [HttpGet("{documentId}")]
     [ApiExplorerSettings(GroupName = "v1")]
