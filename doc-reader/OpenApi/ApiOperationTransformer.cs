@@ -205,6 +205,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Description = "Синхронный полный JSON сохранённого assistant. Используются закреплённые модель/инструкции/параметры и источники версии. Настройки тела не заменяют конфигурацию. Текущий ACL, роль, сессия и документы проверяются до поиска/модели и после генерации; отзыв — 403/access_denied без текста, ошибка модели — 503/chat_generation_failed. Инструменты не исполняются; responseFormat передаётся как инструкция, без гарантии структурированного вывода.";
         if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query") or ("AgentMessages", "Send"))
         {
+            operation.Description += " Контекст ограничивается на backend с резервом ответа; 400/context_limit_exceeded означает, что запрос/инструкции не помещаются. Текст ошибки не содержит prompt. Оценка UTF-8 консервативная, не точный токенизатор модели.";
             operation.Description += " Ошибки inference: 503/inference_overloaded (очередь заполнена или runtime вернул 429), " +
                 "inference_queue_timeout (ожидание), inference_deadline_exceeded (общий бюджет), inference_timeout (HTTP timeout runtime), " +
                 "inference_unavailable (соединение/отказ HTTP runtime). После начала NDJSON — error с тем же code/status/requestId, без completed. " +
@@ -221,6 +222,18 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
                         ["requestId"] = "example-inference-request"
                     }
                 });
+            operation.Responses["400"].Content!["application/problem+json"].Examples ??= new Dictionary<string, IOpenApiExample>();
+            operation.Responses["400"].Content!["application/problem+json"].Examples!["context_limit_exceeded"] = new OpenApiExample
+            {
+                Value = new JsonObject
+                {
+                    ["type"] = "urn:doc-reader:error:context_limit_exceeded",
+                    ["title"] = ApiErrors.ContextLimitExceeded.Title,
+                    ["status"] = 400,
+                    ["code"] = "context_limit_exceeded",
+                    ["requestId"] = "example-context-request"
+                }
+            };
         }
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";

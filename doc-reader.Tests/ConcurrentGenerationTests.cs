@@ -218,7 +218,7 @@ public sealed class ConcurrentGenerationTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
     }
 
-    private sealed class VectorInvoker : CallInvoker
+    internal sealed class VectorInvoker : CallInvoker
     {
         private bool _exists;
         private PointStruct[] _points = [];

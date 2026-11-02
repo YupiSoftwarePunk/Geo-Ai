@@ -133,8 +133,9 @@ public sealed class ChatService(
             IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
             try
             {
-                var historyEntities = await documentLibrary.FilterHistoryAsync(
-                    await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken), cancellationToken);
+                var historyEntities = await ConversationHistory.ReadablePairsAsync(
+                    await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken),
+                    documentLibrary.FilterHistoryAsync, cancellationToken);
                 var history = historyEntities
                     .Where(message => !string.IsNullOrWhiteSpace(message.Content))
                     .Select(message => new ConversationTurn(

@@ -10,6 +10,7 @@ public static class ApiErrors
     public sealed record Definition(int Status, string Code, string Title);
 
     public static readonly Definition InvalidRequest = new(400, "invalid_request", "Некорректный запрос.");
+    public static readonly Definition ContextLimitExceeded = new(400, "context_limit_exceeded", "Запрос и инструкции не помещаются в настроенный контекст модели с резервом ответа. Сократите запрос или измените настройки контекста.");
     public static readonly Definition UserOwnsDocuments = new(409, "user_owns_documents", "Перед удалением пользователя необходимо передать владение документами.");
     public static readonly Definition UserHasConfigurationHistory = new(409, "user_has_configuration_history", "Пользователь указан автором сохранённой конфигурации. Удаление требует согласованной политики хранения истории.");
     public static readonly Definition ValidationFailed = new(400, "validation_failed", "Проверьте поля запроса.");
@@ -46,6 +47,7 @@ public static class ApiErrors
 
     public static Definition ForInferenceFailure(Exception exception, Definition fallback) => exception switch
     {
+        ContextLimitExceededException => ContextLimitExceeded,
         InferenceOverloadedException => InferenceOverloaded,
         InferenceTimeoutException { Stage: InferenceTimeoutStage.Queue } => InferenceQueueTimeout,
         InferenceTimeoutException { Stage: InferenceTimeoutStage.Request } => InferenceDeadlineExceeded,

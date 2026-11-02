@@ -132,6 +132,16 @@ public sealed class PostgresGenerationAccessTests
                 database.ChatMessages.Add(new()
                 {
                     ChatId = target,
+                    Content = "HISTORY_PRIVATE_QUESTION",
+                    Role = ChatMessageRole.User,
+                    CreatedAtUtc = DateTime.UtcNow,
+                    DocumentAccessTracked = true,
+                    Status = ChatMessageStatus.Completed,
+                    DocumentReferences = [new() { DocumentId = document.Id }]
+                });
+                database.ChatMessages.Add(new()
+                {
+                    ChatId = target,
                     Content = "HISTORY_PRIVATE_BODY",
                     Role = ChatMessageRole.Assistant,
                     CreatedAtUtc = DateTime.UtcNow,

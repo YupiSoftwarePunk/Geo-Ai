@@ -151,15 +151,15 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
     private async Task<ChatAnswer> AnswerConversationCoreAsync(string userQuestion, IReadOnlyList<ConversationTurn> history, bool useDocuments,
         IReadOnlyList<SourceDocument> documents, int? contextTokens, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess, AgentGenerationSettings? settings, Func<string, CancellationToken, Task>? onDelta = null)
     {
+        var baseline = SystemPrompt(useDocuments
+            ? "Answer using only the retrieved context. Use prior chat turns only to understand the question. If unsupported, say you do not know. Cite source filenames. Keep titles and names in their original languages. Explain clearly in Russian."
+            : "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.", settings);
+        await ValidateRequestAsync(useDocuments ? documents : [], validateAccess, cancellationToken);
+        var prepared = BuildConversationContext(userQuestion, history, baseline, [], contextTokens, settings);
         if (!useDocuments)
         {
-            await ValidateRequestAsync([], validateAccess, cancellationToken);
             var answerWithoutDocuments = await GenerateConversationAnswerAsync(
-                userQuestion,
-                history,
-                SystemPrompt("Answer the user's request directly using your general knowledge. Do not use or refer to any documents.", settings),
-                contextTokens,
-                cancellationToken, settings, onDelta);
+                prepared, contextTokens, cancellationToken, settings, onDelta);
             await ValidateRequestAsync([], validateAccess, cancellationToken);
             return new ChatAnswer(answerWithoutDocuments, false, 0, Array.Empty<string>());
         }
@@ -169,8 +169,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
             throw new InvalidOperationException("The documents folder contains no readable text.");
         }
 
-        string systemPrompt;
-        string[] sources;
+        ConversationContextBuilder.Passage[] passages;
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
@@ -183,9 +182,8 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
                 _indexedCorpusHash = corpusHash;
             }
 
-            var retrievalQuery = string.Join("\n", history.TakeLast(6)
-                .Select(turn => $"{turn.Role}: {turn.Content}")
-                .Append($"user: {userQuestion}"));
+            var retrievalQuery = string.Join("\n", prepared.Messages.Skip(1)
+                .Select(turn => $"{turn.Role}: {turn.Content}"));
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
             {
@@ -217,30 +215,18 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
                 _indexedCorpusHash = null;
                 throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
             }
-            var context = string.Join("\n\n", retrieved.Select(item => $"Source: {doc_reader.Application.Services.DocumentLinks.DisplayName(item.Source)}\n{item.Text}"));
-            systemPrompt = $"""
-                Answer using only the retrieved context from the documents folder. Use prior chat turns only to understand the current question.
-                If the answer is not supported by the retrieved context, say you do not know. Cite the source filename for relevant facts.
-                Keep titles and names in their original languages. Explain clearly in Russian.
-
-                Retrieved document context:
-                {context}
-                """;
-
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            sources = retrieved.Select(item => item.Source)
-                .Where(source => !string.IsNullOrWhiteSpace(source))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            passages = retrieved.Select(item => new ConversationContextBuilder.Passage(item.Source, item.Text)).ToArray();
         }
         finally
         {
             _indexGate.Release();
         }
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        var answer = await GenerateConversationAnswerAsync(userQuestion, history, SystemPrompt(systemPrompt, settings), contextTokens, cancellationToken, settings, onDelta);
+        prepared = BuildConversationContext(userQuestion, history, baseline, passages, contextTokens, settings);
+        var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings, onDelta);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        return new ChatAnswer(answer, true, documents.Count, sources);
+        return new ChatAnswer(answer, true, documents.Count, prepared.Sources);
     }
 
     internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
@@ -373,18 +359,29 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         return prompt;
     }
 
-    private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken) =>
-        WithGenerationWorkerAsync(client => client.GenerateAsync(prompt, new(_options.Model.ChatModel, _contextLength), cancellationToken));
+    private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken)
+    {
+        BuildConversationContext(prompt, [], "", [], null, null);
+        return WithGenerationWorkerAsync(client => client.GenerateAsync(prompt,
+            new(_options.Model.ChatModel, _contextLength, MaxOutputTokens: _options.Model.MaxOutputTokens), cancellationToken));
+    }
+
+    private ConversationContextBuilder.Context BuildConversationContext(string question, IReadOnlyList<ConversationTurn> history,
+        string instructions, IReadOnlyList<ConversationContextBuilder.Passage> passages, int? contextTokens, AgentGenerationSettings? settings)
+    {
+        var window = settings?.ContextTokens ?? contextTokens ?? _contextLength;
+        if (_options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi && window > _contextLength)
+            throw new ContextLimitExceededException();
+        return ConversationContextBuilder.Build(instructions, question, history, passages, window,
+            settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, _options.Model.ContextOverheadTokens);
+    }
 
     private Task<string> GenerateConversationAnswerAsync(
-        string userQuestion, IReadOnlyList<ConversationTurn> history, string systemPrompt, int? contextTokens,
+        ConversationContextBuilder.Context context, int? contextTokens,
         CancellationToken cancellationToken, AgentGenerationSettings? settings = null, Func<string, CancellationToken, Task>? onDelta = null)
     {
-        var messages = new List<ConversationTurn> { new("system", systemPrompt) };
-        messages.AddRange(history);
-        messages.Add(new("user", userQuestion));
-        return WithGenerationWorkerAsync(client => client.ChatAsync(messages, new(settings?.Model ?? _options.Model.ChatModel,
-            settings?.ContextTokens ?? contextTokens ?? _contextLength, settings?.Temperature, settings?.MaxOutputTokens), cancellationToken, onDelta));
+        return WithGenerationWorkerAsync(client => client.ChatAsync(context.Messages, new(settings?.Model ?? _options.Model.ChatModel,
+            settings?.ContextTokens ?? contextTokens ?? _contextLength, settings?.Temperature, settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens), cancellationToken, onDelta));
     }
 
     private async Task<string> WithGenerationWorkerAsync(Func<ITextGenerationClient, Task<string>> generate)

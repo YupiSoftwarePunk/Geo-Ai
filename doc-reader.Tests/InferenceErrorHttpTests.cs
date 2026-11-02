@@ -278,7 +278,7 @@ public sealed class InferenceErrorHttpTests
         public async Task<ChatAnswer> AnswerForAgentAsync(AgentGenerationSettings settings, string prompt, IReadOnlyList<ConversationTurn> history, bool useDocuments,
             IReadOnlyList<SourceDocument> documents, Func<CancellationToken, Task> validateAccess, CancellationToken token) => new(await Run(token), false, 0, []);
     }
-    private sealed class AgentStore : IAgentMessageStore
+    internal sealed class AgentStore : IAgentMessageStore
     {
         internal AgentConversation Conversation { get; } = new(new() { AgentId = Guid.NewGuid(), AgentVersionId = Guid.NewGuid() }, new() { Model = "local" });
         internal List<ChatMessage> Messages { get; } = [];

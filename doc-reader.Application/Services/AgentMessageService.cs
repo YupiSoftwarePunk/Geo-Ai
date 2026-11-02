@@ -23,7 +23,9 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         if (conversation is null) return null;
         var version = conversation.Version;
         await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
-        var history = await documents.FilterHistoryAsync(version.Id, await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token), token);
+        var history = await ConversationHistory.ReadablePairsAsync(
+            await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token),
+            (messages, cancellation) => documents.FilterHistoryAsync(version.Id, messages, cancellation), token);
         var user = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.User, Content = prompt, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Completed, DocumentAccessTracked = true };
         var assistant = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.Assistant, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Pending, DocumentAccessTracked = true };
         store.AddMessages(user, assistant);
