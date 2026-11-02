@@ -63,6 +63,17 @@ public sealed class ChatService(
         var links = await documentLibrary.GetDocumentLinksAsync(messages, cancellationToken);
         return PageResult.FromMessages(messages, limit, message => ToResponse(message, links[message.Id]));
     }
+
+    public async Task<ChatDetailResponse?> RenameAsync(Guid chatId, string title, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 200) throw new ArgumentException("Invalid chat title.");
+        using var lease = await ChatLocks.AcquireAsync(chatId, token);
+        if (await store.FindOwnedAsync(CurrentUserId, chatId, token) is null) return null;
+        // Session/role may have changed while waiting for an in-flight send.
+        await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, token);
+        var chat = await store.RenameAsync(CurrentUserId, chatId, NormalizeTitle(title)!, token);
+        return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
+    }
     public Task<ChatMessageResponse?> SendMessageAsync(Guid chatId, string prompt, bool useDocuments, int? contextTokens,
         CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null) =>
         executor.ExecuteAsync(token => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, token, onDelta), cancellationToken);
@@ -109,7 +120,7 @@ public sealed class ChatService(
             };
 
             store.AddMessages(userMessage, assistantMessage);
-            if (!hadUserMessages && chat.Title == "New chat")
+            if (!hadUserMessages && chat.Title == "New chat" && chat.CreatedAtUtc == chat.UpdatedAtUtc)
             {
                 chat.Title = NormalizeTitle(prompt) ?? chat.Title;
             }

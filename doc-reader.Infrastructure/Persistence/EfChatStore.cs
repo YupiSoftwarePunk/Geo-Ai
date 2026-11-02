@@ -18,6 +18,14 @@ public sealed class EfChatStore(ChatDbContext database) : IChatStore
     public Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token) =>
         database.Chats.SingleOrDefaultAsync(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null, token);
 
+    public async Task<Chat?> RenameAsync(Guid ownerId, Guid chatId, string title, CancellationToken token)
+    {
+        var owned = database.Chats.Where(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null);
+        var changed = await owned.ExecuteUpdateAsync(update => update.SetProperty(chat => chat.Title, title)
+            .SetProperty(chat => chat.UpdatedAtUtc, DateTime.UtcNow), token);
+        return changed == 0 ? null : await owned.AsNoTracking().SingleOrDefaultAsync(token);
+    }
+
     public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token)
     {
         if (!await database.Chats.AnyAsync(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null, token)) return null;

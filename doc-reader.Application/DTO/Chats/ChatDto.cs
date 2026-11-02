@@ -6,6 +6,8 @@ namespace doc_reader.Application.DTO.Chats;
 
 public sealed record CreateChatRequest([StringLength(200)] string? Title = null);
 
+public sealed record RenameChatRequest([Required, StringLength(200)] string Title);
+
 // Model settings belong to the pinned server configuration, not to a send request.
 public sealed record SendAgentMessageRequest([Required] string? Prompt, bool UseDocuments = true);
 

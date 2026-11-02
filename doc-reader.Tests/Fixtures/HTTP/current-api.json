@@ -2868,7 +2868,7 @@
       "routeTemplate": null,
       "operationId": null,
       "request": {
-        "method": "PATCH",
+        "method": "PUT",
         "path": "/api/chats/10000000-0000-0000-0000-000000000001",
         "headers": {
           "X-Request-ID": "fixture-routing-method-not-allowed",
@@ -2882,7 +2882,7 @@
           "Content-Type": "application/problem\u002Bjson",
           "X-Request-ID": "fixture-routing-method-not-allowed",
           "Cache-Control": "no-store",
-          "Allow": "DELETE, GET"
+          "Allow": "DELETE, GET, PATCH"
         },
         "body": {
           "type": "urn:doc-reader:error:method_not_allowed",
@@ -2890,6 +2890,39 @@
           "status": 405,
           "code": "method_not_allowed",
           "requestId": "fixture-routing-method-not-allowed"
+        }
+      }
+    },
+    {
+      "id": "chats.rename",
+      "precondition": "admin-owner",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_RenameChat",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000003",
+        "headers": {
+          "X-Request-ID": "fixture-chats-rename",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "title": "Переименованный диалог"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-rename",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "10000000-0000-0000-0000-000000000003",
+          "title": "Переименованный диалог",
+          "createdAtUtc": "2026-10-26T08:00:00Z",
+          "updatedAtUtc": "2026-10-26T08:00:00Z"
         }
       }
     },

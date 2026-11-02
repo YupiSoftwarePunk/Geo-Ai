@@ -138,6 +138,16 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         }
     }
 
+    [HttpPatch("{chatId}")]
+    [EndpointSummary("Переименовать свой диалог")]
+    [ProducesResponseType<ChatDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ChatDetailResponse>> RenameChat([NotEmptyGuid] Guid chatId, RenameChatRequest request, CancellationToken token)
+    {
+        var chat = await chats.RenameAsync(chatId, request.Title, token);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(chat);
+    }
+
     [HttpDelete("{chatId}")]
     [EndpointSummary("Удалить свой диалог")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

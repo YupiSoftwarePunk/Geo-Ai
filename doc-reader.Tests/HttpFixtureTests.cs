@@ -133,7 +133,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "query.invalid-json", "admin", HttpMethod.Post, "/query", "/query", "{\"prompt\":", rawBody: true);
         await Capture(host, "query.unsupported-media-type", "admin", HttpMethod.Post, "/query", "/query", "{}", contentType: "text/plain");
         await Capture(host, "routing.not-found", "admin", HttpMethod.Get, "/api/fixture-missing-route", null);
-        await Capture(host, "routing.method-not-allowed", "admin", HttpMethod.Patch, "/api/chats/" + ChatId, null);
+        await Capture(host, "routing.method-not-allowed", "admin", HttpMethod.Put, "/api/chats/" + ChatId, null);
+        await Capture(host, "chats.rename", "admin-owner", HttpMethod.Patch, "/api/chats/" + newChatId, "/api/chats/{chatId}", """{"title":"Переименованный диалог"}""");
         host.State.ListUsersError = new InvalidOperationException("SYNTHETIC_SECRET");
         await Capture(host, "users.internal-error", "store-failure", HttpMethod.Get, "/api/users", "/api/users");
         host.State.ListUsersError = null;

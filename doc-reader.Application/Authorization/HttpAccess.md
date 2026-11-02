@@ -54,6 +54,7 @@
 | GET | `/health/live` | real | Без сессии | Нет пользовательского содержимого |
 | GET | `/health/ready` | real | Без сессии | Нет пользовательского содержимого |
 | PATCH | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
+| PATCH | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/documents/{documentId}/refresh` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |

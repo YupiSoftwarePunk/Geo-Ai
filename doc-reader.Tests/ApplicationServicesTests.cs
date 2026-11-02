@@ -373,6 +373,12 @@ public sealed class ApplicationServicesTests
         public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }
         public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId && chat.AgentId == null).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());
         public Task<Chat?> FindOwnedAsync(Guid ownerId, Guid chatId, CancellationToken token) => Task.FromResult(Chats.SingleOrDefault(chat => chat.Id == chatId && chat.UserId == ownerId && chat.AgentId == null));
+        public async Task<Chat?> RenameAsync(Guid ownerId, Guid chatId, string title, CancellationToken token)
+        {
+            var chat = await FindOwnedAsync(ownerId, chatId, token);
+            if (chat is not null) { chat.Title = title; chat.UpdatedAtUtc = DateTime.UtcNow; }
+            return chat;
+        }
         public async Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid ownerId, Guid chatId, long? beforeId, int limit, CancellationToken token) =>
             await FindOwnedAsync(ownerId, chatId, token) is null ? null : Messages.Where(message => message.ChatId == chatId && (!beforeId.HasValue || message.Id < beforeId)).OrderByDescending(message => message.Id).Take(limit).Reverse().ToArray();
         public async Task<bool> HasUserMessagesAsync(Guid ownerId, Guid chatId, CancellationToken token) =>

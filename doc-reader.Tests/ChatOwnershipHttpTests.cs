@@ -47,6 +47,7 @@ public sealed class ChatOwnershipHttpTests
             await DeniedAsync(host, HttpMethod.Post, $"/api/chats/{id}/messages", allowed ? 404 : 403,
                 """{"prompt":"must not generate","useDocuments":true}""");
             await DeniedAsync(host, HttpMethod.Delete, $"/api/chats/{id}", allowed ? 404 : 403);
+            await DeniedAsync(host, HttpMethod.Patch, $"/api/chats/{id}", allowed ? 404 : 403, """{"title":"must not rename"}""");
         }
 
         // Both IDs are client input: mixing one's own user/chat with somebody else's must never authorize reading.
