@@ -25,7 +25,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await using var database = isolated.CreateContext();
         Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
         await ApplyPublishedSqlTwiceAsync(database);
-        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(11, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         await VerifyAsync(database, await CaptureAsync(database));
     }
@@ -138,7 +138,7 @@ public sealed class PostgresSchemaAcceptanceTests
         database.AuditEvents.Add(entry);
         await database.SaveChangesAsync();
         await database.Roles.Where(role => role.Id == "user").ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, "Сохранить изменённый справочник"));
-        var legacyTables = Tables(database).Except(["processing_jobs", "audit_user_access", "audit_group_access",
+        var legacyTables = Tables(database).Except(["chat_message_requests", "processing_jobs", "audit_user_access", "audit_group_access",
             "departments", "user_departments", "agent_departments", "knowledge_source_departments", "document_departments",
             "department_shared_agents", "department_shared_sources", "department_shared_documents"]).ToArray();
         var before = await DataDigestAsync(database, legacyTables);
@@ -181,7 +181,7 @@ public sealed class PostgresSchemaAcceptanceTests
         database.AuditUserAccess.Add(new AuditUserAccess { AuditEventId = entry.Id, UserId = auditor.Id });
         database.AuditGroupAccess.Add(new AuditGroupAccess { AuditEventId = entry.Id, GroupId = group.Id });
         await database.SaveChangesAsync();
-        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(11, (await database.Database.GetAppliedMigrationsAsync()).Count());
         return await CaptureAsync(database);
     }
 

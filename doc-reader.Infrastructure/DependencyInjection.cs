@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentFileReader, DocumentFileReader>();
         services.AddSingleton<IDocumentScopeValidator, DocumentScopeValidator>();
         services.AddScoped<IChatStore, EfChatStore>();
+        services.AddScoped<IMessageRequestStore, EfMessageRequestStore>();
         services.AddScoped<IAgentChatStore, EfAgentChatStore>();
         services.AddScoped<IAccountStore, EfAccountStore>();
         services.AddSingleton<IGenerationAccessValidator, GenerationAccessValidator>();

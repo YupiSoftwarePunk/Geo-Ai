@@ -34,11 +34,13 @@ public sealed class AgentMessagesController(AgentChatService chats, AgentMessage
     [ProducesResponseType<ChatMessageResponse>(200)]
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(503)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
     public async Task<IActionResult> Send([NotEmptyGuid] Guid chatId, SendAgentMessageRequest request, CancellationToken token)
     {
+        if (!doc_reader.Api.Serialization.MessageRequestHeaders.TryRead(Request, out var key)) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidIdempotencyKey);
         try
         {
-            var result = await messages.SendAsync(chatId, request.Prompt!, request.UseDocuments, token);
+            var result = await messages.SendAsync(chatId, request.Prompt!, request.UseDocuments, token, key);
             return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
         }
         catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }

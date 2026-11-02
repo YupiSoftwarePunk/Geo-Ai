@@ -80,6 +80,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ChatMessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ChatMessageResponse>> SendMessage(
         [NotEmptyGuid] Guid chatId,
         SendChatMessageRequest request,
@@ -87,6 +88,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     {
         var streaming = Request.GetTypedHeaders().Accept?.Any(value =>
             value.MediaType.Value == "application/x-ndjson" && value.Quality != 0) == true;
+        if (!doc_reader.Api.Serialization.MessageRequestHeaders.TryRead(Request, out var key)) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidIdempotencyKey);
         try
         {
             var response = await chats.SendMessageAsync(
@@ -95,7 +97,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
                 request.UseDocuments,
                 request.ContextTokens,
                 cancellationToken,
-                streaming ? (delta, token) => WriteStreamEventAsync(new { type = "delta", content = delta }, token) : null);
+                streaming ? (delta, token) => WriteStreamEventAsync(new { type = "delta", content = delta }, token) : null, key);
             if (streaming && response is not null)
             {
                 await WriteStreamEventAsync(new { type = "completed", message = doc_reader.Api.Filters.DocumentLinksFilter.WithLinks(routes, HttpContext, response) }, cancellationToken);

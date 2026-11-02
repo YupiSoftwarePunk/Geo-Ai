@@ -23,7 +23,7 @@ public sealed class PostgreSqlFactAttribute : FactAttribute
 public sealed class PostgresIdentityMigrationTests
 {
     private const string LegacyMigration = "20261020084057_AccountsAndChatOwnership";
-    private const string CurrentMigration = "20261029094345_DepartmentsAndResourceBoundaries";
+    private const string CurrentMigration = "20261102122212_ChatMessageIdempotency";
 
     [PostgreSqlFact]
     public async Task EmptyDatabaseEnforcesMembershipAndRoleConstraintsAndPersistsAcrossContexts()
@@ -87,7 +87,7 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Equal(3, await database.GroupMemberships.CountAsync());
             Assert.Equal(2, await database.Groups.CountAsync());
             Assert.Equal(2, await database.Users.CountAsync());
-            Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(11, (await database.Database.GetAppliedMigrationsAsync()).Count());
 
             // An explicit transaction rolls back both the group and its membership.
             await using (var transaction = await database.Database.BeginTransactionAsync())
@@ -220,7 +220,7 @@ public sealed class PostgresIdentityMigrationTests
         }
         await database.Database.ExecuteSqlRawAsync("DROP TABLE roles");
         await database.Database.MigrateAsync();
-        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(11, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         Assert.Single(await database.Users.ToArrayAsync());
     }

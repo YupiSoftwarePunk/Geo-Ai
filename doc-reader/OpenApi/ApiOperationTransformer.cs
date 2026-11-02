@@ -203,6 +203,32 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
                 "Отзыв доступа — 403/access_denied до начала ответа; после начала потока — событие error/access_denied без новых токенов. Уже отправленные данные нельзя отозвать.";
         if (action.ControllerName == "AgentMessages" && action.ActionName == "Send")
             operation.Description = "Синхронный полный JSON сохранённого assistant. Используются закреплённые модель/инструкции/параметры и источники версии. Настройки тела не заменяют конфигурацию. Текущий ACL, роль, сессия и документы проверяются до поиска/модели и после генерации; отзыв — 403/access_denied без текста, ошибка модели — 503/chat_generation_failed. Инструменты не исполняются; responseFormat передаётся как инструкция, без гарантии структурированного вывода.";
+        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("AgentMessages", "Send"))
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "Idempotency-Key",
+                In = ParameterLocation.Header,
+                Required = false,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
+                Description = "Непустой UUID D. Один ключ на логическую попытку в чате. То же тело возвращает сохранённый успех/ошибку; другое — 409/idempotency_conflict. Pending — 409/message_request_in_progress, без повторной модели. Без ключа дедупликации нет."
+            });
+            operation.Description += " Повтор с Idempotency-Key заново проверяет текущий доступ к чату и источникам. После удаления чата ключ не воскрешает историю; сроки автоочистки не назначены. NDJSON replay выдаёт только completed, без повторных delta. Новый requestId относится к новому HTTP-запросу.";
+            operation.Responses["409"].Content!["application/problem+json"].Examples = new[]
+                { ApiErrors.IdempotencyConflict, ApiErrors.MessageRequestInProgress, ApiErrors.MessageResultUnavailable, ApiErrors.MessageRequestInterrupted }
+                .ToDictionary(error => error.Code, error => (IOpenApiExample)new OpenApiExample
+                {
+                    Value = new JsonObject
+                    {
+                        ["type"] = "urn:doc-reader:error:" + error.Code,
+                        ["title"] = error.Title,
+                        ["status"] = error.Status,
+                        ["code"] = error.Code,
+                        ["requestId"] = "example-idempotent-request"
+                    }
+                });
+        }
         if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query") or ("AgentMessages", "Send"))
         {
             operation.Description += " Контекст ограничивается на backend с резервом ответа; 400/context_limit_exceeded означает, что запрос/инструкции не помещаются. Текст ошибки не содержит prompt. Оценка UTF-8 консервативная, не точный токенизатор модели.";

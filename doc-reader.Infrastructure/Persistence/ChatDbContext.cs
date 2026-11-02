@@ -40,6 +40,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        MessageRequestSchema.Configure(modelBuilder);
         AgentSchema.Configure(modelBuilder);
         ProcessingJobSchema.Configure(modelBuilder);
         DepartmentSchema.Configure(modelBuilder);

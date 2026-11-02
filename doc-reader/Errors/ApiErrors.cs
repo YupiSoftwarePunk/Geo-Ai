@@ -1,6 +1,7 @@
 using System.Text.Json;
 using doc_reader.Application.DTO.Errors;
 using doc_reader.Application.Exceptions;
+using doc_reader.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 
 namespace doc_reader.Api.Errors;
@@ -10,6 +11,11 @@ public static class ApiErrors
     public sealed record Definition(int Status, string Code, string Title);
 
     public static readonly Definition InvalidRequest = new(400, "invalid_request", "Некорректный запрос.");
+    public static readonly Definition InvalidIdempotencyKey = new(400, "invalid_idempotency_key", "Idempotency-Key должен содержать один непустой UUID в формате D.");
+    public static readonly Definition IdempotencyConflict = new(409, "idempotency_conflict", "Этот ключ уже использован с другим телом запроса.");
+    public static readonly Definition MessageRequestInProgress = new(409, "message_request_in_progress", "Запрос уже принят. Проверьте историю; повторный запуск модели с этим ключом запрещён.");
+    public static readonly Definition MessageResultUnavailable = new(409, "message_result_unavailable", "Сохранённый результат недоступен. Этот ключ нельзя использовать для повторной генерации.");
+    public static readonly Definition MessageRequestInterrupted = new(409, "message_request_interrupted", "Предыдущий запрос прерван. Этот ключ нельзя использовать для повторной генерации.");
     public static readonly Definition ContextLimitExceeded = new(400, "context_limit_exceeded", "Запрос и инструкции не помещаются в настроенный контекст модели с резервом ответа. Сократите запрос или измените настройки контекста.");
     public static readonly Definition UserOwnsDocuments = new(409, "user_owns_documents", "Перед удалением пользователя необходимо передать владение документами.");
     public static readonly Definition UserHasConfigurationHistory = new(409, "user_has_configuration_history", "Пользователь указан автором сохранённой конфигурации. Удаление требует согласованной политики хранения истории.");
@@ -47,6 +53,24 @@ public static class ApiErrors
 
     public static Definition ForInferenceFailure(Exception exception, Definition fallback) => exception switch
     {
+        MessageRequestException replay => replay.Failure switch
+        {
+            MessageRequestFailure.Conflict => IdempotencyConflict,
+            MessageRequestFailure.InProgress => MessageRequestInProgress,
+            MessageRequestFailure.ResultUnavailable => MessageResultUnavailable,
+            MessageRequestFailure.ChatNotFound => ChatNotFound,
+            MessageRequestFailure.NotFound => NotFound,
+            MessageRequestFailure.Interrupted => MessageRequestInterrupted,
+            MessageRequestFailure.AccessDenied => AccessDenied,
+            MessageRequestFailure.NoReadableDocuments => NoReadableDocuments,
+            MessageRequestFailure.ContextLimitExceeded => ContextLimitExceeded,
+            MessageRequestFailure.Overloaded => InferenceOverloaded,
+            MessageRequestFailure.QueueTimeout => InferenceQueueTimeout,
+            MessageRequestFailure.DeadlineExceeded => InferenceDeadlineExceeded,
+            MessageRequestFailure.RuntimeTimeout => InferenceTimeout,
+            MessageRequestFailure.Unavailable => InferenceUnavailable,
+            _ => fallback
+        },
         ContextLimitExceededException => ContextLimitExceeded,
         InferenceOverloadedException => InferenceOverloaded,
         InferenceTimeoutException { Stage: InferenceTimeoutStage.Queue } => InferenceQueueTimeout,

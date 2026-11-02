@@ -19,7 +19,8 @@ public sealed class ChatService(
     ICurrentUser currentUser,
     IDocumentLibrary documentLibrary,
     IGenerationAccessValidator access,
-    IInferenceExecutor executor)
+    IInferenceExecutor executor,
+    MessageRequestService? requests = null)
 {
     private Guid CurrentUserId => currentUser.UserId;
     private static ChatMessageLock ChatLocks => ChatMessageLock.Shared;
@@ -75,8 +76,14 @@ public sealed class ChatService(
         return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
     }
     public Task<ChatMessageResponse?> SendMessageAsync(Guid chatId, string prompt, bool useDocuments, int? contextTokens,
-        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null) =>
-        executor.ExecuteAsync(token => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, token, onDelta), cancellationToken);
+        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
+    {
+        Task<ChatMessageResponse?> Generate(CancellationToken token) =>
+            executor.ExecuteAsync(cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta), token);
+        return idempotencyKey is Guid key
+            ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, contextTokens, false, Generate, cancellationToken)
+            : Generate(cancellationToken);
+    }
 
     private async Task<ChatMessageResponse?> SendMessageCoreAsync(
         Guid chatId,
