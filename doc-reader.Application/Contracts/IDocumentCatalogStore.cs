@@ -19,7 +19,7 @@ public interface IDocumentCatalogStore
     Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token);
     Task<Document> GetForAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token);
     Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token);
-    Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token);
+    Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token);
     Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token);
     Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token);
 }

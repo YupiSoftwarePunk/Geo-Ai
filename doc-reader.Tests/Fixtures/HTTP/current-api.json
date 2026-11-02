@@ -1498,6 +1498,43 @@
       }
     },
     {
+      "id": "documents.admin.invalid-sources",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/sources",
+      "operationId": "AdminDocuments_SetSources",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/sources",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-sources",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-sources",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-sources",
+          "errors": {
+            "knowledgeSourceIds": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "documents.admin.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/documents/{documentId}",

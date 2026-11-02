@@ -111,3 +111,10 @@ documents.admin.invalid-enabled показывает отказ при отсу�
 Восемь исторических сценариев AdminDocuments_SetEnabled не воспроизводятся.
 Состояние, роли, объединение групп, отзыв, конкурентные изменения и откат
 проверяются DocumentEnabledHttpTests/PostgresDocumentEnabledTests.
+
+PUT /api/admin/documents/{documentId}/sources реализован, только admin.
+Административный DTO дополнен knowledgeSourceIds, планируемые примеры/схемы
+обновлены. Исторический AdminDocuments_SetSources.success больше не исполняется.
+Текущий пример documents.admin.invalid-sources показывает обязательность поля.
+Сохранение, отзыв управления/выдачи заданий, no-op, откаты и конкурентная полная
+замена проверяются PostgresDocumentSourcesTests.

@@ -230,6 +230,7 @@ public sealed class HttpAccessBoundaryTests
             "AdminDocuments" when operation.Action.ActionName is "List" or "Get" => "Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно",
             "AdminDocuments" when operation.Action.ActionName == "Register" => "Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит",
             "AdminDocuments" when operation.Action.ActionName == "SetEnabled" => "Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит",
+            "AdminDocuments" when operation.Action.ActionName == "SetSources" => "Только admin; полная замена связей, проверка FK, блокировка документа, версия доступа и атомарный аудит",
             "AdminDocuments" => "Изменение ACL только admin; валидация объектов и аудит",
             _ => throw new InvalidOperationException("Describe the object boundary for " + operation.Action.ControllerName)
         };

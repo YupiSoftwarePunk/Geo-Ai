@@ -40,7 +40,8 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
 
     private static DocumentAdministrationResponse ToAdministrationResponse(DocumentCatalogEntry entry) =>
         new(ToResponse(entry), new AccessPolicy(entry.Document.Users.Select(access => access.UserId).Distinct().Order().ToArray(),
-            entry.Document.Groups.Select(access => access.GroupId).Distinct().Order().ToArray()));
+            entry.Document.Groups.Select(access => access.GroupId).Distinct().Order().ToArray()),
+            entry.Document.KnowledgeSources.Select(link => link.KnowledgeSourceId).Distinct().Order().ToArray());
 
     private static DocumentResponse ToResponse(DocumentCatalogEntry entry)
     {
@@ -121,11 +122,12 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         await store.RefreshAsync(actorId, documentId, content, requestId, token);
     }
 
-    public async Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
+    public async Task<DocumentAdministrationResponse> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
     {
         await AuthorizeAsync(actorId, token);
-        if (sourceIds.Any(id => id == Guid.Empty)) throw new ArgumentException("Source IDs must be non-empty UUIDs.");
-        await store.ReplaceSourcesAsync(actorId, documentId, sourceIds.Distinct().ToArray(), requestId, token);
+        if (actorId == Guid.Empty || documentId == Guid.Empty || sourceIds is null || sourceIds.Any(id => id == Guid.Empty) ||
+            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64) throw new ArgumentException("Invalid document sources.");
+        return ToAdministrationResponse(await store.ReplaceSourcesAsync(actorId, documentId, sourceIds.Distinct().Order().ToArray(), requestId, token));
     }
 
     public async Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token)

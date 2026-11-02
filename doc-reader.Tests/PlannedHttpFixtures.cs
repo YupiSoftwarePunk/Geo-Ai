@@ -155,7 +155,7 @@ internal static class PlannedHttpFixtures
             "AgentChatResponse" => new JsonObject { ["id"] = ChatId, ["agentId"] = AgentId, ["title"] = item.Id == "AgentChats_Rename" ? "Новое название" : "Диалог с агентом", ["createdAtUtc"] = Date, ["updatedAtUtc"] = Date },
             "ChatMessageResponse" => Message(existing),
             "DocumentResponse" => data["document"]!.DeepClone(),
-            "DocumentAdministrationResponse" => new JsonObject { ["document"] = data["document"]!.DeepClone(), ["access"] = data["agentConfiguration"]!["access"]!.DeepClone() },
+            "DocumentAdministrationResponse" => new JsonObject { ["document"] = data["document"]!.DeepClone(), ["access"] = data["agentConfiguration"]!["access"]!.DeepClone(), ["knowledgeSourceIds"] = new JsonArray() },
             "ProcessingJobResponse" => data["job"]!.DeepClone(),
             "RoleResponse" => new JsonObject { ["id"] = "admin", ["name"] = "Администратор", ["description"] = "Синтетическое описание роли." },
             "UserResponse" => existing["user"]!.DeepClone(),

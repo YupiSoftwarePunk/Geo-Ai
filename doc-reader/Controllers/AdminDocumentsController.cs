@@ -96,10 +96,16 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, Docum
         Ok(await documents.ReplaceAccessAsync(currentUser.UserId, documentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
 
     [HttpPut("{documentId}/sources")]
-    [FixtureEndpoint("AdminDocuments_SetSources")]
-    [EndpointSummary("Заглушка: AdminDocuments SetSources")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Заменить источники знаний документа")]
     [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult SetSources([NotEmptyGuid] Guid documentId, SetDocumentSourcesRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> SetSources([NotEmptyGuid] Guid documentId, SetDocumentSourcesRequest request, CancellationToken token)
+    {
+        return Ok(await documents.ReplaceSourcesAsync(currentUser.UserId, documentId, request.KnowledgeSourceIds, HttpContext.TraceIdentifier, token));
+    }
 
     [HttpPost("{documentId}/refresh")]
     [FixtureEndpoint("AdminDocuments_Refresh")]
