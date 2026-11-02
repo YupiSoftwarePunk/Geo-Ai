@@ -155,6 +155,35 @@
       }
     },
     {
+      "id": "document-files.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/document-files",
+      "operationId": "AdminDocumentFiles_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/document-files",
+        "headers": {
+          "X-Request-ID": "fixture-document-files-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-document-files-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-document-files-unauthorized"
+        }
+      }
+    },
+    {
       "id": "admin.role.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/users/{userId}/role",

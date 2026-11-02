@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<IAgentDocumentLibrary, AgentDocumentLibrary>();
         services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
         services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
+        services.AddScoped<IDocumentFileCatalog, DocumentFileCatalog>();
         services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
         services.AddScoped<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();

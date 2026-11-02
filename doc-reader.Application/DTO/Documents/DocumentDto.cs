@@ -20,6 +20,8 @@ public sealed record DocumentResponse(
 
 public sealed record DocumentAdministrationResponse(DocumentResponse Document, AccessPolicy Access);
 
+public sealed record ServerDocumentFileResponse(string SourceFileId, string FileName, long SizeBytes, DateTimeOffset ModifiedAtUtc);
+
 // This describes document registration metadata, not a binary upload protocol.
 public sealed record RegisterDocumentRequest(
     string SourceFileId,

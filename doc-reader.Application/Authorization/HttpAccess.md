@@ -20,6 +20,7 @@
 | GET | `/api/admin/audit-events/{eventId}` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
 | GET | `/api/admin/audit-events` | real | admin, auditor | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
 | GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/document-files` | real | admin | Admin; только метаданные файлов внутри DOCUMENT_ROOT; непрозрачные ссылки не предоставляют право чтения |
 | GET | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/documents/{documentId}` | real | knowledge_admin, admin | Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно |
 | GET | `/api/admin/documents` | real | knowledge_admin, admin | Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно |

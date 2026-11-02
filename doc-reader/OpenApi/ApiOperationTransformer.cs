@@ -201,6 +201,8 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))
             operation.Description += " Сессия, роль и доступ к документам проверяются перед поиском/моделью и выдачей результата. " +
                 "Отзыв доступа — 403/access_denied до начала ответа; после начала потока — событие error/access_denied без новых токенов. Уже отправленные данные нельзя отозвать.";
+        if (action.ControllerName == "AdminDocumentFiles")
+            operation.Description += " Только admin: метаданные поддерживаемых файлов DOCUMENT_ROOT, без чтения содержимого. sourceFileId — защищённая непрозрачная ссылка, не путь/UUID документа и не право скачивания. Привязана к папке, размеру и modifiedAt; повторный листинг может изменить представление. TTL не назначен. Ссылки/junction не обходятся. 503/service_unavailable — хранилище недоступно. Регистрация POST пока отдельная заглушка.";
         if (action.ControllerName == "AdminDocuments" && action.ActionName is "List" or "Get")
             operation.Description += " Чтение метаданных и ACL: admin видит все документы, knowledge_admin — только при назначении всех текущих источников прямо или через группы. Без источников — только admin. Отключённые документы/источники доступны для администрирования. Назначения фильтруются до пагинации и проверяются снова перед выдачей. Это не разрешение на текст/скачивание. Физические пути и внутренние данные обработки не выдаются. Последнее задание для knowledge_admin выбирается только из текущих назначенных источников документа. Фикстуры игнорируются.";
         if (action.ControllerName == "AgentMessages" && action.ActionName == "Send")
