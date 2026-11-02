@@ -1268,3 +1268,40 @@ AddBackend/UseBackend, действующие cookie/CSRF, контроллер�
 клиентом соединение не гарантирует доставку события. Retry-After не назначен,
 автоматических повторов нет. Шаг 6 с настоящей моделью и DO-02 остаётся до
 полного закрытия BE-07. [Контракт ошибок](../doc-reader.Application/DTO/Errors/README.md).
+
+## BE-07, шаг 6: приёмка с настоящим Ollama (02.11.2026)
+
+```powershell
+pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-inference.ps1
+```
+
+Финальный запуск — exit 0, passed=true, completeAcceptance=true. Использованы
+qwen3.5:4b (digest d8b0f5e9760c…), Ollama 0.40.8, CPU/GPU layers=0,
+context=4096, свежий Release publish из 2ec79bcd96701ba9dcd6e71e7924acd30da141bb,
+временные PostgreSQL и HTTPS-прокси. Подтверждены русский completed-ответ,
+inference_unavailable/failed для отсутствующего alias,
+inference_deadline_exceeded/failed при тестовом deadline=1 с,
+inference_overloaded при тестовой queue=0, отмена настоящего HTTP-запроса,
+failed без pending и успешный последующий русский запрос. Тестовые
+пароли/cookies/CSRF не обнаружены в логах backend.
+
+check-inference-browser.mjs использует имеющийся Playwright: новый контекст
+Chromium, настоящая форма входа и чат. TLS validation включена. Ответ приходит
+через backend как NDJSON; UI и сохранённая история показывают completed.
+Зафиксирован ровно один POST сообщения, только same-origin запросы, прямых
+обращений к inference-протоколу — 0. UI-исходники не меняются. Приватный health
+проверяется из контейнера, без расширения маршрутов Nginx. Скрипт -SkipBrowser
+не подтверждает полную приёмку, что явно отражается в JSON.
+
+Сырые отчёты игнорируются Git; окончательная пара:
+`be07-real-dbfff20deee349a58f92dca67d8c8a06.json` и
+`be07-browser-dbfff20deee349a58f92dca67d8c8a06.json` в TestResults.
+Хэши обоих скриптов сверены с отчётом; Node/PowerShell syntax и diff --check
+успешны. Временных geo-ai-be07 контейнеров после финального запуска нет;
+рабочие сервисы healthy и не перезапускались, новые веса не скачивались.
+
+Это аппаратный opt-in smoke; обычный Server CI не требует модели. Ранее
+выполненные 622+141 теста не объявляются повторно прогнанными здесь. vLLM/GPU,
+большая модель, нагрузочные SLA и физический GPU abort этим прогоном не
+подтверждаются. BE-07 для согласованного локального прототипа готова к итоговому
+ревью. [Полный протокол и чек-лист](../doc-reader.Infrastructure/AI/InferenceAcceptance.md).
