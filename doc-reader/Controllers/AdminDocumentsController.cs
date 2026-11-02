@@ -70,10 +70,20 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, Docum
     }
 
     [HttpPut("{documentId}/enabled")]
-    [FixtureEndpoint("AdminDocuments_SetEnabled")]
-    [EndpointSummary("Заглушка: AdminDocuments SetEnabled")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Включить или отключить документ в пределах назначенных источников")]
     [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult SetEnabled([NotEmptyGuid] Guid documentId, SetDocumentEnabledRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> SetEnabled([NotEmptyGuid] Guid documentId, SetDocumentEnabledRequest request, CancellationToken token)
+    {
+        try
+        {
+            await documents.SetEnabledAsync(currentUser.UserId, documentId, request.IsEnabled, HttpContext.TraceIdentifier, token);
+            var result = await documents.GetAdministrationAsync(currentUser.UserId, documentId, token);
+            return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
+        }
+        catch (doc_reader.Application.Exceptions.ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+    }
 
     [HttpPut("{documentId}/access")]
     [ApiExplorerSettings(GroupName = "v1")]

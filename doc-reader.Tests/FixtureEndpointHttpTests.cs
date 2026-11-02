@@ -31,7 +31,7 @@ public sealed class FixtureEndpointHttpTests
         await using var host = await TestHost.StartAsync();
         var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => endpoint.Metadata.GetMetadata<FixtureEndpointAttribute>() is not null).ToArray();
-        Assert.Equal(7, endpoints.Length);
+        Assert.Equal(6, endpoints.Length);
         var text = await host.Client.GetStringAsync("/openapi/fixtures.json");
         Assert.Empty(OpenApiDocument.Parse(text).Diagnostic!.Errors);
         var document = JsonNode.Parse(text)!;
@@ -94,7 +94,7 @@ public sealed class FixtureEndpointHttpTests
                 Assert.True(JsonNode.DeepEquals(body, text.Length == 0 ? null : JsonNode.Parse(text)), id);
             }
         }
-        Assert.Equal(14, scenarios.Length);
+        Assert.Equal(6, scenarios.Length);
         Assert.Empty(host.State.Chats);
     }
 
@@ -186,6 +186,6 @@ public sealed class FixtureEndpointHttpTests
     {
         using var stream = typeof(ApiFixtureResponses).Assembly.GetManifestResourceStream("Fixtures." + name)!;
         return JsonNode.Parse(stream)!["scenarios"]!.AsArray().Select(value => value!).ToArray();
-    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AdminAgents_Delete" or "AdminAgents_Versions" or "AdminAgents_GetVersion" or "AgentMessages_Send" or "AdminKnowledgeSources_List" or "AdminKnowledgeSources_Create" or "AdminKnowledgeSources_Get" or "AdminKnowledgeSources_Update" or "AdminKnowledgeSources_Delete" or "Jobs_List" or "Jobs_Get" or "AdminJobs_Create" or "AdminJobs_Retry" or "AuditEvents_List" or "AuditEvents_Get" or "AdminGroups_List" or "AdminGroups_Create" or "AdminGroups_Get" or "AdminGroups_Update" or "AdminGroups_Delete" or "AdminRoles_List" or "AdminDocuments_List" or "AdminDocuments_Get" or "AdminDocuments_Register")).ToArray();
+    }).Where(value => value["operationId"]!.GetValue<string>() is not ("AdminUsers_SetRole" or "AdminGroups_SetMembers" or "AdminDocuments_SetAccess" or "AuditEvents_SetAccess" or "Documents_List" or "Documents_Get" or "Documents_Download" or "Agents_List" or "Agents_Get" or "AgentChats_Create" or "AgentChats_List" or "AgentChats_Get" or "AgentChats_Rename" or "AgentChats_Delete" or "AgentChats_Export" or "AgentMessages_List" or "AdminAgents_List" or "AdminAgents_Create" or "AdminAgents_Get" or "AdminAgents_Update" or "AdminAgents_Delete" or "AdminAgents_Versions" or "AdminAgents_GetVersion" or "AgentMessages_Send" or "AdminKnowledgeSources_List" or "AdminKnowledgeSources_Create" or "AdminKnowledgeSources_Get" or "AdminKnowledgeSources_Update" or "AdminKnowledgeSources_Delete" or "Jobs_List" or "Jobs_Get" or "AdminJobs_Create" or "AdminJobs_Retry" or "AuditEvents_List" or "AuditEvents_Get" or "AdminGroups_List" or "AdminGroups_Create" or "AdminGroups_Get" or "AdminGroups_Update" or "AdminGroups_Delete" or "AdminRoles_List" or "AdminDocuments_List" or "AdminDocuments_Get" or "AdminDocuments_Register" or "AdminDocuments_SetEnabled")).ToArray();
 
 }

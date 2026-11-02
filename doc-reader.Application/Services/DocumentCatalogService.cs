@@ -101,7 +101,9 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
 
     public async Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token)
     {
-        await AuthorizeAsync(actorId, token);
+        if (actorId == Guid.Empty || documentId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document state change.");
+        // The store holds the live role, source assignments and document until commit.
         await store.SetEnabledAsync(actorId, documentId, enabled, requestId, token);
     }
 

@@ -105,3 +105,9 @@ POST /api/admin/documents реализован: текущая фикстура 
 проверяются PostgresDocumentRegistrationTests. Девять исторических сценариев
 AdminDocuments_Register больше не воспроизводятся. Защищённые sourceFileId
 нужно получать у текущего сервера; живые значения не записываются в фикстуры.
+
+PUT /api/admin/documents/{documentId}/enabled реализован: текущий пример
+documents.admin.invalid-enabled показывает отказ при отсутствии isEnabled.
+Восемь исторических сценариев AdminDocuments_SetEnabled не воспроизводятся.
+Состояние, роли, объединение групп, отзыв, конкурентные изменения и откат
+проверяются DocumentEnabledHttpTests/PostgresDocumentEnabledTests.

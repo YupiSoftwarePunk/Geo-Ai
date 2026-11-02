@@ -1458,6 +1458,46 @@
       }
     },
     {
+      "id": "documents.admin.invalid-enabled",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/enabled",
+      "operationId": "AdminDocuments_SetEnabled",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/enabled",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-enabled",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-enabled",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-enabled",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "documents.admin.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/documents/{documentId}",

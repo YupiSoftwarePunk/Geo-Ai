@@ -172,9 +172,43 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 
     public async Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token)
     {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document state change.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        await AuthorizeWriterAsync(actorId, token);
+        var actor = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {actorId} FOR SHARE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        if (actor?.Role is not (SystemRoles.SystemAdmin or SystemRoles.KnowledgeAdmin)) throw new ResourceAccessDeniedException();
+        Guid[] groups = [], lockedSources = [];
+        if (actor.Role == SystemRoles.KnowledgeAdmin)
+        {
+            // Same group-before-source lock order as source management. ACL/member writers lock these parents.
+            groups = await database.Groups.FromSqlInterpolated($"""
+                SELECT * FROM groups WHERE "Id" IN
+                    (SELECT "GroupId" FROM group_memberships WHERE "UserId" = {actorId})
+                ORDER BY "Id" FOR SHARE
+                """).AsNoTracking().Select(group => group.Id).ToArrayAsync(token);
+            var sourceIds = await database.DocumentKnowledgeSources.Where(link => link.DocumentId == documentId)
+                .Select(link => link.KnowledgeSourceId).ToArrayAsync(token);
+            lockedSources = await database.KnowledgeSources.FromSqlInterpolated(
+                $"SELECT * FROM knowledge_sources WHERE \"Id\" = ANY({sourceIds}) ORDER BY \"Id\" FOR SHARE")
+                .AsNoTracking().Select(source => source.Id).ToArrayAsync(token);
+        }
         var document = await LockDocumentAsync(documentId, token);
+        await database.Entry(document).ReloadAsync(token);
+        if (actor.Role == SystemRoles.KnowledgeAdmin)
+        {
+            // Re-read links after the document lock. A concurrently added source needs a new request/lock snapshot.
+            var current = await database.DocumentKnowledgeSources.Where(link => link.DocumentId == documentId)
+                .Select(link => link.KnowledgeSourceId).ToArrayAsync(token);
+            var assigned = await database.KnowledgeSources.Where(source => current.Contains(source.Id) &&
+                (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access => groups.Contains(access.GroupId) &&
+                    database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == actorId))))
+                .Select(source => source.Id).ToArrayAsync(token);
+            if (current.Length == 0 || current.Except(lockedSources).Any() || current.Except(assigned).Any())
+                throw new ResourceAccessDeniedException();
+        }
+        // PUT of the current state is a no-op: no redundant audit or invalidation of saved references/jobs.
+        if (document.IsEnabled == enabled) { await transaction.CommitAsync(token); return; }
         document.IsEnabled = enabled;
         document.AccessVersion = checked(document.AccessVersion + 1);
         AddAudit(actorId, documentId, enabled ? "document.enabled" : "document.disabled", requestId, new { IsEnabled = enabled });

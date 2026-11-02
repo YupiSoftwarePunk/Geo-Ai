@@ -78,7 +78,7 @@
 | PUT | `/api/admin/audit-events/{eventId}/access` | real | admin | Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin |
 | PUT | `/api/admin/documents/{documentId}/access` | real | admin | Изменение ACL только admin; валидация объектов и аудит |
 | PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
-| PUT | `/api/admin/documents/{documentId}/enabled` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/documents/{documentId}/enabled` | real | knowledge_admin, admin | Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит |
 | PUT | `/api/admin/documents/{documentId}/sources` | fixture | knowledge_admin, admin | Объект не проверяется; синтетическая фикстура |
 | PUT | `/api/admin/groups/{groupId}/members` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
