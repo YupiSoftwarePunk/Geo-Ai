@@ -51,6 +51,19 @@ buffering the whole answer. Leaving the chat session cancels the request.
 Interrupted sends are never automatically retried. Without a callback, the API
 retains the existing complete-JSON behavior.
 
+The chat UI limits generation (including chat creation) to two minutes and
+history requests to 15 seconds. “Остановить запрос” aborts the active HTTP
+request; it does not promise to undo messages already saved by the server.
+Cancellation, timeout and generation failure retain the draft and reconcile
+history using a fresh signal. If reconciliation fails, sending stays blocked
+until “Повторить” successfully reloads history. That button only reads history;
+the user explicitly resends the retained draft after reviewing saved messages.
+Successful replies remain visible if the subsequent history read fails.
+“Новый диалог” clears the current conversation view and creates a chat on the
+next send. Scrolling follows new text only while near the bottom; prepending
+older messages preserves the visible position. Completed answers can be copied
+using the existing message action.
+
 The development server proxies `/backend` to `http://localhost:5080`.
 For production, configure the same reverse proxy. `VITE_API_BASE_URL` accepts
 only a same-origin path (default `/backend`). Absolute URLs and other `VITE_*`
