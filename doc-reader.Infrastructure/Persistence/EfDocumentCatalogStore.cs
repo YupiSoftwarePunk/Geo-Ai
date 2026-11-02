@@ -176,38 +176,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         if (actorId == Guid.Empty || documentId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid document state change.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        var actor = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {actorId} FOR SHARE")
-            .AsNoTracking().SingleOrDefaultAsync(token);
-        if (actor?.Role is not (SystemRoles.SystemAdmin or SystemRoles.KnowledgeAdmin)) throw new ResourceAccessDeniedException();
-        Guid[] groups = [], lockedSources = [];
-        if (actor.Role == SystemRoles.KnowledgeAdmin)
-        {
-            // Same group-before-source lock order as source management. ACL/member writers lock these parents.
-            groups = await database.Groups.FromSqlInterpolated($"""
-                SELECT * FROM groups WHERE "Id" IN
-                    (SELECT "GroupId" FROM group_memberships WHERE "UserId" = {actorId})
-                ORDER BY "Id" FOR SHARE
-                """).AsNoTracking().Select(group => group.Id).ToArrayAsync(token);
-            var sourceIds = await database.DocumentKnowledgeSources.Where(link => link.DocumentId == documentId)
-                .Select(link => link.KnowledgeSourceId).ToArrayAsync(token);
-            lockedSources = await database.KnowledgeSources.FromSqlInterpolated(
-                $"SELECT * FROM knowledge_sources WHERE \"Id\" = ANY({sourceIds}) ORDER BY \"Id\" FOR SHARE")
-                .AsNoTracking().Select(source => source.Id).ToArrayAsync(token);
-        }
-        var document = await LockDocumentAsync(documentId, token);
-        await database.Entry(document).ReloadAsync(token);
-        if (actor.Role == SystemRoles.KnowledgeAdmin)
-        {
-            // Re-read links after the document lock. A concurrently added source needs a new request/lock snapshot.
-            var current = await database.DocumentKnowledgeSources.Where(link => link.DocumentId == documentId)
-                .Select(link => link.KnowledgeSourceId).ToArrayAsync(token);
-            var assigned = await database.KnowledgeSources.Where(source => current.Contains(source.Id) &&
-                (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access => groups.Contains(access.GroupId) &&
-                    database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == actorId))))
-                .Select(source => source.Id).ToArrayAsync(token);
-            if (current.Length == 0 || current.Except(lockedSources).Any() || current.Except(assigned).Any())
-                throw new ResourceAccessDeniedException();
-        }
+        var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
         // PUT of the current state is a no-op: no redundant audit or invalidation of saved references/jobs.
         if (document.IsEnabled == enabled) { await transaction.CommitAsync(token); return; }
         document.IsEnabled = enabled;
@@ -235,9 +204,8 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 
     public async Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token)
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(token);
-        await AuthorizeWriterAsync(actorId, token);
-        var document = await LockDocumentAsync(documentId, token);
+        await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
+        var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
         await database.DocumentFragments.Where(fragment => fragment.DocumentId == documentId).ExecuteDeleteAsync(token);
         foreach (var entry in database.ChangeTracker.Entries<DocumentFragment>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
         document.Fragments.Clear();
@@ -247,7 +215,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         document.AccessVersion = checked(document.AccessVersion + 1);
         AddAudit(actorId, documentId, "document.content_refreshed", requestId, new { document.AccessVersion });
         await database.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
+        if (transaction is not null) await transaction.CommitAsync(token);
     }
 
     public async Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)

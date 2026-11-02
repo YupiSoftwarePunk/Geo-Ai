@@ -1535,6 +1535,71 @@
       }
     },
     {
+      "id": "documents.admin.invalid-refresh",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/refresh",
+      "operationId": "AdminDocuments_Refresh",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/refresh?knowledgeSourceId=00000000-0000-0000-0000-000000000000",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-refresh",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-refresh",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:invalid_request",
+          "title": "Некорректный запрос.",
+          "status": 400,
+          "code": "invalid_request",
+          "requestId": "fixture-documents-admin-invalid-refresh"
+        }
+      }
+    },
+    {
+      "id": "documents.admin.invalid-remove-index",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/index",
+      "operationId": "AdminDocuments_RemoveIndex",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/documents/00000000-0000-0000-0000-000000000000/index",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-remove-index",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-remove-index",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-remove-index",
+          "errors": {
+            "documentId": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "documents.admin.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/documents/{documentId}",

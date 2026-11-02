@@ -8,7 +8,7 @@ namespace doc_reader.Infrastructure.Persistence;
 internal static class KnowledgeWriteAuthorization
 {
     // Call inside the write transaction. Hold role, relevant memberships and source ACL until commit.
-    public static async Task<KnowledgeSource> RequireManagerAsync(ChatDbContext database, Guid actorId, Guid sourceId, CancellationToken token)
+    public static async Task<KnowledgeSource> RequireManagerAsync(ChatDbContext database, Guid actorId, Guid sourceId, CancellationToken token, bool exclusive = true)
     {
         var actor = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {actorId} FOR SHARE")
             .AsNoTracking().SingleOrDefaultAsync(token);
@@ -18,7 +18,9 @@ internal static class KnowledgeWriteAuthorization
                 (SELECT "GroupId" FROM group_memberships WHERE "UserId" = {actorId})
             ORDER BY "Id" FOR SHARE
             """).AsNoTracking().Select(group => group.Id).ToArrayAsync(token);
-        var source = await database.KnowledgeSources.FromSqlInterpolated($"SELECT * FROM knowledge_sources WHERE \"Id\" = {sourceId} FOR UPDATE")
+        var source = await (exclusive
+            ? database.KnowledgeSources.FromSqlInterpolated($"SELECT * FROM knowledge_sources WHERE \"Id\" = {sourceId} FOR UPDATE")
+            : database.KnowledgeSources.FromSqlInterpolated($"SELECT * FROM knowledge_sources WHERE \"Id\" = {sourceId} FOR SHARE"))
             .AsNoTracking().SingleOrDefaultAsync(token) ?? throw new ResourceAccessDeniedException();
         // Ignore memberships acquired after the locked snapshot. They can authorize the next command.
         if (!await database.KnowledgeSourceUserAccess.AnyAsync(access => access.KnowledgeSourceId == sourceId && access.UserId == actorId, token) &&

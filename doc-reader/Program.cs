@@ -34,6 +34,7 @@ try
     healthProbes = HealthProbeOptions.FromConfiguration(builder.Configuration, backendOptions.Endpoints);
     backendOptions.Storage.Prepare();
     builder.AddBackend(connectionString, backendOptions, healthProbes);
+    builder.Services.AddHostedService<DocumentProcessingWorker>();
 }
 catch (ApplicationConfigurationException exception)
 {

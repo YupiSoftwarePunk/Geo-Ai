@@ -1,0 +1,16 @@
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Models;
+using doc_reader.Domain.Entities;
+namespace doc_reader.Tests;
+
+internal sealed class EmptyDocumentProcessingStore : IDocumentProcessingStore
+{
+    public Task<ProcessingJob> RefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, long version, DocumentContentSnapshot content, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task<SourceDocument> BeginRemovalAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task ValidateRemovalAsync(Guid actorId, SourceDocument document, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task FinishRemovalAsync(Guid actorId, SourceDocument document, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task<SourceDocument> ReadWorkAsync(ProcessingJobClaim claim, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task RecoverExpiredAsync(DateTime cutoff, CancellationToken token) => Task.CompletedTask;
+}

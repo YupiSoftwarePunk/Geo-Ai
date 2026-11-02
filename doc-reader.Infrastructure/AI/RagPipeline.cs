@@ -13,7 +13,7 @@ using Qdrant.Client.Grpc;
 
 namespace doc_reader.Infrastructure.AI;
 
-public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
+public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentIndex
 {
     private readonly OllamaApiClient? _ollama;
     private readonly ITextGenerationClient[] _generationWorkers;
@@ -235,10 +235,12 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 
     private async Task IngestDocumentsCoreAsync(
         IReadOnlyList<SourceDocument> documents,
-        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
+        CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null,
+        Func<CancellationToken, Task>? managementValidation = null)
     {
+        Task Validate(CancellationToken token) => managementValidation is null ? ValidateRequestAsync(documents, validateAccess, token) : managementValidation(token);
         var chunks = documents
-            .SelectMany(document => ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
+            .SelectMany(document => (document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap))
                 .Select((text, ordinal) => new DocumentChunk(document.Source, text, IndexKey(document), Identity(document), ordinal)))
             .ToList();
         if (chunks.Count == 0)
@@ -249,7 +251,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         foreach (var chunkBatch in chunks.Chunk(_options.Rag.EmbeddingBatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            await Validate(cancellationToken);
             OllamaSharp.Models.EmbedResponse embeddings;
             try
             {
@@ -262,11 +264,13 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
                 throw new InvalidOperationException("Local inference failed to embed document text.");
             }
 
             if (embeddings.Embeddings.Count != chunkBatch.Length)
             {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
                 throw new InvalidOperationException(
                     $"Ollama returned {embeddings.Embeddings.Count} embeddings for {chunkBatch.Length} document chunks.");
             }
@@ -284,24 +288,61 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
                 }
             }).ToList();
 
-            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            await Validate(cancellationToken);
             try
             {
-                await _qdrant.UpsertAsync(_options.Vector.Collection, points, cancellationToken: cancellationToken);
+                await _qdrant.UpsertAsync(_options.Vector.Collection, points, wait: true, cancellationToken: cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable);
                 throw new InvalidOperationException("Qdrant failed to store document embeddings: " + exception.Message, exception);
             }
         }
         foreach (var document in documents)
         {
-            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            await Validate(cancellationToken);
             var obsolete = new Filter();
             obsolete.Must.Add(Conditions.MatchKeyword("document_identity", Identity(document)));
             obsolete.MustNot.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
             await _qdrant.DeleteAsync(_options.Vector.Collection, obsolete, wait: true, cancellationToken: cancellationToken);
         }
+    }
+
+    public Task<int> IndexAsync(SourceDocument document, Func<CancellationToken, Task> validate, CancellationToken token) =>
+        _executor.ExecuteAsync(async cancellation =>
+        {
+            await _indexGate.WaitAsync(cancellation);
+            try
+            {
+                await validate(cancellation);
+                try { await EnsureCollectionAsync(cancellation); }
+                catch (InvalidOperationException) { throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable); }
+                await IngestDocumentsCoreAsync([document], cancellation, managementValidation: validate);
+                await validate(cancellation);
+                _indexedCorpusHash = ComputeCorpusHash([document]);
+                return document.Fragments?.Count ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap).Count;
+            }
+            catch (Grpc.Core.RpcException) { throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable); }
+            finally { _indexGate.Release(); }
+        }, token);
+
+    public async Task RemoveAsync(Guid documentId, Func<CancellationToken, Task> validate, CancellationToken token)
+    {
+        await _indexGate.WaitAsync(token);
+        try
+        {
+            await validate(token);
+            if (await _qdrant.CollectionExistsAsync(_options.Vector.Collection, token))
+            {
+                var filter = new Filter(); filter.Must.Add(Conditions.MatchKeyword("document_identity", documentId.ToString("N")));
+                await _qdrant.DeleteAsync(_options.Vector.Collection, filter, wait: true, cancellationToken: token);
+            }
+            _indexedCorpusHash = null;
+            await validate(token);
+        }
+        catch (Grpc.Core.RpcException) { throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable); }
+        finally { _indexGate.Release(); }
     }
 
     // --- QUERY PHASE ---
@@ -411,7 +452,8 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
 
     internal string IndexKey(SourceDocument document) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
         Identity(document) + "\0" + (document.ContentHash ?? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text)))) + "\0" +
-        _options.Model.EmbeddingModel + "\0" + _options.Vector.Dimensions + "\0" + _options.Rag.ChunkSize + "\0" + _options.Rag.Overlap)));
+        _options.Model.EmbeddingModel + "\0" + _options.Vector.Dimensions + "\0" + _options.Rag.ChunkSize + "\0" + _options.Rag.Overlap +
+        "\0" + document.AccessVersion + (document.Fragments is null ? "" : "\0fragments-v1"))));
 
     internal Filter ScopeFilter(IReadOnlyList<SourceDocument> documents)
     {
@@ -440,6 +482,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator
         {
             hash.AppendData(Encoding.UTF8.GetBytes(document.DocumentId?.ToString() ?? ""));
             hash.AppendData(Encoding.UTF8.GetBytes(document.ContentHash ?? ""));
+            hash.AppendData(Encoding.UTF8.GetBytes(document.AccessVersion + (document.Fragments is null ? "" : "fragments-v1")));
             hash.AppendData(Encoding.UTF8.GetBytes(document.Source));
             hash.AppendData(new byte[] { 0 });
             hash.AppendData(Encoding.UTF8.GetBytes(document.Text));

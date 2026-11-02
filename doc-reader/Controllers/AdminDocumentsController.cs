@@ -1,4 +1,4 @@
-using doc_reader.Api.Fixtures;
+using doc_reader.Application.Exceptions;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
 using doc_reader.Domain.Authorization;
@@ -21,7 +21,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/documents")]
-public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, DocumentRegistrationService registration, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
+public sealed class AdminDocumentsController(DocumentProcessingService processing, DocumentCatalogService documents, DocumentRegistrationService registration, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
     [HttpGet]
     [ApiExplorerSettings(GroupName = "v1")]
@@ -108,14 +108,43 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, Docum
     }
 
     [HttpPost("{documentId}/refresh")]
-    [FixtureEndpoint("AdminDocuments_Refresh")]
-    [EndpointSummary("Заглушка: AdminDocuments Refresh")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Обновить снимок документа и поставить индексацию в очередь")]
     [ProducesResponseType<ProcessingJobResponse>(202)]
-    public IActionResult Refresh([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Refresh([NotEmptyGuid] Guid documentId, [FromQuery] Guid? knowledgeSourceId, CancellationToken token)
+    {
+        if (knowledgeSourceId == Guid.Empty) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidRequest);
+        try
+        {
+            var job = await processing.RefreshAsync(currentUser.UserId, documentId, knowledgeSourceId, HttpContext.TraceIdentifier, token);
+            return AcceptedAtAction(nameof(JobsController.Get), "Jobs", new { jobId = job.Id }, job);
+        }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (ProcessingJobConflictException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+        catch (NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
+    }
 
     [HttpDelete("{documentId}/index")]
-    [FixtureEndpoint("AdminDocuments_RemoveIndex")]
-    [EndpointSummary("Заглушка: AdminDocuments RemoveIndex")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Удалить векторы документа, сохранив исходник и назначения")]
     [ProducesResponseType(204)]
-    public IActionResult RemoveIndex([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> RemoveIndex([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        try { await processing.RemoveAsync(currentUser.UserId, documentId, HttpContext.TraceIdentifier, token); return NoContent(); }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentIndexException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+        catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
+    }
 }

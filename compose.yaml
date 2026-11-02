@@ -48,6 +48,7 @@ services:
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
       DOCUMENT_ROOT: /app/documents
+      DOCUMENT_WORKER_POLL_SECONDS: ${DOCUMENT_WORKER_POLL_SECONDS:-1}
       START_LOCAL_SERVICES: "true"
       QDRANT_HOST: 127.0.0.1
       QDRANT_GRPC_PORT: "6334"

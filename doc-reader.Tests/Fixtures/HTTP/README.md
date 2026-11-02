@@ -118,3 +118,8 @@ PUT /api/admin/documents/{documentId}/sources реализован, только
 Текущий пример documents.admin.invalid-sources показывает обязательность поля.
 Сохранение, отзыв управления/выдачи заданий, no-op, откаты и конкурентная полная
 замена проверяются PostgresDocumentSourcesTests.
+
+Refresh и DELETE /index реальные; исторические success-сценарии этих заглушек
+больше не воспроизводятся. Текущие invalid-refresh/invalid-remove-index отражают
+400 без обращения к модели. Полная цепочка с hosted worker, реальным Qdrant и
+синтетическим Ollama проверяется PostgresDocumentProcessingTests.

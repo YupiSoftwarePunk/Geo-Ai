@@ -92,6 +92,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "documents.admin.invalid-register", "admin", HttpMethod.Post, "/api/admin/documents", "/api/admin/documents", "{}");
         await Capture(host, "documents.admin.invalid-enabled", "admin", HttpMethod.Put, "/api/admin/documents/40000000-0000-0000-0000-000000000001/enabled", "/api/admin/documents/{documentId}/enabled", "{}");
         await Capture(host, "documents.admin.invalid-sources", "admin", HttpMethod.Put, "/api/admin/documents/40000000-0000-0000-0000-000000000001/sources", "/api/admin/documents/{documentId}/sources", "{}");
+        await Capture(host, "documents.admin.invalid-refresh", "admin", HttpMethod.Post, "/api/admin/documents/40000000-0000-0000-0000-000000000001/refresh?knowledgeSourceId=00000000-0000-0000-0000-000000000000", "/api/admin/documents/{documentId}/refresh");
+        await Capture(host, "documents.admin.invalid-remove-index", "admin", HttpMethod.Delete, "/api/admin/documents/00000000-0000-0000-0000-000000000000/index", "/api/admin/documents/{documentId}/index");
         await Capture(host, "documents.admin.not-found", "admin", HttpMethod.Get, "/api/admin/documents/60000000-0000-0000-0000-000000000001", "/api/admin/documents/{documentId}");
         await Capture(host, "jobs.empty", "admin", HttpMethod.Get, "/api/jobs?limit=1", "/api/jobs");
         await Capture(host, "audit.empty", "admin", HttpMethod.Get, "/api/admin/audit-events?limit=1", "/api/admin/audit-events");

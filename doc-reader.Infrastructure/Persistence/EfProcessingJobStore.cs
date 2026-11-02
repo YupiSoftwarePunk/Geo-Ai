@@ -51,7 +51,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
 
     public async Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, CancellationToken token)
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
         // Serializes attempts for one document; no external IO is performed in this transaction.
         var document = await database.Documents.FromSqlInterpolated($"SELECT * FROM documents WHERE \"Id\" = {documentId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(token) ?? throw new ResourceAccessDeniedException();
@@ -66,7 +66,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
         if (sources.Length == 0) throw new ResourceAccessDeniedException();
         if (sources.Length > 1) throw new ProcessingJobConflictException();
         var selectedSourceId = sources.Single();
-        await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, selectedSourceId, token);
+        await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, selectedSourceId, token, exclusive: false);
         if (!await CanManageAsync(actorId, documentId, selectedSourceId, token)) throw new ResourceAccessDeniedException();
         if (document.ExtractionKey is null || !await database.DocumentFragments.AnyAsync(fragment => fragment.DocumentId == documentId &&
                 fragment.ContentHash == document.ContentHash && fragment.ExtractionKey == document.ExtractionKey, token))
@@ -90,7 +90,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
         database.ProcessingJobs.Add(job);
         AddAudit(job, actorId, "processing_job.queued", requestId);
         await database.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
+        if (transaction is not null) await transaction.CommitAsync(token);
         return job;
     }
 
@@ -118,6 +118,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var job = await database.ProcessingJobs.FromSqlInterpolated($"SELECT * FROM processing_jobs WHERE \"Id\" = {claim.JobId} FOR UPDATE")
             .SingleOrDefaultAsync(token) ?? throw new ProcessingJobConflictException();
+        await database.Entry(job).ReloadAsync(token);
         if (job.ClaimToken != claim.Token || job.DocumentId != claim.DocumentId || job.ContentHash != claim.ContentHash || job.ExtractionKey != claim.ExtractionKey)
             throw new ProcessingJobConflictException();
         if (job.Status is not ProcessingJobState.Processing) return job; // Same internal claim: first terminal result wins.

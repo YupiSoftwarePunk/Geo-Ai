@@ -1,0 +1,180 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.DTO.Jobs;
+using doc_reader.Application.Services;
+using doc_reader.Domain.Entities;
+using doc_reader.Infrastructure.AI;
+using doc_reader.Infrastructure.Authentication;
+using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Documents;
+using doc_reader.Infrastructure.Hosting;
+using doc_reader.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Qdrant.Client;
+using Xunit;
+using Database = doc_reader.Tests.PostgresIdentityMigrationTests.IsolatedDatabase;
+using Host = doc_reader.Tests.ApiErrorHttpTests.TestHost;
+namespace doc_reader.Tests;
+
+[Trait("Category", "PostgreSQL")]
+public sealed class PostgresDocumentProcessingTests
+{
+    [PostgreSqlFact]
+    public async Task RefreshIsQueuedThenHostedWorkerIndexesAndDeletePreservesTheFileAndAcl()
+    {
+        await using var f = await Fixture.Start();
+        await File.WriteAllTextAsync(f.Path, "UPDATED_RUSSIAN_Документ");
+        using var refresh = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
+        var job = (await refresh.Content.ReadFromJsonAsync<ProcessingJobResponse>())!;
+        Assert.NotNull(refresh.Headers.Location); Assert.DoesNotContain("claimToken", await refresh.Content.ReadAsStringAsync());
+        using var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        await worker.StartAsync(default);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while (true)
+            {
+                await using var db = f.Database.CreateContext();
+                var current = await db.ProcessingJobs.SingleAsync();
+                if (current.Status is not (ProcessingJobState.Queued or ProcessingJobState.Processing)) { Assert.Equal(ProcessingJobState.Succeeded, current.Status); Assert.Equal(1, current.IndexedFragments); break; }
+                await Task.Delay(25, timeout.Token);
+            }
+        }
+        finally { await worker.StopAsync(default); }
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+        using var get = await f.Host.SendAsync(HttpMethod.Get, refresh.Headers.Location!.PathAndQuery); Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        using var remove = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+        using var repeat = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
+        await using var check = f.Database.CreateContext(); var document = await check.Documents.SingleAsync();
+        Assert.True(document.IsEnabled); Assert.Single(await check.DocumentFragments.ToArrayAsync()); Assert.Single(await check.DocumentUserAccess.ToArrayAsync());
+        Assert.Equal("UPDATED_RUSSIAN_Документ", await File.ReadAllTextAsync(f.Path));
+        Assert.Equal(2, await check.AuditEvents.CountAsync(entry => entry.Action == "document.index_removed"));
+        Assert.DoesNotContain("PRIVATE_INFERENCE_ERROR", await get.Content.ReadAsStringAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task ActiveJobConflictRollsBackRefreshAndRuntimeFailureHasATerminalStatus()
+    {
+        await using var f = await Fixture.Start(); using var first = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        string hash; long version;
+        await using (var db = f.Database.CreateContext()) { var doc = await db.Documents.SingleAsync(); hash = doc.ContentHash; version = doc.AccessVersion; }
+        await File.WriteAllTextAsync(f.Path, "SECOND_CONTENT");
+        using var conflict = await f.Refresh(); Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        await using (var db = f.Database.CreateContext()) { var doc = await db.Documents.SingleAsync(); Assert.Equal(hash, doc.ContentHash); Assert.Equal(version, doc.AccessVersion); Assert.Single(await db.ProcessingJobs.ToArrayAsync()); }
+        await f.Process();
+        await using (var db = f.Database.CreateContext()) Assert.Equal(ProcessingFailure.DocumentChanged, (await db.ProcessingJobs.SingleAsync()).Failure);
+        f.Model.Fail = true; using var retry = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        await f.Process();
+        await using var check = f.Database.CreateContext(); var last = await check.ProcessingJobs.OrderByDescending(job => job.Attempt).FirstAsync();
+        Assert.Equal(ProcessingJobState.Failed, last.Status); Assert.Equal(ProcessingFailure.EmbeddingUnavailable, last.Failure);
+        Assert.NotNull(last.FinishedAtUtc);
+    }
+
+    [PostgreSqlFact]
+    public async Task RevocationBeforeUpsertAndDeletionFencePreventStaleIndexWrites()
+    {
+        await using var f = await Fixture.Start();
+        using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        f.Model.Before = async () => { await using var db = f.Database.CreateContext(); await db.KnowledgeSourceUserAccess.ExecuteDeleteAsync(); };
+        await f.Process();
+        await using (var check = f.Database.CreateContext()) Assert.Equal(ProcessingFailure.AccessRevoked, (await check.ProcessingJobs.SingleAsync()).Failure);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+        f.Model.Before = null;
+        await using (var db = f.Database.CreateContext()) { db.KnowledgeSourceUserAccess.Add(new() { KnowledgeSourceId = f.Source.Id, UserId = f.Admin.Id }); await db.SaveChangesAsync(); }
+        using var second = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        using var remove = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
+        await f.Process();
+        await using var final = f.Database.CreateContext(); Assert.Equal(ProcessingFailure.DocumentChanged, (await final.ProcessingJobs.OrderByDescending(job => job.Attempt).FirstAsync()).Failure);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task ExpiredClaimsFailAndCannotPublishALaterSuccess()
+    {
+        await using var f = await Fixture.Start(); using var response = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var jobs = scope.ServiceProvider.GetRequiredService<IProcessingJobStore>(); var claim = (await jobs.ClaimNextAsync(default))!;
+        await scope.ServiceProvider.GetRequiredService<IDocumentProcessingStore>().RecoverExpiredAsync(DateTime.UtcNow.AddSeconds(1), default);
+        var result = await jobs.CompleteAsync(claim, null, [], 1, claim.ContentHash, claim.ExtractionKey, default);
+        Assert.Equal(ProcessingJobState.Failed, result.Status); Assert.Equal(ProcessingFailure.ProcessingFailed, result.Failure);
+    }
+
+    [PostgreSqlFact]
+    public async Task FailedPhysicalDeletionDoesNotReportSuccessAndCanBeRetried()
+    {
+        await using var f = await Fixture.Start(); using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await f.Process(); var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>(); index.FailRemove = true;
+        using var failed = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Single(await db.AuditEvents.Where(entry => entry.Action == "document.index_removal_requested").ToArrayAsync());
+            Assert.Empty(await db.AuditEvents.Where(entry => entry.Action == "document.index_removed").ToArrayAsync());
+            Assert.True((await db.Documents.SingleAsync()).AccessVersion > 2);
+        }
+        index.FailRemove = false; using var retry = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode); Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    private sealed class Fixture(Database database, Host host, AppUser admin, KnowledgeSource source, Guid documentId, QdrantClient vectors, string collection, ModelHandler model) : IAsyncDisposable
+    {
+        internal Database Database => database; internal Host Host => host; internal AppUser Admin => admin;
+        internal KnowledgeSource Source => source; internal QdrantClient Vectors => vectors; internal string Collection => collection; internal ModelHandler Model => model;
+        internal BackendOptions Options => host.Services.GetRequiredService<BackendOptions>();
+        internal string Path => System.IO.Path.Combine(Options.Storage.DocumentRoot, "input.txt");
+        internal string Route => "/api/admin/documents/" + documentId;
+        internal static async Task<Fixture> Start()
+        {
+            var database = await Database.CreateAsync();
+            var vectors = new QdrantClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")!));
+            var collection = "processing_" + Guid.NewGuid().ToString("N"); var model = new ModelHandler();
+            try
+            {
+                var admin = new AppUser { Username = "admin", NormalizedUsername = "ADMIN", Role = "admin" };
+                admin.PasswordHash = new UserPasswordHasher().Hash(admin, "processing-test-password");
+                var reader = new AppUser { Username = "reader", NormalizedUsername = "READER", Role = "user" };
+                var source = new KnowledgeSource { Name = "source", UpdatedByUserId = admin.Id };
+                await using (var db = database.CreateContext()) { await db.Database.MigrateAsync(); db.AddRange(admin, reader, source); db.KnowledgeSourceUserAccess.Add(new() { KnowledgeSourceId = source.Id, UserId = admin.Id }); await db.SaveChangesAsync(); }
+                var host = await Host.StartAsync(configureServices: services =>
+                {
+                    services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
+                    services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
+                    services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
+                    services.AddSingleton<IDocumentIndex>(provider => new IndexProxy(new RagPipeline(provider.GetRequiredService<BackendOptions>() with { Vector = new(collection, 4) }, model, vectors)));
+                });
+                await File.WriteAllTextAsync(System.IO.Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, "input.txt"), "ORIGINAL");
+                Guid id;
+                await using (var db = database.CreateContext()) id = (await new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()))
+                    .RegisterAsync(admin.Id, reader.Id, "input.txt", [reader.Id], [], "processing-seed", default, [source.Id])).Id;
+                using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"processing-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+                return new(database, host, admin, source, id, vectors, collection, model);
+            }
+            catch { vectors.Dispose(); await database.DisposeAsync(); throw; }
+        }
+        internal Task<HttpResponseMessage> Refresh() => host.SendAsync(HttpMethod.Post, Route + "/refresh");
+        internal async Task Process() { await using var scope = host.Services.CreateAsyncScope(); await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().ProcessNextAsync(default); }
+        public async ValueTask DisposeAsync() { if (await vectors.CollectionExistsAsync(collection)) await vectors.DeleteCollectionAsync(collection); vectors.Dispose(); await host.DisposeAsync(); await database.DisposeAsync(); }
+    }
+    private sealed class ModelHandler : HttpMessageHandler
+    {
+        internal bool Fail; internal Func<Task>? Before;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (Before is not null) await Before();
+            if (Fail) return new(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("PRIVATE_INFERENCE_ERROR") };
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { embeddings = Enumerable.Range(0, body.RootElement.GetProperty("input").GetArrayLength()).Select(_ => new[] { 1f, 0f, 0f, 0f }).ToArray() }) };
+        }
+    }
+    private sealed class IndexProxy(IDocumentIndex index) : IDocumentIndex
+    {
+        internal bool FailRemove;
+        public Task<int> IndexAsync(doc_reader.Application.Models.SourceDocument document, Func<CancellationToken, Task> validate, CancellationToken token) => index.IndexAsync(document, validate, token);
+        public Task RemoveAsync(Guid id, Func<CancellationToken, Task> validate, CancellationToken token) => FailRemove
+            ? throw new doc_reader.Application.Exceptions.DocumentIndexException(ProcessingFailure.IndexUnavailable) : index.RemoveAsync(id, validate, token);
+    }
+}

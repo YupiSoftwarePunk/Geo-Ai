@@ -1,4 +1,5 @@
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
 using doc_reader.Infrastructure.AI;
 using doc_reader.Infrastructure.Authentication;
 using doc_reader.Infrastructure.Configuration;
@@ -18,6 +19,7 @@ public static class DependencyInjection
         services.AddSingleton<IInferenceExecutor>(_ => new InferenceExecutor(options.InferenceRequests));
         services.AddSingleton<RagPipeline>(provider => new RagPipeline(options, provider.GetRequiredService<IDocumentScopeValidator>(), provider.GetRequiredService<IInferenceExecutor>()));
         services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
+        services.AddSingleton<IDocumentIndex>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
         services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();
@@ -28,6 +30,8 @@ public static class DependencyInjection
         services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
         services.AddScoped<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
+        services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
+        services.AddScoped<DocumentProcessingService>();
         services.AddScoped<IAuditStore, EfAuditStore>();
         services.AddScoped<IGroupMembershipStore, EfGroupMembershipStore>();
         services.AddScoped<IIdentityCatalogStore, EfIdentityCatalogStore>();
