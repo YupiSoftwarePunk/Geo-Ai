@@ -1849,3 +1849,30 @@ dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --n
 после BE-08; production-код и тесты в этом шаге не менялись. PostgreSQL, настоящий runtime
 и рабочий контейнер заново не проверялись. Следующий шаг — валидация/полнота конфигураций,
 история и атомарность; далее сквозное применение изменений и отключение через HTTP.
+
+## BE-09: конфигурация, валидация и история — шаг 2, 03.11.2026
+
+Подтверждены поля полного снимка, nullable параметры без новых defaults,
+старые инструкции/модель/источники/права, серверные автор/дата и последовательные
+конкурентные номера. PostgresAgentAdministrationHttpTests дополнен двумя проверками:
+подмена id/instructionsVersion/updatedByUserId/updatedAtUtc в JSON не меняет серверные
+значения; отказ записи аудита при POST/PUT возвращает безопасный 500 и полностью
+откатывает агента/версию/ACL/источники/аудит. Сценарий выполняется в обоих прежних
+режимах фикстур, отклонённые инструкции в ответ не попадают. Новые SQL-ограничения
+используются только в временной тестовой БД для моделирования отказа аудита.
+
+Существующие PostgresAgentConfigurationTests проверяют полноту и сохранность старых
+версий, неверные FK, уникальность номера, параллельные изменения и откаты.
+Production-дефект в этой части не обнаружен: production-код, DTO, маршруты,
+OpenAPI-контракт и миграции не менялись. Исправлены пробелы проверок и устаревшее
+описание хранения Agents.md. Настоящая модель/рабочий контейнер/БД не затронуты.
+
+| Команда | Фактический результат |
+|---|---|
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1` | 176 успешно, 0 ошибок/пропусков; Release-сборка успешна, временные PostgreSQL/Qdrant очищены |
+| `dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-build --no-restore --nologo --filter 'FullyQualifiedName~AgentConfigurationValidationTests|FullyQualifiedName~Agent_configuration_schema_allows_empty_instructions_but_requires_status_and_valid_parameters' --logger 'trx;LogFileName=be09-configuration.trx'` | 14 успешно, 0 ошибок/пропусков |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `git diff --check` | exit 0 |
+
+Шаг 2 готов к ревью. Следующий — сквозное применение конфигурации и отключение
+через HTTP. Общая приёмка BE-09 этим шагом не объявляется завершённой.

@@ -52,9 +52,17 @@ public sealed class PostgresAgentAdministrationHttpTests
         await using var admin = await Start(users[0]);
         var request = PostgresAgentConfigurationTests.Request([users[1].Id], [], [sourceId]);
         var body = JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var suppliedMetadata = JsonNode.Parse(body)!;
+        var forgedId = Guid.NewGuid();
+        suppliedMetadata["id"] = forgedId.ToString();
+        suppliedMetadata["instructionsVersion"] = "999";
+        suppliedMetadata["updatedByUserId"] = users[1].Id.ToString();
+        suppliedMetadata["updatedAtUtc"] = "2000-01-01T00:00:00Z";
+        body = suppliedMetadata.ToJsonString();
         var missingStatus = JsonNode.Parse(body)!;
         missingStatus.AsObject().Remove("status");
         await Error(admin, HttpMethod.Post, "/api/admin/agents", missingStatus.ToJsonString(), 400);
+        var beforeCreate = DateTimeOffset.UtcNow;
         using var created = await admin.SendAsync(HttpMethod.Post, "/api/admin/agents", body);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         Assert.False(created.Headers.Contains("X-API-Implementation"));
@@ -62,6 +70,8 @@ public sealed class PostgresAgentAdministrationHttpTests
         var path = $"/api/admin/agents/{first.Id}";
         Assert.Equal(path, created.Headers.Location!.AbsolutePath);
         Assert.Equal("1", first.InstructionsVersion); Assert.Equal(users[0].Id, first.UpdatedByUserId);
+        Assert.NotEqual(forgedId, first.Id);
+        Assert.InRange(first.UpdatedAtUtc, beforeCreate, DateTimeOffset.UtcNow);
         using (var get = await admin.SendAsync(HttpMethod.Get, path)) Assert.Equal(first.Id, (await get.Content.ReadFromJsonAsync<AgentConfigurationResponse>())!.Id);
         using (var update = await admin.SendAsync(HttpMethod.Put, path, JsonSerializer.Serialize(request with { Name = "updated", SystemInstructions = "PRIVATE_UPDATED_INSTRUCTIONS" }, new JsonSerializerOptions(JsonSerializerDefaults.Web))))
         {
@@ -93,6 +103,43 @@ public sealed class PostgresAgentAdministrationHttpTests
         var missingReference = request with { KnowledgeSourceIds = [Guid.NewGuid()] };
         await Error(admin, HttpMethod.Put, path, JsonSerializer.Serialize(missingReference), 409);
         await using (var database = isolated.CreateContext()) Assert.Equal(2, await database.AgentVersions.CountAsync(version => version.AgentId == first.Id));
+
+        // Failed audit must roll back both a new agent and changes to versions, source links and live ACL.
+        int auditCount;
+        await using (var database = isolated.CreateContext())
+        {
+            auditCount = await database.AuditEvents.CountAsync();
+            await database.Database.ExecuteSqlRawAsync("ALTER TABLE audit_events ADD CONSTRAINT deny_agent_save_audit CHECK (\"Action\" <> 'agent.configuration_saved') NOT VALID");
+        }
+        var rejected = request with
+        {
+            SystemInstructions = "PRIVATE_REJECTED_CONFIGURATION",
+            Model = new("rejected-model", 2048, 0.1, 128),
+            ResponseFormat = "rejected-format",
+            AllowedTools = [],
+            KnowledgeSourceIds = [],
+            Access = new([users[2].Id], [])
+        };
+        var rejectedBody = JsonSerializer.Serialize(rejected);
+        await Error(admin, HttpMethod.Post, "/api/admin/agents", rejectedBody, 500);
+        await Error(admin, HttpMethod.Put, path, rejectedBody, 500);
+        await using (var database = isolated.CreateContext())
+        {
+            Assert.Equal(2, await database.Agents.CountAsync());
+            Assert.Equal(3, await database.AgentVersions.CountAsync());
+            Assert.Equal(auditCount, await database.AuditEvents.CountAsync());
+            var unchanged = await database.AgentVersions.Include(version => version.KnowledgeSources)
+                .Where(version => version.AgentId == first.Id).OrderByDescending(version => version.Number).FirstAsync();
+            Assert.Equal(2, unchanged.Number);
+            Assert.Equal("PRIVATE_UPDATED_INSTRUCTIONS", unchanged.SystemInstructions);
+            Assert.Equal(request.Model.Model, unchanged.Model);
+            Assert.Equal(request.ResponseFormat, unchanged.ResponseFormat);
+            Assert.Equal(request.AllowedTools.Distinct().Order(), unchanged.AllowedTools);
+            Assert.Equal(sourceId, Assert.Single(unchanged.KnowledgeSources).KnowledgeSourceId);
+            Assert.Equal(users[1].Id, (await database.AgentUserAccess.SingleAsync(access => access.AgentId == first.Id)).UserId);
+            Assert.Empty(await database.AgentGroupAccess.Where(access => access.AgentId == first.Id).ToArrayAsync());
+            await database.Database.ExecuteSqlRawAsync("ALTER TABLE audit_events DROP CONSTRAINT deny_agent_save_audit");
+        }
         using (var csrf = await admin.SendAsync(HttpMethod.Put, path, body, csrf: false)) Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
         foreach (var user in users.Skip(1))
         {
@@ -141,6 +188,7 @@ public sealed class PostgresAgentAdministrationHttpTests
         Assert.Equal(status, (int)response.StatusCode);
         var text = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("PRIVATE_UPDATED_INSTRUCTIONS", text); Assert.DoesNotContain("AGENT_ADMIN_TEST_PASSWORD", text);
+        Assert.DoesNotContain("PRIVATE_REJECTED_CONFIGURATION", text);
         var error = JsonNode.Parse(text)!;
         Assert.Equal(response.Headers.GetValues("X-Request-ID").Single(), error["requestId"]!.GetValue<string>());
     }
