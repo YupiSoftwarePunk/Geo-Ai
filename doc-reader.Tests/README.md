@@ -1793,3 +1793,41 @@ Frontend, рабочие БД и контейнер приложения не м
 при следующем запуске обновлённого backend. Ручные CLI-читатели, создаваемые без
 DI runtime settings, не используют ограничение файла из БД. Финальная приёмка
 расширенного BE-08 остаётся отдельным шагом после ревью этого блока.
+
+## BE-08: итоговая приёмка — 03.11.2026
+
+[Матрица карточки и ограничения](../doc-reader.Application/Services/ChatHistoryAcceptance.md).
+Все шесть пунктов подготовлены к закрытию после ревью. Карточка и внешняя доска
+автоматически не изменялись. Все 84 зарегистрированные операции реальны;
+отсутствие заглушек не означает готовность OCR/AD, инструментов и всего проекта.
+
+Дополнен PostgresSchemaAcceptanceTests: непустые Pending/Completed/Failed ключи
+повторов, ссылка на сообщение 9007199254740993, изменённые настройки с Revision=2
+и сохранённый deadline задания. Полные digest данных/схемы сравниваются до/после
+рестарта PostgreSQL и пересоздания контейнера на том же временном томе.
+
+Первый smoke-health завершился отказом проверки: скрипт ожидал прежний общий
+английский title для недоступной модели. Production API корректно возвращает
+503/inference_unavailable по BE-07. Скрипт теперь проверяет стабильный code/type,
+requestId и отсутствие detail, общий безопасный envelope проверяет прежний helper.
+После исправления повторный полный smoke прошёл. Production-код не менялся.
+
+| Команда | Фактический результат |
+|---|---|
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-schema.ps1` | 3 фазы по 1/1 тесту успешно, без пропусков; 12 миграций, 35 таблиц; временные контейнер и том удалены |
+| `pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-health.ps1` | PASS; Debug-сборка без предупреждений/ошибок, самостоятельный API и временная PostgreSQL; корректный отказ недоступных AI-зависимостей; временные ресурсы очищены |
+| `dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn` | exit 0 |
+| `git diff --check` | exit 0 |
+
+Целевой повтор ранее реализованных контрактов (116 успешно, 0 ошибок/пропусков):
+
+```powershell
+dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-build --no-restore --nologo --filter 'Category!=PostgreSQL&(FullyQualifiedName~ChatRenameTests|FullyQualifiedName~ChatLifecycleConcurrencyTests|FullyQualifiedName~ChatOwnershipHttpTests|FullyQualifiedName~ConversationContext|FullyQualifiedName~MessageRequestHttpTests|FullyQualifiedName~HttpAccessBoundaryTests|FullyQualifiedName~OpenApiContractTests|FullyQualifiedName~HttpFixtureTests|FullyQualifiedName~FixtureEndpointHttpTests)' --logger 'trx;LogFileName=be08-acceptance.trx'
+```
+
+Полные 748 обычных и 176 PostgreSQL-тестов на том же production-коде выполнены
+в предыдущем блоке настроек; повтор всего набора в этом шаге не запускался.
+Новые утверждения схемы выполнялись во всех трёх фазах smoke-schema.
+Настоящая модель не вызывалась. Рабочие БД/контейнеры и frontend не изменялись;
+пересборка рабочего приложения и демонстрация развёрнутой версии остаются
+отдельными операциями. Архитектура, DTO и маршруты в этом шаге не менялись.

@@ -235,7 +235,8 @@ VALUES (9007199254740993, '$($userChat.id)', 'User', 'large-id', now(), false, 0
     # PowerShell can treat application/problem+json as binary content.
     $problemText = if ($modelFailure.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($modelFailure.Content) } else { $modelFailure.Content }
     $problem = $problemText | ConvertFrom-Json
-    if ($problem.title -ne 'The document query could not be completed.' -or $problem.requestId -ne 'smoke-health' -or $problem.detail) {
+    if ($problem.code -ne 'inference_unavailable' -or $problem.type -ne 'urn:doc-reader:error:inference_unavailable' -or
+        $problem.requestId -ne 'smoke-health' -or $problem.detail) {
         throw 'Unexpected query ProblemDetails contract.'
     }
     Invoke-CheckedApi '/api/auth/logout' 204 POST $null $regularSession | Out-Null
