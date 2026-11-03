@@ -19,10 +19,11 @@ public sealed class ChatService(
     ICurrentUser currentUser,
     IDocumentLibrary documentLibrary,
     IGenerationAccessValidator access,
-    IInferenceExecutor executor)
+    IInferenceExecutor executor,
+    MessageRequestService? requests = null)
 {
     private Guid CurrentUserId => currentUser.UserId;
-    private static readonly ChatMessageLock ChatLocks = new();
+    private static ChatMessageLock ChatLocks => ChatMessageLock.Shared;
 
     public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
 
@@ -63,9 +64,26 @@ public sealed class ChatService(
         var links = await documentLibrary.GetDocumentLinksAsync(messages, cancellationToken);
         return PageResult.FromMessages(messages, limit, message => ToResponse(message, links[message.Id]));
     }
+
+    public async Task<ChatDetailResponse?> RenameAsync(Guid chatId, string title, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(title) || title.Length > 200) throw new ArgumentException("Invalid chat title.");
+        using var lease = await ChatLocks.AcquireAsync(chatId, token);
+        if (await store.FindOwnedAsync(CurrentUserId, chatId, token) is null) return null;
+        // Session/role may have changed while waiting for an in-flight send.
+        await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, token);
+        var chat = await store.RenameAsync(CurrentUserId, chatId, NormalizeTitle(title)!, token);
+        return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
+    }
     public Task<ChatMessageResponse?> SendMessageAsync(Guid chatId, string prompt, bool useDocuments, int? contextTokens,
-        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null) =>
-        executor.ExecuteAsync(token => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, token, onDelta), cancellationToken);
+        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
+    {
+        Task<ChatMessageResponse?> Generate(CancellationToken token) =>
+            executor.ExecuteAsync(cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta), token);
+        return idempotencyKey is Guid key
+            ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, contextTokens, false, Generate, cancellationToken)
+            : Generate(cancellationToken);
+    }
 
     private async Task<ChatMessageResponse?> SendMessageCoreAsync(
         Guid chatId,
@@ -109,7 +127,7 @@ public sealed class ChatService(
             };
 
             store.AddMessages(userMessage, assistantMessage);
-            if (!hadUserMessages && chat.Title == "New chat")
+            if (!hadUserMessages && chat.Title == "New chat" && chat.CreatedAtUtc == chat.UpdatedAtUtc)
             {
                 chat.Title = NormalizeTitle(prompt) ?? chat.Title;
             }
@@ -122,8 +140,9 @@ public sealed class ChatService(
             IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
             try
             {
-                var historyEntities = await documentLibrary.FilterHistoryAsync(
-                    await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken), cancellationToken);
+                var historyEntities = await ConversationHistory.ReadablePairsAsync(
+                    await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken),
+                    documentLibrary.FilterHistoryAsync, cancellationToken);
                 var history = historyEntities
                     .Where(message => !string.IsNullOrWhiteSpace(message.Content))
                     .Select(message => new ConversationTurn(
@@ -244,12 +263,14 @@ public sealed class ChatService(
 
     public async Task<bool> DeleteAsync(Guid chatId, CancellationToken cancellationToken)
     {
+        using var lease = await ChatLocks.AcquireAsync(chatId, cancellationToken);
         var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
         if (chat is null)
         {
             return false;
         }
 
+        await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, cancellationToken);
         store.Remove(chat);
         await store.SaveAsync(cancellationToken);
         return true;

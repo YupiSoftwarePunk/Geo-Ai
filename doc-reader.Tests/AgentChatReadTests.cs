@@ -45,7 +45,7 @@ public sealed class AgentChatReadTests
     public async Task RevocationDuringHistoryLoadingDiscardsTheResponse(bool export)
     {
         var store = new RevokingStore();
-        var service = new AgentChatService(store, new ApplicationServicesTests.State(), new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments());
+        var service = new AgentChatService(store, new ApplicationServicesTests.State(), new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess());
         if (export) Assert.Null(await service.ExportAsync(store.Chat.Id, default));
         else Assert.Null(await service.GetMessagesAsync(store.Chat.Id, new MessagePageRequest(), default));
         Assert.False(store.Allowed);

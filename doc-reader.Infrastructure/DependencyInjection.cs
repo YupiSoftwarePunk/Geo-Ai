@@ -1,4 +1,5 @@
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
 using doc_reader.Infrastructure.AI;
 using doc_reader.Infrastructure.Authentication;
 using doc_reader.Infrastructure.Configuration;
@@ -15,18 +16,26 @@ public static class DependencyInjection
     {
         services.AddDbContext<ChatDbContext>(database => database.UseNpgsql(connectionString));
         services.AddSingleton(options);
-        services.AddSingleton<IInferenceExecutor>(_ => new InferenceExecutor(options.InferenceRequests));
+        services.AddSingleton<IRuntimeSettings, RuntimeSettings>();
+        services.AddScoped<ISystemAdministrationStore, EfSystemAdministrationStore>();
+        services.AddSingleton<ISystemHealth, SystemHealth>();
+        services.AddScoped<SystemAdministrationService>();
+        services.AddSingleton<IInferenceExecutor>(provider => new InferenceExecutor(options.InferenceRequests, settings: provider.GetRequiredService<IRuntimeSettings>()));
         services.AddSingleton<RagPipeline>(provider => new RagPipeline(options, provider.GetRequiredService<IDocumentScopeValidator>(), provider.GetRequiredService<IInferenceExecutor>()));
         services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
+        services.AddSingleton<IDocumentIndex>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
         services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();
         services.AddScoped<IAgentDocumentLibrary, AgentDocumentLibrary>();
         services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
         services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
+        services.AddScoped<IDocumentFileCatalog, DocumentFileCatalog>();
         services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
         services.AddScoped<IKnowledgeSourceStore, EfKnowledgeSourceStore>();
         services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
+        services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
+        services.AddScoped<DocumentProcessingService>();
         services.AddScoped<IAuditStore, EfAuditStore>();
         services.AddScoped<IGroupMembershipStore, EfGroupMembershipStore>();
         services.AddScoped<IIdentityCatalogStore, EfIdentityCatalogStore>();
@@ -36,6 +45,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentFileReader, DocumentFileReader>();
         services.AddSingleton<IDocumentScopeValidator, DocumentScopeValidator>();
         services.AddScoped<IChatStore, EfChatStore>();
+        services.AddScoped<IMessageRequestStore, EfMessageRequestStore>();
         services.AddScoped<IAgentChatStore, EfAgentChatStore>();
         services.AddScoped<IAccountStore, EfAccountStore>();
         services.AddSingleton<IGenerationAccessValidator, GenerationAccessValidator>();

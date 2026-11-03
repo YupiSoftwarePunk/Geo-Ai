@@ -222,10 +222,18 @@ public sealed class HttpAccessBoundaryTests
             "Documents" => "Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации",
             "AdminUsers" or "AdminGroups" or "AdminDepartments" => "Admin; валидация объектов и атомарный аудит",
             "AdminRoles" => "Admin; чтение справочника ролей без изменения полномочий",
+            "AdminSettings" => "Только admin; актуальная роль, singleton настроек, атомарное сохранение и аудит",
+            "AdminStatus" => "Только admin; повторная проверка роли, безопасные health-статусы и реальные счётчики очереди",
+            "AdminDocumentFiles" => "Admin; только метаданные файлов внутри DOCUMENT_ROOT; непрозрачные ссылки не предоставляют право чтения",
             "AdminAgents" => "Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов",
             "AdminKnowledgeSources" => "Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений",
             "Jobs" or "AdminJobs" => "Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом",
             "AuditEvents" => "Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin",
+            "AdminDocuments" when operation.Action.ActionName is "List" or "Get" => "Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно",
+            "AdminDocuments" when operation.Action.ActionName == "Register" => "Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит",
+            "AdminDocuments" when operation.Action.ActionName == "SetEnabled" => "Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит",
+            "AdminDocuments" when operation.Action.ActionName == "SetSources" => "Только admin; полная замена связей, проверка FK, блокировка документа, версия доступа и атомарный аудит",
+            "AdminDocuments" when operation.Action.ActionName is "Refresh" or "RemoveIndex" => "Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права",
             "AdminDocuments" => "Изменение ACL только admin; валидация объектов и аудит",
             _ => throw new InvalidOperationException("Describe the object boundary for " + operation.Action.ControllerName)
         };

@@ -25,6 +25,24 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         return entry is null ? null : ToResponse(entry);
     }
 
+    public async Task<PageResult<DocumentAdministrationResponse>> ListAdministrationAsync(Guid actorId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var limit = pagination.GetLimit(page.Limit);
+        var entries = await store.ListAdministrationAsync(actorId, page.Offset, limit + 1, token);
+        return PageResult.FromOffset(entries.Select(ToAdministrationResponse).ToArray(), limit, page.Offset);
+    }
+
+    public async Task<DocumentAdministrationResponse?> GetAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token)
+    {
+        var entry = await store.FindAdministrationAsync(actorId, documentId, token);
+        return entry is null ? null : ToAdministrationResponse(entry);
+    }
+
+    private static DocumentAdministrationResponse ToAdministrationResponse(DocumentCatalogEntry entry) =>
+        new(ToResponse(entry), new AccessPolicy(entry.Document.Users.Select(access => access.UserId).Distinct().Order().ToArray(),
+            entry.Document.Groups.Select(access => access.GroupId).Distinct().Order().ToArray()),
+            entry.Document.KnowledgeSources.Select(link => link.KnowledgeSourceId).Distinct().Order().ToArray());
+
     private static DocumentResponse ToResponse(DocumentCatalogEntry entry)
     {
         var document = entry.Document;
@@ -36,15 +54,29 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
             job?.Failure is null ? null : ProcessingResultMapper.Failure(job.Failure.Value));
     }
 
-    public async Task<Document> RegisterAsync(Guid actorId, Guid ownerId, string relativePath,
-        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, IReadOnlyCollection<Guid>? sourceIds = null)
+    public Task<Document> RegisterAsync(Guid actorId, Guid ownerId, string relativePath,
+        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, IReadOnlyCollection<Guid>? sourceIds = null) =>
+        RegisterCoreAsync(actorId, ownerId, relativePath, users, groups, requestId, token, sourceIds, null);
+
+    public Task<Document> RegisterSelectedAsync(Guid actorId, DocumentFileSelection selection, IReadOnlyCollection<Guid> users,
+        IReadOnlyCollection<Guid> groups, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token) =>
+        RegisterCoreAsync(actorId, actorId, selection.RelativePath, users, groups, requestId, token, sourceIds, selection);
+
+    private async Task<Document> RegisterCoreAsync(Guid actorId, Guid ownerId, string relativePath,
+        IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token,
+        IReadOnlyCollection<Guid>? sourceIds, DocumentFileSelection? selection)
     {
         await AuthorizeAsync(actorId, token);
         if (ownerId == Guid.Empty) throw new ArgumentException("Owner ID is required.");
         ValidateIds(users, groups);
         if (sourceIds?.Any(id => id == Guid.Empty) == true) throw new ArgumentException("Source IDs must be non-empty UUIDs.");
         relativePath = relativePath.Replace('\\', '/');
-        var content = await reader.ReadAsync(relativePath, token);
+        DocumentContentSnapshot content;
+        try { content = await reader.ReadAsync(relativePath, token); }
+        catch (Exception error) when (selection is not null && error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new DocumentFileUnavailableException(); }
+        if (selection is not null && (content.SizeBytes != selection.SizeBytes || content.ModifiedAtUtc != selection.ModifiedAtUtc))
+            throw new DocumentFileChangedException();
         if (string.IsNullOrWhiteSpace(content.Text)) throw new NoReadableDocumentsException("The document has no readable text.");
         var document = new Document
         {
@@ -70,7 +102,9 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
 
     public async Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token)
     {
-        await AuthorizeAsync(actorId, token);
+        if (actorId == Guid.Empty || documentId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document state change.");
+        // The store holds the live role, source assignments and document until commit.
         await store.SetEnabledAsync(actorId, documentId, enabled, requestId, token);
     }
 
@@ -88,11 +122,12 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         await store.RefreshAsync(actorId, documentId, content, requestId, token);
     }
 
-    public async Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
+    public async Task<DocumentAdministrationResponse> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
     {
         await AuthorizeAsync(actorId, token);
-        if (sourceIds.Any(id => id == Guid.Empty)) throw new ArgumentException("Source IDs must be non-empty UUIDs.");
-        await store.ReplaceSourcesAsync(actorId, documentId, sourceIds.Distinct().ToArray(), requestId, token);
+        if (actorId == Guid.Empty || documentId == Guid.Empty || sourceIds is null || sourceIds.Any(id => id == Guid.Empty) ||
+            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64) throw new ArgumentException("Invalid document sources.");
+        return ToAdministrationResponse(await store.ReplaceSourcesAsync(actorId, documentId, sourceIds.Distinct().Order().ToArray(), requestId, token));
     }
 
     public async Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token)

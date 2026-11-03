@@ -216,7 +216,7 @@ public sealed class PostgresDepartmentTests
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         Assert.Equal(usersBefore, await context.Users.AsNoTracking().OrderBy(user => user.Id).Select(user => new { user.Id, user.PasswordHash, user.Role }).ToArrayAsync());
-        Assert.Equal(10, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(12, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await context.Departments.ToArrayAsync());
         Assert.Empty(await context.UserDepartments.ToArrayAsync());
         Assert.Empty(await context.DepartmentSharedDocuments.ToArrayAsync());

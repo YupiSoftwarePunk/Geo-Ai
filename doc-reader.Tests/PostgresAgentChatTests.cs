@@ -48,7 +48,7 @@ public sealed class PostgresAgentChatTests
             var pinned = await database.Chats.SingleAsync(chat => chat.Id == bound.Id);
             Assert.Equal(version.AgentId, pinned.AgentId); Assert.Equal(version.Id, pinned.AgentVersionId);
             Assert.Equal(9007199254740993, (await database.ChatMessages.SingleAsync()).Id);
-            Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => new EfChatStore(database).GetHistoryAsync(fixture.Reader.Id, bound.Id, 0, 10, default));
         }
         await using var host = await ApiErrorHttpTests.TestHost.StartAsync(failGeneration: false, configureServices: services =>
@@ -177,7 +177,7 @@ public sealed class PostgresAgentChatTests
         {
             await using var database = Database.CreateContext();
             return await new AgentChatService(new EfAgentChatStore(database), new CurrentUser(Reader.Id), new ApplicationServicesTests.FakeDocuments(),
-                doc_reader.Application.Options.PaginationOptions.Default, new EmptyAgentDocuments()).CreateAsync(new(agentId, " Test chat "), default);
+                doc_reader.Application.Options.PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess()).CreateAsync(new(agentId, " Test chat "), default);
         }
 
         private static AppUser User(string name, string role)

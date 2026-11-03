@@ -9,12 +9,18 @@ using Microsoft.Extensions.Logging;
 namespace doc_reader.Application.Services;
 
 public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
-    IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor)
+    IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor,
+    MessageRequestService? requests = null)
 {
-    private static readonly ChatMessageLock Locks = new();
+    private static ChatMessageLock Locks => ChatMessageLock.Shared;
 
-    public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token) =>
-        executor.ExecuteAsync(cancellation => SendCoreAsync(chatId, prompt, useDocuments, cancellation), token);
+    public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, Guid? idempotencyKey = null)
+    {
+        Task<ChatMessageResponse?> Generate(CancellationToken cancellation) => executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, useDocuments, inner), cancellation);
+        return idempotencyKey is Guid key
+            ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, null, true, Generate, token)
+            : Generate(token);
+    }
 
     private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token)
     {
@@ -23,7 +29,9 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         if (conversation is null) return null;
         var version = conversation.Version;
         await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
-        var history = await documents.FilterHistoryAsync(version.Id, await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token), token);
+        var history = await ConversationHistory.ReadablePairsAsync(
+            await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token),
+            (messages, cancellation) => documents.FilterHistoryAsync(version.Id, messages, cancellation), token);
         var user = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.User, Content = prompt, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Completed, DocumentAccessTracked = true };
         var assistant = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.Assistant, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Pending, DocumentAccessTracked = true };
         store.AddMessages(user, assistant);

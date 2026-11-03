@@ -11,5 +11,3 @@ public sealed record AgentChatResponse(
     string Title,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
-
-public sealed record RenameChatRequest([Required, StringLength(200)] string Title);

@@ -498,6 +498,50 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("chat_messages", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Domain.Entities.ChatMessageRequest", b =>
+                {
+                    b.Property<Guid>("ChatId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Key")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("AssistantMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("BodyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Failure")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("ChatId", "Key");
+
+                    b.HasIndex("AssistantMessageId");
+
+                    b.ToTable("chat_message_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_message_requests_failure", "\"Failure\" IS NULL OR \"Failure\" IN ('GenerationFailed','AccessDenied','NoReadableDocuments','ContextLimitExceeded','Overloaded','QueueTimeout','DeadlineExceeded','RuntimeTimeout','Unavailable','Interrupted','InProgress','Conflict','ResultUnavailable','ChatNotFound','NotFound')");
+
+                            t.HasCheckConstraint("CK_message_requests_hash", "\"BodyHash\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_message_requests_key", "\"Key\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_message_requests_outcome", "(\"Status\" = 'Pending' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NULL) OR (\"Status\" = 'Completed' AND \"Failure\" IS NULL) OR (\"Status\" = 'Failed' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -861,6 +905,9 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("DeadlineAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<long>("DocumentAccessVersion")
                         .HasColumnType("bigint");
 
@@ -944,6 +991,40 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_processing_jobs_times", "(\"StartedAtUtc\" IS NULL OR \"StartedAtUtc\" >= \"CreatedAtUtc\") AND (\"FinishedAtUtc\" IS NULL OR \"FinishedAtUtc\" >= COALESCE(\"StartedAtUtc\", \"CreatedAtUtc\"))");
 
                             t.HasCheckConstraint("CK_processing_jobs_warnings", "\"Warnings\" <@ ARRAY['ExtractionWarning','MissingLocationMetadata']::text[] AND array_position(\"Warnings\", NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.SystemSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("MaxConcurrentJobs")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("MaxFileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("ModelTimeoutSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("system_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_system_settings_singleton", "\"Id\" = 1");
+
+                            t.HasCheckConstraint("CK_system_settings_values", "(\"MaxFileSizeBytes\" IS NULL OR \"MaxFileSizeBytes\" > 0) AND (\"ModelTimeoutSeconds\" IS NULL OR \"ModelTimeoutSeconds\" BETWEEN 1 AND 2147483) AND (\"MaxConcurrentJobs\" IS NULL OR \"MaxConcurrentJobs\" > 0) AND \"Revision\" > 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Revision = 1L
                         });
                 });
 
@@ -1116,6 +1197,20 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Chat");
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.ChatMessageRequest", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.ChatMessage", null)
+                        .WithMany()
+                        .HasForeignKey("AssistantMessageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("doc_reader.Domain.Entities.Chat", null)
+                        .WithMany()
+                        .HasForeignKey("ChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.DepartmentSharedAgent", b =>

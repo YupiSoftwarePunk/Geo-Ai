@@ -1,4 +1,4 @@
-using doc_reader.Api.Fixtures;
+using doc_reader.Application.Exceptions;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
 using doc_reader.Domain.Authorization;
@@ -11,6 +11,9 @@ using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using doc_reader.Api.Pagination;
+using doc_reader.Api.Errors;
+using doc_reader.Application.Options;
 
 namespace doc_reader.Api.Controllers;
 
@@ -18,31 +21,71 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/documents")]
-public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, DocumentCatalogService documents, ICurrentUser currentUser) : ControllerBase
+public sealed class AdminDocumentsController(DocumentProcessingService processing, DocumentCatalogService documents, DocumentRegistrationService registration, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
     [HttpGet]
-    [FixtureEndpoint("AdminDocuments_List")]
-    [EndpointSummary("Заглушка: AdminDocuments List")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Получить страницу административных метаданных документов")]
     [ProducesResponseType<IReadOnlyList<DocumentAdministrationResponse>>(200)]
-    public IActionResult List([FromQuery(Name = "")] ListPageRequest page) => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    {
+        var result = await documents.ListAdministrationAsync(currentUser.UserId, page, pagination, token);
+        Response.SetPage(result);
+        return Ok(result.Items);
+    }
 
     [HttpPost]
-    [FixtureEndpoint("AdminDocuments_Register")]
-    [EndpointSummary("Заглушка: AdminDocuments Register")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Зарегистрировать выбранный серверный файл и его ACL")]
     [ProducesResponseType<DocumentAdministrationResponse>(201)]
-    public IActionResult Register(RegisterDocumentRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(413)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Register(RegisterDocumentRequest request, CancellationToken token)
+    {
+        try
+        {
+            var result = await registration.RegisterAsync(currentUser.UserId, request, HttpContext.TraceIdentifier, token);
+            return CreatedAtAction(nameof(Get), new { documentId = result.Document.Id }, result);
+        }
+        catch (doc_reader.Application.Exceptions.InvalidDocumentFileReferenceException) { return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidSourceFile); }
+        catch (doc_reader.Application.Exceptions.DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.SourceFileChanged); }
+        catch (doc_reader.Application.Exceptions.DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+        catch (doc_reader.Application.Exceptions.NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
+        catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsDocumentAlreadyRegistered(error))
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentAlreadyRegistered); }
+        catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsReferenceConflict(error))
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentReferenceConflict); }
+    }
 
     [HttpGet("{documentId}")]
-    [FixtureEndpoint("AdminDocuments_Get")]
-    [EndpointSummary("Заглушка: AdminDocuments Get")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Получить административные метаданные и ACL документа")]
     [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult Get([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> Get([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        var result = await documents.GetAdministrationAsync(currentUser.UserId, documentId, token);
+        return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
+    }
 
     [HttpPut("{documentId}/enabled")]
-    [FixtureEndpoint("AdminDocuments_SetEnabled")]
-    [EndpointSummary("Заглушка: AdminDocuments SetEnabled")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Включить или отключить документ в пределах назначенных источников")]
     [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult SetEnabled([NotEmptyGuid] Guid documentId, SetDocumentEnabledRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> SetEnabled([NotEmptyGuid] Guid documentId, SetDocumentEnabledRequest request, CancellationToken token)
+    {
+        try
+        {
+            await documents.SetEnabledAsync(currentUser.UserId, documentId, request.IsEnabled, HttpContext.TraceIdentifier, token);
+            var result = await documents.GetAdministrationAsync(currentUser.UserId, documentId, token);
+            return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
+        }
+        catch (doc_reader.Application.Exceptions.ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+    }
 
     [HttpPut("{documentId}/access")]
     [ApiExplorerSettings(GroupName = "v1")]
@@ -55,20 +98,57 @@ public sealed class AdminDocumentsController(ApiFixtureResponses fixtures, Docum
         Ok(await documents.ReplaceAccessAsync(currentUser.UserId, documentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
 
     [HttpPut("{documentId}/sources")]
-    [FixtureEndpoint("AdminDocuments_SetSources")]
-    [EndpointSummary("Заглушка: AdminDocuments SetSources")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Заменить источники знаний документа")]
     [ProducesResponseType<DocumentAdministrationResponse>(200)]
-    public IActionResult SetSources([NotEmptyGuid] Guid documentId, SetDocumentSourcesRequest request) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> SetSources([NotEmptyGuid] Guid documentId, SetDocumentSourcesRequest request, CancellationToken token)
+    {
+        return Ok(await documents.ReplaceSourcesAsync(currentUser.UserId, documentId, request.KnowledgeSourceIds, HttpContext.TraceIdentifier, token));
+    }
 
     [HttpPost("{documentId}/refresh")]
-    [FixtureEndpoint("AdminDocuments_Refresh")]
-    [EndpointSummary("Заглушка: AdminDocuments Refresh")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Обновить снимок документа и поставить индексацию в очередь")]
     [ProducesResponseType<ProcessingJobResponse>(202)]
-    public IActionResult Refresh([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(413)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Refresh([NotEmptyGuid] Guid documentId, [FromQuery] Guid? knowledgeSourceId, CancellationToken token)
+    {
+        if (knowledgeSourceId == Guid.Empty) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidRequest);
+        try
+        {
+            var job = await processing.RefreshAsync(currentUser.UserId, documentId, knowledgeSourceId, HttpContext.TraceIdentifier, token);
+            return AcceptedAtAction(nameof(JobsController.Get), "Jobs", new { jobId = job.Id }, job);
+        }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (ProcessingJobConflictException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+        catch (NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
+        catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
+    }
 
     [HttpDelete("{documentId}/index")]
-    [FixtureEndpoint("AdminDocuments_RemoveIndex")]
-    [EndpointSummary("Заглушка: AdminDocuments RemoveIndex")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Удалить векторы документа, сохранив исходник и назначения")]
     [ProducesResponseType(204)]
-    public IActionResult RemoveIndex([NotEmptyGuid] Guid documentId) => fixtures.Respond(HttpContext);
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> RemoveIndex([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        try { await processing.RemoveAsync(currentUser.UserId, documentId, HttpContext.TraceIdentifier, token); return NoContent(); }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentIndexException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+        catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)
+        { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
+    }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Api.Errors;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.Options;
 using Microsoft.AspNetCore.Authorization;
@@ -169,9 +170,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
 
         if (action.ControllerName == "Query" && action.ActionName == "Query")
             operation.Description = "Синхронный HTTP-ответ: дождитесь одного application/json после генерации. SSE, поток токенов и 202 Accepted не используются. " +
-                (action.ControllerName == "Chats"
-                    ? "При 200 возвращается сохранённое сообщение assistant со status=completed; история содержит также pending/failed. Ошибка генерации — 503/chat_generation_failed."
-                    : "Диалог и сообщения не сохраняются. Ошибка генерации — 503/query_failed.");
+                "Диалог и сообщения не сохраняются. Прочие сбои генерации — 503/query_failed.";
         if (action.ControllerName == "Chats" && action.ActionName == "SendMessage")
         {
             operation.Description = "По умолчанию дождитесь одного application/json после генерации: сохранённое сообщение assistant со status=completed. " +
@@ -202,8 +201,80 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query"))
             operation.Description += " Сессия, роль и доступ к документам проверяются перед поиском/моделью и выдачей результата. " +
                 "Отзыв доступа — 403/access_denied до начала ответа; после начала потока — событие error/access_denied без новых токенов. Уже отправленные данные нельзя отозвать.";
+        if (action.ControllerName == "AdminDocumentFiles")
+            operation.Description += " Только admin: метаданные поддерживаемых файлов DOCUMENT_ROOT, без чтения содержимого. sourceFileId — защищённая непрозрачная ссылка для POST /api/admin/documents, не путь/UUID документа и не право скачивания. Привязана к папке, размеру и modifiedAt; повторный листинг может изменить представление. TTL не назначен. Ссылки/junction не обходятся. 503/service_unavailable — хранилище недоступно.";
+        if (action.ControllerName == "AdminDocuments" && action.ActionName == "Register")
+            operation.Description += " Только admin, CSRF обязателен. sourceFileId из GET /api/admin/document-files; владелец — текущий пользователь. Снимок байтов определяет хэш/метаданные/фрагменты; изменение размера/mtime выбора — 409/source_file_changed. Неверная ссылка — 400/invalid_source_file; нет текста — 400/no_readable_documents; файл недоступен — 503/service_unavailable. Путь уже зарегистрирован — 409/document_already_registered; неизвестная ссылка ACL/источника — 409/document_reference_conflict. Документ, фрагменты, ACL, источники и аудит сохраняются атомарно. 201 не означает индексацию: задание автоматически не создаётся. В ответе document.sourceFileId — UUID зарегистрированного документа, а не ссылка выбора. Фикстуры игнорируются.";
+        if (action.ControllerName == "AdminDocuments" && action.ActionName == "SetEnabled")
+            operation.Description += " admin — любой документ; knowledge_admin — только при назначении всех текущих источников, прямо или через группы. Без источников — только admin. isEnabled обязателен, только boolean. Неизвестный/неназначенный документ — 404/not_found. Роль, членство, ACL источников и связи защищены блокировками до commit. Изменение повышает accessVersion и атомарно пишет аудит; повтор того же состояния — no-op. Отключённый документ не выдаётся при чтении/скачивании и повторной проверке источников истории/RAG. Файл, фрагменты, ACL, связи и индекс не удаляются; задачи индексации не создаются. Фикстуры игнорируются.";
+        if (action.ControllerName == "AdminDocuments" && action.ActionName == "SetSources")
+            operation.Description += " Только admin, CSRF обязателен. knowledgeSourceIds — обязательный список непустых UUID; [] снимает связи, дубли объединяются. Неизвестный документ — 404/not_found, неизвестный источник — 409/conflict с полным откатом. Отключённые источники допустимы для администрирования. Роль и документ блокируются до commit; полная замена повышает accessVersion и пишет аудит. Тот же набор — no-op. В ответе и административных GET knowledgeSourceIds содержит текущие связи. Источники не дают права чтения документа. Файл, фрагменты, ACL и задания не удаляются; обновление индекса/постановка задания не выполняются. Фикстуры игнорируются.";
+        if (action.ControllerName == "AdminDocuments" && action.ActionName == "Refresh")
+            operation.Description += " admin / knowledge_admin всех источников. Обновляет серверный снимок и атомарно ставит индексацию: 202/queued с Location задания, не готовый индекс. Нужен включённый документ и явно назначенный включённый источник даже для admin. knowledgeSourceId в query необязателен, если подходящий источник ровно один; неоднозначность/активная попытка/изменение версии — 409. Нет объекта/назначения — 404; файл недоступен — 503; нет текста — 400. Worker выполняет очередь с повторными проверками прав и версии; credentials/claimToken не выдаются.";
+        if (action.ControllerName == "AdminDocuments" && action.ActionName == "RemoveIndex")
+            operation.Description += " admin / knowledge_admin всех источников, без источников — только admin. Удаляет векторы только данного документа; файл, метаданные, ACL и фрагменты сохраняются. Сначала сохраняется новая версия доступа и намерение удаления, затем Qdrant подтверждает удаление и пишется аудит успеха. Ошибка Qdrant — 503 с сохранением защитной версии, допустим повтор. PostgreSQL/Qdrant не образуют общую транзакцию. Устаревшие задания/индексы ограждены версией. Разрешённый будущий RAG может заново построить индекс. Фикстуры игнорируются.";
+        if (action.ControllerName == "AdminDocuments" && action.ActionName is "List" or "Get")
+            operation.Description += " Чтение метаданных и ACL: admin видит все документы, knowledge_admin — только при назначении всех текущих источников прямо или через группы. Без источников — только admin. Отключённые документы/источники доступны для администрирования. Назначения фильтруются до пагинации и проверяются снова перед выдачей. Это не разрешение на текст/скачивание. Физические пути и внутренние данные обработки не выдаются. Последнее задание для knowledge_admin выбирается только из текущих назначенных источников документа. Фикстуры игнорируются.";
         if (action.ControllerName == "AgentMessages" && action.ActionName == "Send")
             operation.Description = "Синхронный полный JSON сохранённого assistant. Используются закреплённые модель/инструкции/параметры и источники версии. Настройки тела не заменяют конфигурацию. Текущий ACL, роль, сессия и документы проверяются до поиска/модели и после генерации; отзыв — 403/access_denied без текста, ошибка модели — 503/chat_generation_failed. Инструменты не исполняются; responseFormat передаётся как инструкция, без гарантии структурированного вывода.";
+        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("AgentMessages", "Send"))
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter
+            {
+                Name = "Idempotency-Key",
+                In = ParameterLocation.Header,
+                Required = false,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
+                Description = "Непустой UUID D. Один ключ на логическую попытку в чате. То же тело возвращает сохранённый успех/ошибку; другое — 409/idempotency_conflict. Pending — 409/message_request_in_progress, без повторной модели. Без ключа дедупликации нет."
+            });
+            operation.Description += " Повтор с Idempotency-Key заново проверяет текущий доступ к чату и источникам. После удаления чата ключ не воскрешает историю; сроки автоочистки не назначены. NDJSON replay выдаёт только completed, без повторных delta. Новый requestId относится к новому HTTP-запросу.";
+            operation.Responses["409"].Content!["application/problem+json"].Examples = new[]
+                { ApiErrors.IdempotencyConflict, ApiErrors.MessageRequestInProgress, ApiErrors.MessageResultUnavailable, ApiErrors.MessageRequestInterrupted }
+                .ToDictionary(error => error.Code, error => (IOpenApiExample)new OpenApiExample
+                {
+                    Value = new JsonObject
+                    {
+                        ["type"] = "urn:doc-reader:error:" + error.Code,
+                        ["title"] = error.Title,
+                        ["status"] = error.Status,
+                        ["code"] = error.Code,
+                        ["requestId"] = "example-idempotent-request"
+                    }
+                });
+        }
+        if ((action.ControllerName, action.ActionName) is ("Chats", "SendMessage") or ("Query", "Query") or ("AgentMessages", "Send"))
+        {
+            operation.Description += " Контекст ограничивается на backend с резервом ответа; 400/context_limit_exceeded означает, что запрос/инструкции не помещаются. Текст ошибки не содержит prompt. Оценка UTF-8 консервативная, не точный токенизатор модели.";
+            operation.Description += " Ошибки inference: 503/inference_overloaded (очередь заполнена или runtime вернул 429), " +
+                "inference_queue_timeout (ожидание), inference_deadline_exceeded (общий бюджет), inference_timeout (HTTP timeout runtime), " +
+                "inference_unavailable (соединение/отказ HTTP runtime). После начала NDJSON — error с тем же code/status/requestId, без completed. " +
+                "Автоматического повтора POST нет; частичный ответ не является завершённым. Отмена клиента не преобразуется в 503. Retry-After не задан: время восстановления неизвестно.";
+            operation.Responses["503"].Content!["application/problem+json"].Examples = ApiErrors.InferenceFailures.ToDictionary(
+                error => error.Code, error => (IOpenApiExample)new OpenApiExample
+                {
+                    Value = new JsonObject
+                    {
+                        ["type"] = "urn:doc-reader:error:" + error.Code,
+                        ["title"] = error.Title,
+                        ["status"] = error.Status,
+                        ["code"] = error.Code,
+                        ["requestId"] = "example-inference-request"
+                    }
+                });
+            operation.Responses["400"].Content!["application/problem+json"].Examples ??= new Dictionary<string, IOpenApiExample>();
+            operation.Responses["400"].Content!["application/problem+json"].Examples!["context_limit_exceeded"] = new OpenApiExample
+            {
+                Value = new JsonObject
+                {
+                    ["type"] = "urn:doc-reader:error:context_limit_exceeded",
+                    ["title"] = ApiErrors.ContextLimitExceeded.Title,
+                    ["status"] = 400,
+                    ["code"] = "context_limit_exceeded",
+                    ["requestId"] = "example-context-request"
+                }
+            };
+        }
         if (action.ControllerName == "Health")
             operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
     }

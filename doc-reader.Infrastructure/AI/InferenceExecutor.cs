@@ -10,13 +10,15 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
     private readonly ConcurrencyLimiter _limiter;
     private readonly InferenceRequestLimits _limits;
     private readonly TimeProvider _clock;
+    private readonly IRuntimeSettings? _settings;
     private readonly AsyncLocal<ExecutionScope?> _current = new();
 
-    internal InferenceExecutor(InferenceRequestLimits limits, TimeProvider? clock = null)
+    internal InferenceExecutor(InferenceRequestLimits limits, TimeProvider? clock = null, IRuntimeSettings? settings = null)
     {
         limits.Validate();
         _limits = limits;
         _clock = clock ?? TimeProvider.System;
+        _settings = settings;
         _limiter = new(new ConcurrencyLimiterOptions
         {
             PermitLimit = limits.MaxConcurrentRequests,
@@ -37,7 +39,9 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
             return await action(nested.Token);
         }
 
-        using var deadline = new CancellationTokenSource(_limits.RequestTimeout, _clock);
+        var current = _settings is null ? null : await _settings.ReadAsync(cancellationToken);
+        var timeout = current?.ModelTimeoutSeconds is int seconds ? TimeSpan.FromSeconds(seconds) : _limits.RequestTimeout;
+        using var deadline = new CancellationTokenSource(timeout, _clock);
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         using var queueTimeout = new CancellationTokenSource(_limits.QueueTimeout, _clock);
         using var queue = CancellationTokenSource.CreateLinkedTokenSource(request.Token, queueTimeout.Token);

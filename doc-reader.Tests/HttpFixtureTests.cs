@@ -37,6 +37,7 @@ public sealed class HttpFixtureTests
         await Capture(host, "health.ready", "dependencies-healthy", HttpMethod.Get, "/health/ready", "/health/ready");
         await Capture(host, "auth.csrf", "anonymous", HttpMethod.Get, "/api/auth/csrf", "/api/auth/csrf");
         await Capture(host, "chats.unauthorized", "anonymous", HttpMethod.Get, "/api/chats", "/api/chats");
+        await Capture(host, "document-files.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/document-files", "/api/admin/document-files");
         await Capture(host, "admin.role.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/users/" + UserId + "/role", "/api/admin/users/{userId}/role", """{"roleId":"user"}""");
         await Capture(host, "admin.members.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001/members", "/api/admin/groups/{groupId}/members", """{"userIds":[]}""");
         await Capture(host, "departments.list.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/departments", "/api/admin/departments");
@@ -87,6 +88,16 @@ public sealed class HttpFixtureTests
         await Capture(host, "admin-agents.invalid-update", "admin", HttpMethod.Put, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}", "{}");
         await Capture(host, "admin-agents.delete-not-found", "admin", HttpMethod.Delete, "/api/admin/agents/30000000-0000-0000-0000-000000000001", "/api/admin/agents/{agentId}");
         await Capture(host, "sources.empty", "admin", HttpMethod.Get, "/api/admin/knowledge-sources?limit=1", "/api/admin/knowledge-sources");
+        await Capture(host, "documents.admin.empty", "admin", HttpMethod.Get, "/api/admin/documents?limit=1", "/api/admin/documents");
+        await Capture(host, "documents.admin.invalid-register", "admin", HttpMethod.Post, "/api/admin/documents", "/api/admin/documents", "{}");
+        await Capture(host, "documents.admin.invalid-enabled", "admin", HttpMethod.Put, "/api/admin/documents/40000000-0000-0000-0000-000000000001/enabled", "/api/admin/documents/{documentId}/enabled", "{}");
+        await Capture(host, "documents.admin.invalid-sources", "admin", HttpMethod.Put, "/api/admin/documents/40000000-0000-0000-0000-000000000001/sources", "/api/admin/documents/{documentId}/sources", "{}");
+        await Capture(host, "documents.admin.invalid-refresh", "admin", HttpMethod.Post, "/api/admin/documents/40000000-0000-0000-0000-000000000001/refresh?knowledgeSourceId=00000000-0000-0000-0000-000000000000", "/api/admin/documents/{documentId}/refresh");
+        await Capture(host, "documents.admin.invalid-remove-index", "admin", HttpMethod.Delete, "/api/admin/documents/00000000-0000-0000-0000-000000000000/index", "/api/admin/documents/{documentId}/index");
+        await Capture(host, "system.settings", "admin-default-overrides", HttpMethod.Get, "/api/admin/settings", "/api/admin/settings");
+        await Capture(host, "system.settings.invalid", "admin", HttpMethod.Put, "/api/admin/settings", "/api/admin/settings", "{}");
+        await Capture(host, "system.status", "admin-controlled-health", HttpMethod.Get, "/api/admin/status", "/api/admin/status");
+        await Capture(host, "documents.admin.not-found", "admin", HttpMethod.Get, "/api/admin/documents/60000000-0000-0000-0000-000000000001", "/api/admin/documents/{documentId}");
         await Capture(host, "jobs.empty", "admin", HttpMethod.Get, "/api/jobs?limit=1", "/api/jobs");
         await Capture(host, "audit.empty", "admin", HttpMethod.Get, "/api/admin/audit-events?limit=1", "/api/admin/audit-events");
         await Capture(host, "groups.empty", "admin", HttpMethod.Get, "/api/admin/groups?limit=1", "/api/admin/groups");
@@ -133,7 +144,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "query.invalid-json", "admin", HttpMethod.Post, "/query", "/query", "{\"prompt\":", rawBody: true);
         await Capture(host, "query.unsupported-media-type", "admin", HttpMethod.Post, "/query", "/query", "{}", contentType: "text/plain");
         await Capture(host, "routing.not-found", "admin", HttpMethod.Get, "/api/fixture-missing-route", null);
-        await Capture(host, "routing.method-not-allowed", "admin", HttpMethod.Patch, "/api/chats/" + ChatId, null);
+        await Capture(host, "routing.method-not-allowed", "admin", HttpMethod.Put, "/api/chats/" + ChatId, null);
+        await Capture(host, "chats.rename", "admin-owner", HttpMethod.Patch, "/api/chats/" + newChatId, "/api/chats/{chatId}", """{"title":"Переименованный диалог"}""");
         host.State.ListUsersError = new InvalidOperationException("SYNTHETIC_SECRET");
         await Capture(host, "users.internal-error", "store-failure", HttpMethod.Get, "/api/users", "/api/users");
         host.State.ListUsersError = null;

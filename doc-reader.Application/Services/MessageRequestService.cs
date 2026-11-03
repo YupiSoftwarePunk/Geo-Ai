@@ -1,0 +1,91 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.DTO.Chats;
+using doc_reader.Application.Exceptions;
+using doc_reader.Domain.Entities;
+
+namespace doc_reader.Application.Services;
+
+public sealed class MessageRequestService(IMessageRequestStore requests, IChatStore chats, IAgentChatStore agentChats,
+    ICurrentUser actor, IGenerationAccessValidator access, IDocumentLibrary documents, IAgentDocumentLibrary agentDocuments)
+{
+    public async Task<ChatMessageResponse?> SubmitAsync(Guid chatId, Guid key, string prompt, bool useDocuments, int? contextTokens, bool agent,
+        Func<CancellationToken, Task<ChatMessageResponse?>> generate, CancellationToken token)
+    {
+        if (key == Guid.Empty) throw new ArgumentException("Invalid idempotency key.");
+        if (await AccessibleAsync(chatId, agent, token) is null) return null;
+        var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { prompt, useDocuments, contextTokens, agent })));
+        var reservation = await requests.BeginAsync(actor.UserId, chatId, key, hash, agent, token);
+        if (reservation is null) return null;
+        var saved = reservation.Request;
+        if (saved.BodyHash != hash) throw new MessageRequestException(MessageRequestFailure.Conflict);
+        if (!reservation.IsNew)
+        {
+            if (saved.Status == MessageRequestStatus.Pending) throw new MessageRequestException(MessageRequestFailure.InProgress);
+            if (await AccessibleAsync(chatId, agent, token) is null) return null;
+            if (saved.Status == MessageRequestStatus.Failed)
+                throw new MessageRequestException(saved.Failure ?? MessageRequestFailure.GenerationFailed);
+            if (saved.AssistantMessageId is not long id) throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+            return await ReadResultAsync(chatId, id, agent, token);
+        }
+        try
+        {
+            var result = await generate(token);
+            if (result is null)
+            {
+                await requests.CompleteAsync(actor.UserId, chatId, key, null, agent ? MessageRequestFailure.NotFound : MessageRequestFailure.ChatNotFound, token);
+                return null;
+            }
+            if (!await requests.CompleteAsync(actor.UserId, chatId, key, result.Id, null, token)) return null;
+            return await ReadResultAsync(chatId, result.Id, agent, token);
+        }
+        catch (Exception exception)
+        {
+            // Store only a bounded classification, never exception text, prompt or response bodies.
+            // On database failure the reservation stays Pending and cannot invoke the model again.
+            try { await requests.CompleteAsync(actor.UserId, chatId, key, null, Classify(exception), CancellationToken.None); }
+            catch (Exception) { }
+            throw;
+        }
+    }
+
+    private async Task<ChatMessageResponse?> ReadResultAsync(Guid chatId, long id, bool agent, CancellationToken token)
+    {
+        var chat = await AccessibleAsync(chatId, agent, token);
+        if (chat is null) return null;
+        var message = await requests.FindMessageAsync(actor.UserId, chatId, id, token);
+        if (message is null || message.Role != ChatMessageRole.Assistant || message.Status != ChatMessageStatus.Completed)
+            throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+        await ValidateSourcesAsync(chat, message, agent, token);
+        var links = await documents.GetDocumentLinksAsync([message], token);
+        if (await AccessibleAsync(chatId, agent, token) is null) return null;
+        await ValidateSourcesAsync(chat, message, agent, token);
+        return ChatService.ToResponse(message, links[message.Id]);
+    }
+
+    private async Task<Chat?> AccessibleAsync(Guid chatId, bool agent, CancellationToken token)
+    {
+        await access.ValidateAsync(actor.UserId, actor.SessionId, null, token);
+        return agent ? await agentChats.FindAsync(actor.UserId, chatId, token) : await chats.FindOwnedAsync(actor.UserId, chatId, token);
+    }
+    private Task ValidateSourcesAsync(Chat chat, ChatMessage message, bool agent, CancellationToken token) => agent
+        ? agentDocuments.ValidateHistoryAsync(chat.AgentVersionId!.Value, [message], token)
+        : documents.EnsureHistoryReadableAsync([message], token);
+
+    private static MessageRequestFailure Classify(Exception error) => error switch
+    {
+        ResourceAccessDeniedException => MessageRequestFailure.AccessDenied,
+        NoReadableDocumentsException => MessageRequestFailure.NoReadableDocuments,
+        ContextLimitExceededException => MessageRequestFailure.ContextLimitExceeded,
+        InferenceOverloadedException => MessageRequestFailure.Overloaded,
+        InferenceTimeoutException { Stage: InferenceTimeoutStage.Queue } => MessageRequestFailure.QueueTimeout,
+        InferenceTimeoutException { Stage: InferenceTimeoutStage.Request } => MessageRequestFailure.DeadlineExceeded,
+        InferenceTimeoutException => MessageRequestFailure.RuntimeTimeout,
+        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => MessageRequestFailure.Overloaded,
+        HttpRequestException => MessageRequestFailure.Unavailable,
+        OperationCanceledException => MessageRequestFailure.Interrupted,
+        _ => MessageRequestFailure.GenerationFailed
+    };
+}

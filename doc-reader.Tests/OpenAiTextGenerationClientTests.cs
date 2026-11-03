@@ -89,7 +89,7 @@ public sealed class OpenAiTextGenerationClientTests
     public async Task UnsupportedContextIsRejectedBeforeHttp()
     {
         using var handler = new Handler(); using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1/v1/") };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenAiTextGenerationClient(http, 4096).GenerateAsync("test", new("model", 2048), default)); Assert.Equal(0, handler.Calls);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenAiTextGenerationClient(http, 4096).GenerateAsync("test", new("model", 8192), default)); Assert.Equal(0, handler.Calls);
     }
     [Theory]
     [InlineData("INFERENCE_PROVIDER", "PROVIDER_SECRET")]

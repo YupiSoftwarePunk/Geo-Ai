@@ -155,6 +155,35 @@
       }
     },
     {
+      "id": "document-files.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/document-files",
+      "operationId": "AdminDocumentFiles_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/document-files",
+        "headers": {
+          "X-Request-ID": "fixture-document-files-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-document-files-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-document-files-unauthorized"
+        }
+      }
+    },
+    {
       "id": "admin.role.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/users/{userId}/role",
@@ -1358,6 +1387,342 @@
           "X-Has-More": "false"
         },
         "body": []
+      }
+    },
+    {
+      "id": "documents.admin.empty",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents",
+      "operationId": "AdminDocuments_List",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents?limit=1",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-empty",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-empty",
+          "Cache-Control": "no-store",
+          "X-Page-Limit": "1",
+          "X-Has-More": "false"
+        },
+        "body": []
+      }
+    },
+    {
+      "id": "documents.admin.invalid-register",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents",
+      "operationId": "AdminDocuments_Register",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-register",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-register",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-register",
+          "errors": {
+            "access": [
+              "Недопустимое значение поля."
+            ],
+            "sourceFileId": [
+              "Недопустимое значение поля."
+            ],
+            "knowledgeSourceIds": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "documents.admin.invalid-enabled",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/enabled",
+      "operationId": "AdminDocuments_SetEnabled",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/enabled",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-enabled",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-enabled",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-enabled",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "documents.admin.invalid-sources",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/sources",
+      "operationId": "AdminDocuments_SetSources",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/sources",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-sources",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-sources",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-sources",
+          "errors": {
+            "knowledgeSourceIds": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "documents.admin.invalid-refresh",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/refresh",
+      "operationId": "AdminDocuments_Refresh",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents/40000000-0000-0000-0000-000000000001/refresh?knowledgeSourceId=00000000-0000-0000-0000-000000000000",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-refresh",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-refresh",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:invalid_request",
+          "title": "Некорректный запрос.",
+          "status": 400,
+          "code": "invalid_request",
+          "requestId": "fixture-documents-admin-invalid-refresh"
+        }
+      }
+    },
+    {
+      "id": "documents.admin.invalid-remove-index",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/index",
+      "operationId": "AdminDocuments_RemoveIndex",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/documents/00000000-0000-0000-0000-000000000000/index",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-remove-index",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-remove-index",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-remove-index",
+          "errors": {
+            "documentId": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "system.settings",
+      "precondition": "admin-default-overrides",
+      "routeTemplate": "/api/admin/settings",
+      "operationId": "AdminSettings_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/settings",
+        "headers": {
+          "X-Request-ID": "fixture-system-settings",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-system-settings",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "maxFileSizeBytes": null,
+          "modelTimeoutSeconds": null,
+          "maxConcurrentJobs": null
+        }
+      }
+    },
+    {
+      "id": "system.settings.invalid",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/settings",
+      "operationId": "AdminSettings_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/settings",
+        "headers": {
+          "X-Request-ID": "fixture-system-settings-invalid",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-system-settings-invalid",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-system-settings-invalid",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "system.status",
+      "precondition": "admin-controlled-health",
+      "routeTemplate": "/api/admin/status",
+      "operationId": "AdminStatus_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/status",
+        "headers": {
+          "X-Request-ID": "fixture-system-status",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-system-status",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "backend": "healthy",
+          "model": "unknown",
+          "postgres": "unknown",
+          "qdrant": "unknown",
+          "queuedJobs": 0,
+          "processingJobs": 0
+        }
+      }
+    },
+    {
+      "id": "documents.admin.not-found",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}",
+      "operationId": "AdminDocuments_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents/60000000-0000-0000-0000-000000000001",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-not-found",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-not-found",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:not_found",
+          "title": "Ресурс не найден.",
+          "status": 404,
+          "code": "not_found",
+          "requestId": "fixture-documents-admin-not-found"
+        }
       }
     },
     {
@@ -2868,7 +3233,7 @@
       "routeTemplate": null,
       "operationId": null,
       "request": {
-        "method": "PATCH",
+        "method": "PUT",
         "path": "/api/chats/10000000-0000-0000-0000-000000000001",
         "headers": {
           "X-Request-ID": "fixture-routing-method-not-allowed",
@@ -2882,7 +3247,7 @@
           "Content-Type": "application/problem\u002Bjson",
           "X-Request-ID": "fixture-routing-method-not-allowed",
           "Cache-Control": "no-store",
-          "Allow": "DELETE, GET"
+          "Allow": "DELETE, GET, PATCH"
         },
         "body": {
           "type": "urn:doc-reader:error:method_not_allowed",
@@ -2890,6 +3255,39 @@
           "status": 405,
           "code": "method_not_allowed",
           "requestId": "fixture-routing-method-not-allowed"
+        }
+      }
+    },
+    {
+      "id": "chats.rename",
+      "precondition": "admin-owner",
+      "routeTemplate": "/api/chats/{chatId}",
+      "operationId": "Chats_RenameChat",
+      "request": {
+        "method": "PATCH",
+        "path": "/api/chats/10000000-0000-0000-0000-000000000003",
+        "headers": {
+          "X-Request-ID": "fixture-chats-rename",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "title": "Переименованный диалог"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-chats-rename",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "id": "10000000-0000-0000-0000-000000000003",
+          "title": "Переименованный диалог",
+          "createdAtUtc": "2026-10-26T08:00:00Z",
+          "updatedAtUtc": "2026-10-26T08:00:00Z"
         }
       }
     },

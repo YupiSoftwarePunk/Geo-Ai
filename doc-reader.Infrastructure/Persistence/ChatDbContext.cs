@@ -40,6 +40,17 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<SystemSettings>(entity =>
+        {
+            entity.ToTable("system_settings", table =>
+            {
+                table.HasCheckConstraint("CK_system_settings_singleton", "\"Id\" = 1");
+                table.HasCheckConstraint("CK_system_settings_values", "(\"MaxFileSizeBytes\" IS NULL OR \"MaxFileSizeBytes\" > 0) AND (\"ModelTimeoutSeconds\" IS NULL OR \"ModelTimeoutSeconds\" BETWEEN 1 AND 2147483) AND (\"MaxConcurrentJobs\" IS NULL OR \"MaxConcurrentJobs\" > 0) AND \"Revision\" > 0");
+            });
+            entity.HasKey(settings => settings.Id); entity.Property(settings => settings.Id).ValueGeneratedNever();
+            entity.HasData(new SystemSettings());
+        });
+        MessageRequestSchema.Configure(modelBuilder);
         AgentSchema.Configure(modelBuilder);
         ProcessingJobSchema.Configure(modelBuilder);
         DepartmentSchema.Configure(modelBuilder);

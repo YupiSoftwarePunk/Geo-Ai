@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using doc_reader.Domain.Entities;
+using doc_reader.Application.DTO.Administration;
 using doc_reader.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -25,7 +26,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await using var database = isolated.CreateContext();
         Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
         await ApplyPublishedSqlTwiceAsync(database);
-        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         await VerifyAsync(database, await CaptureAsync(database));
     }
@@ -138,7 +139,7 @@ public sealed class PostgresSchemaAcceptanceTests
         database.AuditEvents.Add(entry);
         await database.SaveChangesAsync();
         await database.Roles.Where(role => role.Id == "user").ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, "Сохранить изменённый справочник"));
-        var legacyTables = Tables(database).Except(["processing_jobs", "audit_user_access", "audit_group_access",
+        var legacyTables = Tables(database).Except(["system_settings", "chat_message_requests", "processing_jobs", "audit_user_access", "audit_group_access",
             "departments", "user_departments", "agent_departments", "knowledge_source_departments", "document_departments",
             "department_shared_agents", "department_shared_sources", "department_shared_documents"]).ToArray();
         var before = await DataDigestAsync(database, legacyTables);
@@ -162,6 +163,7 @@ public sealed class PostgresSchemaAcceptanceTests
             Status = ProcessingJobState.Failed,
             Failure = ProcessingFailure.IndexUnavailable,
             StartedAtUtc = Stamp,
+            DeadlineAtUtc = Stamp.AddMinutes(10),
             FinishedAtUtc = Stamp.AddSeconds(1),
             ClaimToken = Guid.NewGuid()
         };
@@ -180,8 +182,13 @@ public sealed class PostgresSchemaAcceptanceTests
         });
         database.AuditUserAccess.Add(new AuditUserAccess { AuditEventId = entry.Id, UserId = auditor.Id });
         database.AuditGroupAccess.Add(new AuditGroupAccess { AuditEventId = entry.Id, GroupId = group.Id });
+        database.Set<ChatMessageRequest>().AddRange(
+            new ChatMessageRequest { ChatId = legacy.Id, Key = Guid.NewGuid(), BodyHash = hash, Status = MessageRequestStatus.Completed, AssistantMessageId = 9007199254740993, CreatedAtUtc = Stamp },
+            new ChatMessageRequest { ChatId = bound.Id, Key = Guid.NewGuid(), BodyHash = hash, Status = MessageRequestStatus.Pending, CreatedAtUtc = Stamp },
+            new ChatMessageRequest { ChatId = bound.Id, Key = Guid.NewGuid(), BodyHash = key, Status = MessageRequestStatus.Failed, Failure = MessageRequestFailure.DeadlineExceeded, CreatedAtUtc = Stamp });
         await database.SaveChangesAsync();
-        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        await new EfSystemAdministrationStore(database).SaveAsync(admin.Id, new SaveSystemSettingsRequest(1048576, 600, 2), "acceptance-settings", default);
+        Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
         return await CaptureAsync(database);
     }
 
@@ -200,6 +207,16 @@ public sealed class PostgresSchemaAcceptanceTests
             var bound = await database.Chats.AsNoTracking().SingleAsync(chat => chat.AgentId != null);
             Assert.Equal(1, (await database.AgentVersions.SingleAsync(version => version.Id == bound.AgentVersionId)).Number);
             Assert.Equal(2, await database.ProcessingJobs.CountAsync());
+            Assert.Equal(Stamp.AddMinutes(10), (await database.ProcessingJobs.SingleAsync(job => job.Status == ProcessingJobState.Failed)).DeadlineAtUtc);
+            Assert.Equal(3, await database.Set<ChatMessageRequest>().CountAsync());
+            var completed = await database.Set<ChatMessageRequest>().SingleAsync(request => request.Status == MessageRequestStatus.Completed);
+            Assert.Equal(9007199254740993, completed.AssistantMessageId);
+            Assert.Equal(MessageRequestFailure.DeadlineExceeded, (await database.Set<ChatMessageRequest>().SingleAsync(request => request.Status == MessageRequestStatus.Failed)).Failure);
+            var settings = await database.Set<SystemSettings>().SingleAsync();
+            Assert.Equal(1048576, settings.MaxFileSizeBytes);
+            Assert.Equal(600, settings.ModelTimeoutSeconds);
+            Assert.Equal(2, settings.MaxConcurrentJobs);
+            Assert.Equal(2, settings.Revision);
             Assert.Single(await database.AuditUserAccess.ToArrayAsync());
             Assert.Single(await database.AuditGroupAccess.ToArrayAsync());
             Assert.Single(await database.Departments.ToArrayAsync());

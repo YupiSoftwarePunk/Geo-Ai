@@ -23,7 +23,7 @@ public sealed class PostgreSqlFactAttribute : FactAttribute
 public sealed class PostgresIdentityMigrationTests
 {
     private const string LegacyMigration = "20261020084057_AccountsAndChatOwnership";
-    private const string CurrentMigration = "20261029094345_DepartmentsAndResourceBoundaries";
+    private const string CurrentMigration = "20261102164222_SystemRuntimeSettings";
 
     [PostgreSqlFact]
     public async Task EmptyDatabaseEnforcesMembershipAndRoleConstraintsAndPersistsAcrossContexts()
@@ -87,7 +87,7 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Equal(3, await database.GroupMemberships.CountAsync());
             Assert.Equal(2, await database.Groups.CountAsync());
             Assert.Equal(2, await database.Users.CountAsync());
-            Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
 
             // An explicit transaction rolls back both the group and its membership.
             await using (var transaction = await database.Database.BeginTransactionAsync())
@@ -220,7 +220,7 @@ public sealed class PostgresIdentityMigrationTests
         }
         await database.Database.ExecuteSqlRawAsync("DROP TABLE roles");
         await database.Database.MigrateAsync();
-        Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         Assert.Single(await database.Users.ToArrayAsync());
     }
@@ -279,13 +279,15 @@ public sealed class PostgresIdentityMigrationTests
 
     internal sealed class IsolatedDatabase(string adminConnection, string name) : IAsyncDisposable
     {
-        public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(adminConnection) { Database = name, Pooling = false }.ConnectionString;
+        // Reuse sockets within this database; the suite otherwise exhausts Windows
+        // ephemeral ports during repeated authorization checks. Pools never cross databases.
+        public string ConnectionString { get; } = new NpgsqlConnectionStringBuilder(adminConnection) { Database = name, Pooling = true }.ConnectionString;
 
         public ChatDbContext CreateContext() => new(new DbContextOptionsBuilder<ChatDbContext>().UseNpgsql(ConnectionString).Options);
 
         public static async Task<IsolatedDatabase> CreateAsync()
         {
-            var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable)) { Pooling = false };
+            var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable)) { Pooling = true };
             var name = "geo_ai_migration_" + Guid.NewGuid().ToString("N");
             await using var connection = new NpgsqlConnection(settings.ConnectionString);
             await connection.OpenAsync();
@@ -310,6 +312,8 @@ public sealed class PostgresIdentityMigrationTests
             if (!name.StartsWith("geo_ai_migration_", StringComparison.Ordinal) ||
                 !Guid.TryParseExact(name["geo_ai_migration_".Length..], "N", out _))
                 throw new InvalidOperationException("Unexpected test database name.");
+            using var pooled = new NpgsqlConnection(ConnectionString);
+            NpgsqlConnection.ClearPool(pooled);
             await using var connection = new NpgsqlConnection(adminConnection);
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", connection);

@@ -1,8 +1,6 @@
 # BE-02: HTTP-фикстуры
 
-Данные синтетические. `current-api.json` содержит 104 записи действующего API, включая пустой каталог документов и отказ чтения неизвестного документа. Общие для сервера и тестов `doc-reader/Fixtures/planned-api.json` и `management-api.json` содержат 247 сохранённых сценариев контракта; 38 относятся к 10 оставшимся заглушкам. Backend выдаёт сценарии оставшихся заглушек при `API_FIXTURES_ENABLED=true`; отдельный mock-сервер не требуется. Каталог, карточка и скачивание документа работают с реальными данными и не подменяются фикстурами. Настройка, URL и тела запросов — [в справочнике API](../../../doc-reader/OpenApi/Api.md). Для запуска приложения по-прежнему нужны его конфигурация и PostgreSQL; тесты фикстур используют изолированный TestServer.
-
-CRUD и версии /api/admin/agents подключены к реальному хранению. Семь новых текущих HTTP-примеров показывают пустой список, ошибки валидации и 404 без подготовленного агента; успешные изменения и откаты проверяются на PostgreSQL. Старые AdminAgents_* сценарии остаются историческими примерами и больше не воспроизводятся сервером.
+Данные синтетические. current-api.json содержит 116 текущих HTTP-примеров. Все 84 зарегистрированные операции подключены к реальной логике. Прежние 247 сценариев planned-api.json/management-api.json сохранены как исторические данные контракта: сервер больше не воспроизводит их, API_FIXTURES_ENABLED и X-Fixture-Scenario не подменяют реальные ответы. /openapi/fixtures.json пуст. URL, тела запросов и семантика — [в справочнике API](../../../doc-reader/OpenApi/Api.md). Для запуска приложения нужны его конфигурация и PostgreSQL; тесты контрактов используют изолированный TestServer.
 
 Отправка сообщения агенту использует закреплённую конфигурацию и документы её источников с актуальными правами. Клиентское тело — prompt/useDocuments; model/contextTokens/agentVersionId не переопределяют серверные настройки. Новый текущий HTTP-пример показывает 404 без доступного диалога. Положительные сценарии проверяются с настоящими PostgreSQL/Qdrant и синтетической моделью.
 
@@ -32,8 +30,8 @@ dotnet test doc-reader.Tests/doc-reader.Tests.csproj -c Release --filter "FullyQ
 | `planned-http-fixtures.json` | 219 синтетических HTTP-примеров будущих операций, включая ошибки и состояния обработки |
 | `planned-dto.json` | Отдельные примеры payload; транспортный контракт определяется planned-openapi.v1.json |
 | `PlannedApi.md` | Таблица 26 будущих операций, права, ошибки, пагинация и решения для ревью |
-| `fixtures-openapi.v1.json` | Фактические схемы 22 зарегистрированных заглушек |
-| `management-http-fixtures.json` | Дополнительные 28 сценариев заглушек; используются вместе с planned-http-fixtures.json |
+| `fixtures-openapi.v1.json` | Пустая схема совместимости; заглушек нет |
+| `management-http-fixtures.json` | Исторические синтетические сценарии административных операций |
 | `Api.md` | Все 82 операции, статусы реализации и JSON-тела запросов |
 | `manifest.json` | Версия комплекта и явный статус каждого файла |
 | `README.md` | Эта инструкция |
@@ -62,40 +60,30 @@ CI публикует каталог артефактом `backend-http-contract
 
 Токены и значения cookie заменены `fixture-csrf-token`, `fixture-csrf-cookie`, `fixture-session-cookie`. Они **не действуют на настоящем сервере**. Указанный fixture-only-password — синтетическое тестовое значение. Для живого API получают настоящую пару CSRF/cookie и сессию штатными auth-операциями. Не переносите нормализованные заголовки из фикстур в рабочий запрос и не используйте их как секреты окружения.
 
-Бизнес-логика заглушек не реализована. Они зарегистрированы в серверной маршрутизации и опубликованы отдельно в /openapi/fixtures.json. Текущие роли и формат запросов — в [справочнике](../../../doc-reader/OpenApi/Api.md); старый planned-openapi.v1.json остаётся snapshot исходного BE-02. Имена моделей/файлов, fixture.* коды обработки и размеры в примерах синтетические, не требования ТЗ. Дополнительные SLA, OCR, AD и новые агенты не реализуются.
-
-Потребитель может использовать файлы самостоятельно или включить режим фикстур backend и обращаться к зарегистрированным URL. 92 сценария оставшихся заглушек проверяются настоящими контроллерами в TestServer по фактическому OpenAPI; запросы требуют настоящих cookie/CSRF. Примеры уже реализованных операций сохраняются как исторические данные контракта, их реальные маршруты больше не воспроизводят эти фикстуры. Фикстуры не образуют изменяемую базу и не выполняют задания. Вёрстка и frontend не менялись.
-
-## Изменение фикстур
-
-Обычный тест повторяет запросы и сравнивает нормализованные HTTP-ответы с сохранённым набором. Также проверяет все 19 operationId и тела по JSON Schema OpenAPI. Несоответствие приводит к падению теста; автоматической перезаписи в CI нет.
-
-После согласованного изменения контракта можно явно перезаписать снимок:
-
-```powershell
-$env:GEO_AI_UPDATE_HTTP_FIXTURES = '1'
-try {
-    dotnet test doc-reader.Tests/doc-reader.Tests.csproj --filter FullyQualifiedName~HttpFixtureTests
-    if ($LASTEXITCODE -ne 0) { throw 'HTTP fixture generation failed.' }
-}
-finally { Remove-Item Env:GEO_AI_UPDATE_HTTP_FIXTURES -ErrorAction SilentlyContinue }
-dotnet test doc-reader.slnx
-```
-
-Переменная читается только тестом. После генерации проверьте diff `Fixtures/HTTP/current-api.json` и соответствующие DTO/OpenAPI. Отдельные JSON-примеры DTO и их проверки остаются в `Fixtures/DTO` и `DtoSerializationTests`.
-
-Планируемый контракт обновляется отдельно, после изменения метаданных в API/OpenApi/PlannedApiContract.cs и примеров в PlannedHttpFixtures:
-
-```powershell
-$env:GEO_AI_UPDATE_PLANNED_CONTRACT = '1'
-try {
-    dotnet test doc-reader.Tests/doc-reader.Tests.csproj --filter FullyQualifiedName~Planned_contract_and_fixtures_are_complete
-    if ($LASTEXITCODE -ne 0) { throw 'Planned contract generation failed.' }
-}
-finally { Remove-Item Env:GEO_AI_UPDATE_PLANNED_CONTRACT -ErrorAction SilentlyContinue }
-dotnet test doc-reader.slnx
-```
-
-Это обновляет только Fixtures/HTTP/planned-openapi.v1.json и planned-api.json после проверок схем и покрытия. Без переменной тесты только сравнивают файлы. Изменение DTO/маршрута без обновления согласованного снимка приводит к ошибке теста. При реализации операции её переносят из planned в implemented вместе с фактическими HTTP-проверками и обновляют manifest; один и тот же маршрут/метод не должен иметь оба статуса.
+Сохранённые planned-схемы описывают исходный BE-02 и не определяют текущую готовность. Текущий контракт публикуется в /openapi/v1.json и справочнике API. Имена моделей/файлов и численные значения старых примеров синтетические, не требования ТЗ.
 
 CRUD групп и GET справочника ролей подключены к PostgreSQL. Шесть новых текущих примеров показывают пустые каталоги и 400/404 без подготовленных данных; успешные операции проверяются PostgresIdentityCatalogHttpTests. 14 исторических сценариев AdminGroups_List/Create/Get/Update/Delete и AdminRoles_List больше не воспроизводятся. Членство меняется отдельной командой; назначенные группы удаляются только после снятия ACL.
+
+POST /api/admin/documents реализован: текущая фикстура documents.admin.invalid-register
+показывает 400 для отсутствующего тела DTO. Успех, откаты, дубли и отзыв роли
+проверяются PostgresDocumentRegistrationTests. Девять исторических сценариев
+AdminDocuments_Register больше не воспроизводятся. Защищённые sourceFileId
+нужно получать у текущего сервера; живые значения не записываются в фикстуры.
+
+PUT /api/admin/documents/{documentId}/enabled реализован: текущий пример
+documents.admin.invalid-enabled показывает отказ при отсутствии isEnabled.
+Восемь исторических сценариев AdminDocuments_SetEnabled не воспроизводятся.
+Состояние, роли, объединение групп, отзыв, конкурентные изменения и откат
+проверяются DocumentEnabledHttpTests/PostgresDocumentEnabledTests.
+
+PUT /api/admin/documents/{documentId}/sources реализован, только admin.
+Административный DTO дополнен knowledgeSourceIds, планируемые примеры/схемы
+обновлены. Исторический AdminDocuments_SetSources.success больше не исполняется.
+Текущий пример documents.admin.invalid-sources показывает обязательность поля.
+Сохранение, отзыв управления/выдачи заданий, no-op, откаты и конкурентная полная
+замена проверяются PostgresDocumentSourcesTests.
+
+Refresh и DELETE /index реальные; исторические success-сценарии этих заглушек
+больше не воспроизводятся. Текущие invalid-refresh/invalid-remove-index отражают
+400 без обращения к модели. Полная цепочка с hosted worker, реальным Qdrant и
+синтетическим Ollama проверяется PostgresDocumentProcessingTests.

@@ -18,14 +18,16 @@ public sealed record DocumentResponse(
     IReadOnlyList<ProcessingIssue> Warnings,
     ProcessingIssue? Failure);
 
-public sealed record DocumentAdministrationResponse(DocumentResponse Document, AccessPolicy Access);
+public sealed record DocumentAdministrationResponse(DocumentResponse Document, AccessPolicy Access, IReadOnlyList<Guid> KnowledgeSourceIds);
+
+public sealed record ServerDocumentFileResponse(string SourceFileId, string FileName, long SizeBytes, DateTimeOffset ModifiedAtUtc);
 
 // This describes document registration metadata, not a binary upload protocol.
 public sealed record RegisterDocumentRequest(
-    string SourceFileId,
-    IReadOnlyList<Guid> KnowledgeSourceIds,
-    AccessPolicy Access);
+    [System.ComponentModel.DataAnnotations.Required] string SourceFileId,
+    [System.ComponentModel.DataAnnotations.Required, doc_reader.Application.DTO.Validation.NonEmptyGuids] IReadOnlyList<Guid> KnowledgeSourceIds,
+    [System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
 
-public sealed record SetDocumentEnabledRequest(bool IsEnabled);
+public sealed record SetDocumentEnabledRequest([property: System.Text.Json.Serialization.JsonRequired] bool IsEnabled);
 public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
-public sealed record SetDocumentSourcesRequest([System.ComponentModel.DataAnnotations.Required] IReadOnlyList<Guid> KnowledgeSourceIds);
+public sealed record SetDocumentSourcesRequest([System.ComponentModel.DataAnnotations.Required, doc_reader.Application.DTO.Validation.NonEmptyGuids] IReadOnlyList<Guid> KnowledgeSourceIds);

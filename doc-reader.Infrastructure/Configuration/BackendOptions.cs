@@ -32,6 +32,8 @@ public sealed record ModelOptions(string ChatModel, string EmbeddingModel, int C
     public int NumParallel { get; init; } = 4;
     public int MaxQueue { get; init; } = 64;
     public int Workers { get; init; } = 1;
+    public int MaxOutputTokens { get; init; } = 512;
+    public int ContextOverheadTokens { get; init; } = 256;
 }
 public sealed record VectorOptions(string Collection, int Dimensions);
 public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages);
@@ -72,6 +74,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
 {
     public InferenceOptions Inference { get; init; } = InferenceOptions.Native;
     public InferenceRequestLimits InferenceRequests { get; init; } = InferenceRequestLimits.Default;
+    public TimeSpan DocumentWorkerPollInterval { get; init; } = TimeSpan.FromSeconds(1);
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
     public IReadOnlyList<Uri> OllamaWorkerEndpoints => Enumerable.Range(0, Model.Workers)
         .Select(index => new UriBuilder(Endpoints.Ollama) { Port = Endpoints.Ollama.Port + index }.Uri).ToArray();
@@ -125,7 +128,9 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                     : ConfigurationValue.Boolean(configuration, "OLLAMA_THINK", false),
                 NumParallel = ConfigurationValue.Integer(configuration, "OLLAMA_NUM_PARALLEL", 4, 1),
                 MaxQueue = ConfigurationValue.Integer(configuration, "OLLAMA_MAX_QUEUE", 64, 1),
-                Workers = workers
+                Workers = workers,
+                MaxOutputTokens = ConfigurationValue.Integer(configuration, "INFERENCE_MAX_OUTPUT_TOKENS", 512, 1),
+                ContextOverheadTokens = ConfigurationValue.Integer(configuration, "INFERENCE_CONTEXT_OVERHEAD_TOKENS", 256, 0)
             },
 
             new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
@@ -138,6 +143,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
         {
             Inference = inference,
             InferenceRequests = InferenceRequestLimits.Read(configuration),
+            DocumentWorkerPollInterval = TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "DOCUMENT_WORKER_POLL_SECONDS", 1, 1, int.MaxValue / 1000)),
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
                 (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1))),

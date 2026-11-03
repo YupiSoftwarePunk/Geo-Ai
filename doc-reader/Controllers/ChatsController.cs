@@ -80,6 +80,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ChatMessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ChatMessageResponse>> SendMessage(
         [NotEmptyGuid] Guid chatId,
         SendChatMessageRequest request,
@@ -87,6 +88,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
     {
         var streaming = Request.GetTypedHeaders().Accept?.Any(value =>
             value.MediaType.Value == "application/x-ndjson" && value.Quality != 0) == true;
+        if (!doc_reader.Api.Serialization.MessageRequestHeaders.TryRead(Request, out var key)) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidIdempotencyKey);
         try
         {
             var response = await chats.SendMessageAsync(
@@ -95,7 +97,7 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
                 request.UseDocuments,
                 request.ContextTokens,
                 cancellationToken,
-                streaming ? (delta, token) => WriteStreamEventAsync(new { type = "delta", content = delta }, token) : null);
+                streaming ? (delta, token) => WriteStreamEventAsync(new { type = "delta", content = delta }, token) : null, key);
             if (streaming && response is not null)
             {
                 await WriteStreamEventAsync(new { type = "completed", message = doc_reader.Api.Filters.DocumentLinksFilter.WithLinks(routes, HttpContext, response) }, cancellationToken);
@@ -128,13 +130,24 @@ public sealed class ChatsController(ChatService chats, ILogger<ChatsController> 
         catch (Exception exception)
         {
             logger.LogError("Chat message generation failed with {ExceptionType} for chat {ChatId}.", exception.GetType().Name, chatId);
+            var error = ApiErrors.ForInferenceFailure(exception, ApiErrors.ChatGenerationFailed);
             if (Response.HasStarted)
             {
-                await WriteStreamEventAsync(new { type = "error", error = ApiErrors.Create(HttpContext, ApiErrors.ChatGenerationFailed) }, cancellationToken);
+                await WriteStreamEventAsync(new { type = "error", error = ApiErrors.Create(HttpContext, error) }, cancellationToken);
                 return new EmptyResult();
             }
-            return ApiErrors.ToResult(HttpContext, ApiErrors.ChatGenerationFailed);
+            return ApiErrors.ToResult(HttpContext, error);
         }
+    }
+
+    [HttpPatch("{chatId}")]
+    [EndpointSummary("Переименовать свой диалог")]
+    [ProducesResponseType<ChatDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ChatDetailResponse>> RenameChat([NotEmptyGuid] Guid chatId, RenameChatRequest request, CancellationToken token)
+    {
+        var chat = await chats.RenameAsync(chatId, request.Title, token);
+        return chat is null ? ApiErrors.ToResult(HttpContext, ApiErrors.ChatNotFound) : Ok(chat);
     }
 
     [HttpDelete("{chatId}")]

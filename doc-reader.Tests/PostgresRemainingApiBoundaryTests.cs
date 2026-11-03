@@ -111,52 +111,12 @@ public sealed class PostgresRemainingApiBoundaryTests
             }
 
             var fixtures = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/fixtures.json"))!;
-            var count = 0;
-            foreach (var path in fixtures["paths"]!.AsObject())
-                foreach (var operation in path.Value!.AsObject())
-                {
-                    var id = operation.Value!["operationId"]!.GetValue<string>();
-                    var scenario = Scenario(id);
-                    var url = Regex.Replace(path.Key, "\\{[^}]+\\}", document.Id.ToString());
-                    using var response = await host.SendAsync(new HttpMethod(operation.Key), url, scenario["request"]!["body"]?.ToJsonString());
-                    if (!Allowed(role, id))
-                    {
-                        await Error(response, HttpStatusCode.Forbidden);
-                        Assert.False(response.Headers.Contains("X-API-Implementation"));
-                    }
-                    else
-                    {
-                        Assert.Equal(enabled ? scenario["response"]!["status"]!.GetValue<int>() : 501, (int)response.StatusCode);
-                        Assert.Equal(enabled ? "fixture" : "stub", response.Headers.GetValues("X-API-Implementation").Single());
-                        await NoPrivateData(response);
-                        if (!enabled) Assert.Equal("not_implemented", (await response.Content.ReadFromJsonAsync<ApiErrorResponse>())!.Code);
-                    }
-                    count++;
-                }
-            Assert.Equal(10, count);
+            Assert.True(fixtures["paths"] is null || fixtures["paths"]!.AsObject().Count == 0);
             Assert.Equal(before, await Snapshot(isolated));
             Assert.Equal(0, host.Generator.Calls);
         }
     }
 
-    private static bool Allowed(string role, string operation) => role == "admin" ||
-        (operation == "AgentMessages_Send" && role is "user" or "department_head" or "knowledge_admin") ||
-        (operation.StartsWith("AuditEvents_", StringComparison.Ordinal) && role == "auditor") ||
-        (role == "knowledge_admin" &&
-            (operation.StartsWith("AdminDocuments_", StringComparison.Ordinal) || operation.StartsWith("AdminJobs_", StringComparison.Ordinal) ||
-             operation.StartsWith("Jobs_", StringComparison.Ordinal) ||
-             operation.StartsWith("AdminKnowledgeSources_", StringComparison.Ordinal) && operation is not ("AdminKnowledgeSources_Create" or "AdminKnowledgeSources_Delete")));
-
-    private static JsonNode Scenario(string operation)
-    {
-        foreach (var name in new[] { "planned-api.json", "management-api.json" })
-        {
-            using var stream = typeof(ApiFixtureResponses).Assembly.GetManifestResourceStream("Fixtures." + name)!;
-            var result = JsonNode.Parse(stream)!["scenarios"]!.AsArray().SingleOrDefault(scenario => scenario!["id"]!.GetValue<string>() == operation + ".success");
-            if (result is not null) return result;
-        }
-        throw new InvalidOperationException("No success fixture for " + operation);
-    }
     private static async Task Error(HttpResponseMessage response, HttpStatusCode status)
     {
         Assert.Equal(status, response.StatusCode);

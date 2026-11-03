@@ -19,6 +19,7 @@ public sealed class ProcessingJob
     public long DocumentAccessVersion { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAtUtc { get; set; }
+    public DateTime? DeadlineAtUtc { get; set; }
     public DateTime? FinishedAtUtc { get; set; }
     // Internal fencing credential; never part of the public job DTO or audit payload.
     public Guid? ClaimToken { get; set; }

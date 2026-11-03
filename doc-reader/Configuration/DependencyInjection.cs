@@ -28,6 +28,9 @@ public static class DependencyInjection
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
         builder.Services.AddScoped<QueryService>();
         builder.Services.AddScoped<ChatService>();
+        builder.Services.AddScoped<DocumentFileService>();
+        builder.Services.AddScoped<DocumentRegistrationService>();
+        builder.Services.AddScoped<MessageRequestService>();
         builder.Services.AddSingleton(backendOptions.Pagination);
         builder.Services.AddControllers(options =>
         {

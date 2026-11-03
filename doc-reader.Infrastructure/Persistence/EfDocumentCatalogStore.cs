@@ -46,12 +46,63 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         return document is null ? null : (await WithJobsAsync([document], token)).Single();
     }
 
-    private async Task<IReadOnlyList<DocumentCatalogEntry>> WithJobsAsync(Document[] documents, CancellationToken token)
+    private IQueryable<Guid> ManagedSourceIds(Guid actorId) => database.KnowledgeSources.Where(source =>
+        source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
+            database.GroupMemberships.Any(member => member.UserId == actorId && member.GroupId == access.GroupId))).Select(source => source.Id);
+
+    // Administrative metadata is not permission to read/download document contents.
+    // A shared document exposes its ACL only when every current source is assigned to the knowledge manager.
+    private IQueryable<Document> AdministrationScope(Guid actorId)
+    {
+        var sources = ManagedSourceIds(actorId);
+        return database.Documents.AsNoTracking().Where(document => database.Users.Any(actor => actor.Id == actorId &&
+            (actor.Role == SystemRoles.SystemAdmin || actor.Role == SystemRoles.KnowledgeAdmin && document.KnowledgeSources.Any() &&
+                document.KnowledgeSources.All(link => sources.Contains(link.KnowledgeSourceId)))));
+    }
+
+    private async Task RequireAdministrationRoleAsync(Guid actorId, CancellationToken token)
+    {
+        if (!await database.Users.AnyAsync(actor => actor.Id == actorId &&
+            (actor.Role == SystemRoles.SystemAdmin || actor.Role == SystemRoles.KnowledgeAdmin), token)) throw new ResourceAccessDeniedException();
+    }
+
+    public async Task<IReadOnlyList<DocumentCatalogEntry>> ListAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token)
+    {
+        await RequireAdministrationRoleAsync(actorId, token);
+        var documents = await AdministrationScope(actorId).Include(document => document.Users).Include(document => document.Groups)
+            .Include(document => document.KnowledgeSources).AsSplitQuery().OrderBy(document => document.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+        return await AdministrationEntriesAsync(actorId, documents, token);
+    }
+
+    public async Task<DocumentCatalogEntry?> FindAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token)
+    {
+        await RequireAdministrationRoleAsync(actorId, token);
+        var document = await AdministrationScope(actorId).Include(document => document.Users).Include(document => document.Groups)
+            .Include(document => document.KnowledgeSources).AsSplitQuery().SingleOrDefaultAsync(document => document.Id == documentId, token);
+        return document is null ? null : (await AdministrationEntriesAsync(actorId, [document], token)).SingleOrDefault();
+    }
+
+    private async Task<IReadOnlyList<DocumentCatalogEntry>> AdministrationEntriesAsync(Guid actorId, Document[] documents, CancellationToken token)
+    {
+        var sources = ManagedSourceIds(actorId);
+        var jobs = database.ProcessingJobs.Where(job => database.Users.Any(actor => actor.Id == actorId &&
+            (actor.Role == SystemRoles.SystemAdmin || actor.Role == SystemRoles.KnowledgeAdmin &&
+                sources.Contains(job.KnowledgeSourceId) && database.DocumentKnowledgeSources.Any(link =>
+                    link.DocumentId == job.DocumentId && link.KnowledgeSourceId == job.KnowledgeSourceId))));
+        var entries = await WithJobsAsync(documents, token, jobs);
+        await RequireAdministrationRoleAsync(actorId, token);
+        var ids = documents.Select(document => document.Id).ToArray();
+        var current = await AdministrationScope(actorId).Where(document => ids.Contains(document.Id))
+            .ToDictionaryAsync(document => document.Id, document => document.AccessVersion, token);
+        return entries.Where(entry => current.TryGetValue(entry.Document.Id, out var version) && version == entry.Document.AccessVersion).ToArray();
+    }
+
+    private async Task<IReadOnlyList<DocumentCatalogEntry>> WithJobsAsync(Document[] documents, CancellationToken token, IQueryable<ProcessingJob>? jobScope = null)
     {
         if (documents.Length == 0) return [];
         var ids = documents.Select(document => document.Id).ToArray();
         // One query for the page; never load claim credentials or document text into the public projection.
-        var jobs = await database.ProcessingJobs.AsNoTracking().Where(job => ids.Contains(job.DocumentId))
+        var jobs = await (jobScope ?? database.ProcessingJobs).AsNoTracking().Where(job => ids.Contains(job.DocumentId))
             .GroupBy(job => job.DocumentId).Select(group => group.OrderByDescending(job => job.CreatedAtUtc).ThenByDescending(job => job.Id)
                 .Select(job => new ProcessingJob { Id = job.Id, DocumentId = job.DocumentId, Status = job.Status, Warnings = job.Warnings, Failure = job.Failure }).First())
             .ToDictionaryAsync(job => job.DocumentId, token);
@@ -122,9 +173,12 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 
     public async Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token)
     {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document state change.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        await AuthorizeWriterAsync(actorId, token);
-        var document = await LockDocumentAsync(documentId, token);
+        var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        // PUT of the current state is a no-op: no redundant audit or invalidation of saved references/jobs.
+        if (document.IsEnabled == enabled) { await transaction.CommitAsync(token); return; }
         document.IsEnabled = enabled;
         document.AccessVersion = checked(document.AccessVersion + 1);
         AddAudit(actorId, documentId, enabled ? "document.enabled" : "document.disabled", requestId, new { IsEnabled = enabled });
@@ -150,9 +204,8 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
 
     public async Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token)
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(token);
-        await AuthorizeWriterAsync(actorId, token);
-        var document = await LockDocumentAsync(documentId, token);
+        await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
+        var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
         await database.DocumentFragments.Where(fragment => fragment.DocumentId == documentId).ExecuteDeleteAsync(token);
         foreach (var entry in database.ChangeTracker.Entries<DocumentFragment>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
         document.Fragments.Clear();
@@ -162,23 +215,34 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         document.AccessVersion = checked(document.AccessVersion + 1);
         AddAudit(actorId, documentId, "document.content_refreshed", requestId, new { document.AccessVersion });
         await database.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
+        if (transaction is not null) await transaction.CommitAsync(token);
     }
 
-    public async Task ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
+    public async Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)
     {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || sourceIds is null || sourceIds.Any(id => id == Guid.Empty) ||
+            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64) throw new ArgumentException("Invalid document sources.");
+        var requested = sourceIds.Distinct().Order().ToArray();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await AuthorizeWriterAsync(actorId, token);
         var document = await LockDocumentAsync(documentId, token);
-        var previous = await database.DocumentKnowledgeSources.Where(source => source.DocumentId == documentId).Select(source => source.KnowledgeSourceId).ToArrayAsync(token);
-        await database.DocumentKnowledgeSources.Where(source => source.DocumentId == documentId).ExecuteDeleteAsync(token);
-        foreach (var entry in database.ChangeTracker.Entries<DocumentKnowledgeSource>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
-        document.KnowledgeSources.Clear();
-        database.DocumentKnowledgeSources.AddRange(sourceIds.Distinct().Select(id => new DocumentKnowledgeSource { DocumentId = documentId, KnowledgeSourceId = id }));
-        document.AccessVersion = checked(document.AccessVersion + 1);
-        AddAudit(actorId, documentId, "document.sources_replaced", requestId, new { OldSourceIds = previous, SourceIds = sourceIds });
-        await database.SaveChangesAsync(token);
+        await database.Entry(document).ReloadAsync(token);
+        var previous = await database.DocumentKnowledgeSources.Where(source => source.DocumentId == documentId)
+            .OrderBy(source => source.KnowledgeSourceId).Select(source => source.KnowledgeSourceId).ToArrayAsync(token);
+        if (!previous.SequenceEqual(requested))
+        {
+            await database.DocumentKnowledgeSources.Where(source => source.DocumentId == documentId).ExecuteDeleteAsync(token);
+            foreach (var entry in database.ChangeTracker.Entries<DocumentKnowledgeSource>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
+            document.KnowledgeSources.Clear();
+            database.DocumentKnowledgeSources.AddRange(requested.Select(id => new DocumentKnowledgeSource { DocumentId = documentId, KnowledgeSourceId = id }));
+            document.AccessVersion = checked(document.AccessVersion + 1);
+            AddAudit(actorId, documentId, "document.sources_replaced", requestId, new { OldSourceIds = previous, SourceIds = requested });
+            await database.SaveChangesAsync(token);
+        }
+        // Capture the acknowledged state under the same document/role locks, including a no-op PUT.
+        var result = await FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
         await transaction.CommitAsync(token);
+        return result;
     }
 
     public async Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token)

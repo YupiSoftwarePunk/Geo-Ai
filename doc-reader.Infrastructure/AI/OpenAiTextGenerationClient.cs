@@ -13,8 +13,8 @@ internal sealed class OpenAiTextGenerationClient(HttpClient http, int contextLen
     public async Task<string> ChatAsync(IReadOnlyList<ConversationTurn> messages, TextGenerationOptions options, CancellationToken token,
         Func<string, CancellationToken, Task>? onDelta = null)
     {
-        if (string.IsNullOrWhiteSpace(options.Model) || options.ContextTokens != contextLength || options.MaxOutputTokens is <= 0 ||
-            options.MaxOutputTokens > contextLength || options.Temperature is double t && (!double.IsFinite(t) || t < 0) ||
+        if (string.IsNullOrWhiteSpace(options.Model) || options.ContextTokens <= 0 || options.ContextTokens > contextLength || options.MaxOutputTokens is <= 0 ||
+            options.MaxOutputTokens > options.ContextTokens || options.Temperature is double t && (!double.IsFinite(t) || t < 0) ||
             messages.Count == 0 || messages.Any(m => m.Role is not ("system" or "user" or "assistant") || m.Content is null))
             throw new InvalidOperationException("Unsupported local inference parameters.");
         try

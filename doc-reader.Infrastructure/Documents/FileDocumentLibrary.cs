@@ -21,8 +21,10 @@ public sealed class FileDocumentLibrary(IDocumentCatalogStore store, IDocumentCo
         {
             await store.ValidateAsync(userId, [new SourceDocument(row.RelativePath, "", row.Id, row.ContentHash, row.AccessVersion, userId)], cancellationToken);
             var content = await reader.ReadAsync(row.RelativePath, cancellationToken);
-            if (row.ContentHash != content.ContentHash) throw new ResourceAccessDeniedException();
-            if (!string.IsNullOrWhiteSpace(content.Text)) documents.Add(new(row.RelativePath, content.Text, row.Id, content.ContentHash, row.AccessVersion, userId));
+            if (row.ContentHash != content.ContentHash || row.ExtractionKey is not null && row.ExtractionKey != content.ExtractionKey)
+                throw new ResourceAccessDeniedException();
+            if (!string.IsNullOrWhiteSpace(content.Text)) documents.Add(new(row.RelativePath, content.Text, row.Id, content.ContentHash, row.AccessVersion, userId,
+                content.Fragments.Select(fragment => fragment.Text).ToArray()));
         }
         if (documents.Count > 0) await ValidateAsync(documents, cancellationToken);
         return documents;

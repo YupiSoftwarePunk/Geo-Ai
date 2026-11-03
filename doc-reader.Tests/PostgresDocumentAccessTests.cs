@@ -235,6 +235,9 @@ public sealed class PostgresDocumentAccessTests
             Assert.Equal(sourceId, (await registered.DocumentKnowledgeSources.SingleAsync()).KnowledgeSourceId);
         var cleared = await fixture.CommandAsync("admin-test", "MAINTENANCE_TEST_PASSWORD", "sources", "--id", id.ToString(), "--sources", "none");
         Assert.Equal(0, cleared.ExitCode);
+        await using (var readerContext = fixture.Database.CreateContext())
+            await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => new EfDocumentCatalogStore(readerContext)
+                .SetEnabledAsync(fixture.Reader.Id, id, false, "denied-state", default));
         var denied = await fixture.CommandAsync("reader-test", "MAINTENANCE_TEST_PASSWORD", "disable", "--id", id.ToString());
         Assert.Equal(3, denied.ExitCode);
         Assert.Contains("access_denied", denied.Output);

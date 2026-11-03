@@ -5202,7 +5202,8 @@
       "DocumentAdministrationResponse": {
         "required": [
           "document",
-          "access"
+          "access",
+          "knowledgeSourceIds"
         ],
         "type": "object",
         "properties": {
@@ -5378,6 +5379,13 @@
                   "format": "uuid"
                 }
               }
+            }
+          },
+          "knowledgeSourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         }
@@ -5644,12 +5652,18 @@
         "type": "object",
         "properties": {
           "sourceFileId": {
+            "pattern": "\\S",
             "type": "string"
           },
           "knowledgeSourceIds": {
             "type": "array",
             "items": {
               "type": "string",
+              "not": {
+                "enum": [
+                  "00000000-0000-0000-0000-000000000000"
+                ]
+              },
               "format": "uuid"
             }
           },
