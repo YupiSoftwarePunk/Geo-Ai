@@ -121,11 +121,21 @@ return to the preceding page. A missing/inaccessible conversation disables
 sending and offers history selection or a new chat. Admin history remains a
 separate existing screen.
 
-FE-05 dependencies: the implemented contract has no rename operation for ordinary
-`/api/chats/{chatId}`. `PATCH /api/agent-chats/{chatId}` and `RenameChatRequest`
-apply to a different resource, so they must not be used for ordinary chats.
-Rename is visibly unavailable until a matching contract/fixture is supplied;
-the client does not invent a route or persist a local-only title. The referenced
+Rename uses `chatsApi.rename(chatId, { title }, signal)`, which calls the implemented
+`PATCH /api/chats/{chatId}` and returns `ChatDetailResponse`. The menu opens a
+prefilled form with a required, nonblank title of at most 200 characters. Cancel
+does not send a request. The browser does not retry PATCH automatically and
+prevents duplicate saves while a request is pending. A failed rename retains the
+old title and edited input with the common error/request ID and explicit retry.
+On success, the server's normalized title updates the list and active header
+without remounting the conversation or clearing its draft. Since rename updates
+`updatedAtUtc`, the list reloads its first page in server order. If that read fails,
+the successfully saved title remains visible and history can be refreshed.
+The frontend snapshot is refreshed from the existing backend HTTP contract test's
+export, including the matching `chats.rename` fixture; generated DTOs are updated
+using `npm run api:generate`.
+
+The referenced
 Word specification and its retention wording are absent from the repository.
 The confirmation therefore states only removal from history, lack of UI restore,
 and that deleting history does not establish backup erasure. Exact retention

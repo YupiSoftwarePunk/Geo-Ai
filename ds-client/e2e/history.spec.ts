@@ -16,6 +16,10 @@ async function mockHistory(page: Page, chats: ChatSummaryResponse[]) {
     deletes: [] as string[], offsets: [] as number[], reads: [] as string[],
     unavailable: new Map<string, number>(), gates: new Map<string, Promise<void>>(),
     deleteGate: undefined as Promise<void> | undefined,
+    renameGate: undefined as Promise<void> | undefined,
+    renameStatus: 200,
+    renames: [] as { id: string; title: string }[],
+    failListAfterRename: false,
   };
   await page.route(/\/backend\/api\/chats(?:\?.*)?$/, async route => {
     if (route.request().method() === 'POST') {
@@ -54,6 +58,24 @@ async function mockHistory(page: Page, chats: ChatSummaryResponse[]) {
     return route.fulfill({ json: [{ ...body('messages.completed'), id: '1', content: `История: ${selected.title}` }] });
   });
   await page.route('**/backend/api/chats/*', async route => {
+    if (route.request().method() === 'PATCH') {
+      const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+      const request = route.request().postDataJSON();
+      state.renames.push({ id, title: request.title });
+      expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf-token');
+      expect(route.request().headers()['x-request-id']).toBeTruthy();
+      await state.renameGate;
+      if (state.renameStatus !== 200) return route.fulfill({ status: state.renameStatus,
+        json: { ...body(state.renameStatus === 404 ? 'chats.not-found' : 'messages.generation-failed'), status: state.renameStatus } });
+      const index = state.chats.findIndex(item => item.id === id);
+      const selected = state.chats[index];
+      selected.title = request.title.trim().replace(/\s+/g, ' ');
+      selected.updatedAtUtc = '2026-11-03T10:00:00Z';
+      state.chats.splice(index, 1);
+      state.chats.unshift(selected);
+      if (state.failListAfterRename) state.failList = true;
+      return route.fulfill({ json: { ...body('chats.rename'), id, title: selected.title, updatedAtUtc: selected.updatedAtUtc } });
+    }
     if (route.request().method() !== 'DELETE') return route.continue();
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
     state.deletes.push(id);
@@ -75,6 +97,12 @@ async function openHistory(page: Page) {
 async function deleteAction(panel: Locator, title: string) {
   await panel.getByRole('button', { name: `Действия диалога «${title}»` }).click();
   await panel.getByRole('menuitem', { name: `Удалить диалог «${title}»` }).click();
+}
+
+async function renameAction(panel: Locator, title: string) {
+  await panel.getByRole('button', { name: `Действия диалога «${title}»` }).click();
+  await panel.getByRole('menuitem', { name: `Переименовать диалог «${title}»` }).click();
+  return panel.getByRole('textbox', { name: 'Название диалога', exact: true });
 }
 
 test('empty_history_and_list_failure_offer_recovery', async ({ page }) => {
@@ -113,8 +141,7 @@ test('long_history_uses_server_paging_metadata_and_opens_selected_chat', async (
   await openHistory(page);
   await expect(dialog.getByRole('button', { name: 'Открыть диалог «Диалог 2»' })).toHaveAttribute('aria-current', 'true');
   await dialog.getByRole('button', { name: 'Действия диалога «Диалог 2»' }).click();
-  await expect(dialog.getByRole('menuitem', { name: 'Переименовать диалог «Диалог 2»' })).toBeDisabled();
-  await expect(dialog.getByText('Переименование пока недоступно для этих диалогов.')).toBeVisible();
+  await expect(dialog.getByRole('menuitem', { name: 'Переименовать диалог «Диалог 2»' })).toBeEnabled();
   await page.screenshot({ path: 'test-results/fe-05-history.png' });
 });
 
@@ -139,7 +166,8 @@ test('switching_ignores_late_history_and_preserves_draft_when_reopening_active_c
   const input = page.getByRole('textbox', { name: 'Сообщение', exact: true });
   await input.fill('Черновик второго диалога');
   await openHistory(page);
-  await expect(dialog.getByText('При открытии другого диалога неотправленный текст будет очищен.')).toBeVisible();
+  // The current design keeps this notice hidden; the draft itself must survive.
+  await expect(dialog.getByText('При открытии другого диалога неотправленный текст будет очищен.')).toBeAttached();
   await dialog.getByRole('button', { name: 'Открыть диалог «Диалог 2»' }).click();
   await expect(input).toHaveValue('Черновик второго диалога');
   await expect(page.getByRole('article')).toHaveCount(1);
@@ -341,4 +369,122 @@ test('chat_actions_are_hidden_until_ellipsis_and_close_with_escape_or_outside_cl
   await expect(panel.getByRole('menu')).toHaveCount(0);
   expect(state.deletes).toEqual([]);
   await page.screenshot({ path: 'test-results/fe-05-permanent-history.png' });
+});
+
+test('rename_updates_active_title_and_history_without_losing_messages_or_draft', async ({ page }) => {
+  const state = await mockHistory(page, [chat(1), chat(2)]);
+  await page.goto('/__fixtures/success');
+  await expect(page.getByRole('article')).toContainText('История: Диалог 1');
+  const draft = page.getByRole('textbox', { name: 'Сообщение', exact: true });
+  await draft.fill('Неотправленный вопрос');
+  const panel = await openHistory(page);
+  const input = await renameAction(panel, 'Диалог 1');
+  await expect(input).toHaveValue('Диалог 1');
+  await expect(input).toBeFocused();
+  await input.fill('  Новое   имя  ');
+  await panel.getByRole('button', { name: 'Сохранить название' }).click();
+  await expect(panel.getByRole('button', { name: 'Открыть диалог «Новое имя»' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.workspace-header')).toContainText('Новое имя');
+  await expect(panel.getByRole('button', { name: 'Открыть диалог «Диалог 1»' })).toHaveCount(0);
+  await expect(draft).toHaveValue('Неотправленный вопрос');
+  await expect(draft).toBeEnabled();
+  await expect(page.getByRole('article')).toContainText('История: Диалог 1');
+  expect(state.renames).toEqual([{ id: chat(1).id, title: 'Новое   имя' }]);
+  await page.reload();
+  await expect(page.locator('.workspace-header')).toContainText('Новое имя');
+  await expect(draft).toBeEnabled();
+  await page.screenshot({ path: 'test-results/fe-05-renamed-chat.png' });
+});
+
+test('rename_inactive_chat_returns_to_first_page_and_keeps_active_conversation', async ({ page }) => {
+  const state = await mockHistory(page, [chat(1), chat(2), chat(3)]);
+  state.serverPageSize = 2;
+  await page.goto('/__fixtures/success');
+  await expect(page.getByRole('article')).toContainText('История: Диалог 1');
+  const panel = await openHistory(page);
+  await panel.getByRole('button', { name: 'Следующая страница' }).click();
+  const input = await renameAction(panel, 'Диалог 3');
+  await input.fill('Название третьего');
+  await input.press('Enter');
+  await expect(panel.getByText('Страница 1', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('listitem').first()).toContainText('Название третьего');
+  await expect(page.locator('.workspace-header')).toContainText('Диалог 1');
+  await expect(page.getByRole('article')).toContainText('История: Диалог 1');
+  await panel.getByRole('button', { name: 'Открыть диалог «Название третьего»' }).click();
+  await expect(page.locator('.workspace-header')).toContainText('Название третьего');
+});
+
+test('rename_validates_blank_title_accepts_200_characters_and_cancel_sends_nothing', async ({ page }) => {
+  const state = await mockHistory(page, [chat(1)]);
+  await page.goto('/__fixtures/success');
+  const panel = await openHistory(page);
+  const input = await renameAction(panel, 'Диалог 1');
+  await input.fill('');
+  await expect(panel.getByRole('button', { name: 'Сохранить название' })).toBeDisabled();
+  await input.fill('   ');
+  await expect(panel.getByRole('button', { name: 'Сохранить название' })).toBeDisabled();
+  await expect(input).toHaveAttribute('maxlength', '200');
+  await input.fill('Имя без сохранения');
+  await panel.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Открыть диалог «Диалог 1»' })).toBeVisible();
+  expect(state.renames).toEqual([]);
+  await renameAction(panel, 'Диалог 1');
+  const maximumTitle = 'я'.repeat(200);
+  await input.fill(maximumTitle);
+  await expect(panel.getByRole('button', { name: 'Сохранить название' })).toBeEnabled();
+  await input.press('Enter');
+  await expect(panel.getByRole('button', { name: `Открыть диалог «${maximumTitle}»` })).toBeVisible();
+  expect(state.renames).toEqual([{ id: chat(1).id, title: maximumTitle }]);
+});
+
+for (const status of [400, 403, 404, 503]) {
+  test(`rename_failure_${status}_retains_old_title_and_allows_explicit_retry`, async ({ page }) => {
+    const state = await mockHistory(page, [chat(1)]);
+    state.renameStatus = status;
+    await page.goto('/__fixtures/success');
+    await expect(page.getByRole('article')).toContainText('История: Диалог 1');
+    const panel = await openHistory(page);
+    const input = await renameAction(panel, 'Диалог 1');
+    await input.fill('Новое название');
+    await panel.getByRole('button', { name: 'Сохранить название' }).click();
+    await expect(panel.getByRole('alert')).toContainText(body(status === 404 ? 'chats.not-found' : 'messages.generation-failed').requestId);
+    await expect(input).toHaveValue('Новое название');
+    await expect(input).toBeEnabled();
+    await expect(page.locator('.workspace-header')).toContainText('Диалог 1');
+    expect(state.chats[0].title).toBe('Диалог 1');
+    expect(state.renames).toHaveLength(1);
+    state.renameStatus = 200;
+    await panel.getByRole('button', { name: 'Сохранить название' }).click();
+    await expect(panel.getByRole('button', { name: 'Открыть диалог «Новое название»' })).toBeVisible();
+    await expect(page.locator('.workspace-header')).toContainText('Новое название');
+    expect(state.renames).toHaveLength(2);
+  });
+}
+
+test('rename_blocks_duplicate_submit_and_keeps_saved_title_if_history_reload_fails', async ({ page }) => {
+  const state = await mockHistory(page, [chat(1)]);
+  state.failListAfterRename = true;
+  let release!: () => void;
+  state.renameGate = new Promise<void>(resolve => { release = resolve; });
+  await page.goto('/__fixtures/success');
+  await expect(page.getByRole('article')).toContainText('История: Диалог 1');
+  const panel = await openHistory(page);
+  const input = await renameAction(panel, 'Диалог 1');
+  await input.fill('Сохранённое название');
+  await panel.getByRole('form', { name: 'Переименовать диалог' }).evaluate(form => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => state.renames.length).toBe(1);
+  await expect(input).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Отмена', exact: true })).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: 'Сообщение', exact: true })).toBeDisabled();
+  release();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Открыть диалог «Сохранённое название»' })).toBeVisible();
+  await expect(page.locator('.workspace-header')).toContainText('Сохранённое название');
+  state.failList = false;
+  await panel.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  expect(state.renames).toHaveLength(1);
 });

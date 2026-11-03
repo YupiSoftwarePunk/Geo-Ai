@@ -142,6 +142,12 @@ export type DependencyHealthResponse = {
   "status": string;
 };
 
+export type DocumentAdministrationResponse = {
+  "document": DocumentResponse;
+  "access": AccessPolicy;
+  "knowledgeSourceIds": Array<string>;
+};
+
 export type DocumentLinkResponse = {
   "documentId": string;
   "fileName": string;
@@ -223,6 +229,12 @@ export type QueryResponse = {
   "documentLinks": Array<DocumentLinkResponse>;
 };
 
+export type RegisterDocumentRequest = {
+  "sourceFileId": string;
+  "knowledgeSourceIds": Array<string>;
+  "access": AccessPolicy;
+};
+
 export type RenameChatRequest = {
   "title": string;
 };
@@ -260,6 +272,12 @@ export type SaveKnowledgeSourceRequest = {
   "access": AccessPolicy;
 };
 
+export type SaveSystemSettingsRequest = {
+  "maxFileSizeBytes": null | number | string;
+  "modelTimeoutSeconds": null | number | string;
+  "maxConcurrentJobs": null | number | string;
+};
+
 export type SendAgentMessageRequest = {
   "prompt": string;
   "useDocuments"?: boolean;
@@ -269,6 +287,13 @@ export type SendChatMessageRequest = {
   "prompt": string;
   "useDocuments"?: boolean;
   "contextTokens"?: null | number | string;
+};
+
+export type ServerDocumentFileResponse = {
+  "sourceFileId": string;
+  "fileName": string;
+  "sizeBytes": number;
+  "modifiedAtUtc": string;
 };
 
 export type ServiceInfoResponse = {
@@ -289,6 +314,14 @@ export type SetDocumentAccessRequest = {
   "access": AccessPolicy;
 };
 
+export type SetDocumentEnabledRequest = {
+  "isEnabled": boolean;
+};
+
+export type SetDocumentSourcesRequest = {
+  "knowledgeSourceIds": Array<string>;
+};
+
 export type SetGroupMembersRequest = {
   "userIds": Array<string>;
 };
@@ -303,6 +336,21 @@ export type SetUserDepartmentsRequest = {
 
 export type SetUserRoleRequest = {
   "roleId": string;
+};
+
+export type SystemSettingsResponse = {
+  "maxFileSizeBytes": null | number;
+  "modelTimeoutSeconds": null | number;
+  "maxConcurrentJobs": null | number;
+};
+
+export type SystemStatusResponse = {
+  "backend": string;
+  "model": string;
+  "postgres": string;
+  "qdrant": string;
+  "queuedJobs": null | number;
+  "processingJobs": null | number;
 };
 
 export type UpdateKnowledgeSourceRequest = {

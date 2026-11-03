@@ -16,19 +16,21 @@ const pageSize = 20;
 function ChatActions({
   chat,
   disabled,
+  onRename,
   onDelete,
 }: {
   chat: ChatSummaryResponse;
   disabled: boolean;
+  onRename: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const deleteButton = useRef<HTMLButtonElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    deleteButton.current?.focus();
+    renameButton.current?.focus();
     const dismiss = (event: PointerEvent) => {
       if (!container.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -66,18 +68,16 @@ function ChatActions({
           className="chat-actions-menu"
         >
           <button
+            ref={renameButton}
             type="button"
             role="menuitem"
-            disabled
-            title="Переименование пока недоступно для этих диалогов."
             aria-label={`Переименовать диалог «${chat.title}»`}
+            onClick={onRename}
           >
             <Pencil size={15} aria-hidden="true" />
             Переименовать
           </button>
-          <small>Переименование пока недоступно для этих диалогов.</small>
           <button
-            ref={deleteButton}
             type="button"
             role="menuitem"
             className="text-red-700"
@@ -122,6 +122,9 @@ export function OwnChatHistory({
   const [actionError, setActionError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<ChatSummaryResponse>();
+  const [pendingRename, setPendingRename] = useState<ChatSummaryResponse>();
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const lifetime = useRef(new AbortController());
   const offset = offsets.at(-1)!;
@@ -139,9 +142,9 @@ export function OwnChatHistory({
   }, []);
 
   useEffect(() => {
-    onConfirmingChange(!!pendingDelete);
+    onConfirmingChange(!!pendingDelete || !!pendingRename);
     return () => onConfirmingChange(false);
-  }, [pendingDelete, onConfirmingChange]);
+  }, [pendingDelete, pendingRename, onConfirmingChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -198,6 +201,31 @@ export function OwnChatHistory({
     }
   };
 
+  const renameChat = async () => {
+    const title = renameTitle.trim();
+    if (!pendingRename || !title || renameTitle.length > 200 || mutation.current || disabled) return;
+    mutation.current = true;
+    setRenaming(true);
+    setActionError("");
+    try {
+      const saved = await chatsApi.rename(pendingRename.id, { title },
+        AbortSignal.any([lifetime.current.signal, AbortSignal.timeout(15_000)]));
+      if (lifetime.current.signal.aborted) return;
+      setChats(current => current.map(chat => chat.id === saved.id ? { ...chat, ...saved } : chat));
+      if (saved.id === activeChatId) onActiveChat(saved);
+      setPendingRename(undefined);
+      // Renaming updates updatedAtUtc, so reload the first page in server order.
+      setLoading(true);
+      setOffsets([0]);
+      setAttempt(current => current + 1);
+    } catch (error) {
+      if (!lifetime.current.signal.aborted) setActionError(apiErrorText(error));
+    } finally {
+      mutation.current = false;
+      setRenaming(false);
+    }
+  };
+
   return (
     <aside
       id="own-chat-history"
@@ -213,7 +241,7 @@ export function OwnChatHistory({
         <div className="new-chat-row">
           <button
             type="button"
-            disabled={disabled || !!pendingDelete}
+            disabled={disabled || !!pendingDelete || !!pendingRename}
             aria-current={!activeChatId ? "true" : undefined}
             onClick={onNew}
           >
@@ -221,7 +249,24 @@ export function OwnChatHistory({
             <span>Новый диалог</span>
           </button>
         </div>
-        {pendingDelete ? (
+        {pendingRename ? (
+          <form aria-labelledby="rename-chat-title" className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 [overflow-wrap:anywhere]"
+            onSubmit={event => { event.preventDefault(); void renameChat(); }}>
+            <h3 id="rename-chat-title" className="font-bold">Переименовать диалог</h3>
+            <label className="flex min-w-0 flex-col gap-2 text-sm">Название диалога
+              <input autoFocus required maxLength={200} value={renameTitle} disabled={renaming}
+                onChange={event => setRenameTitle(event.target.value)} className="app-select min-w-0 w-full" />
+            </label>
+            <p className="text-xs text-(--muted)">До 200 символов.</p>
+            {actionError && <ErrorState message={actionError} />}
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" disabled={renaming || disabled || !renameTitle.trim() || renameTitle.length > 200}
+                className="primary-button min-w-0 max-w-full">{renaming ? "Сохранение…" : "Сохранить название"}</button>
+              <button type="button" disabled={renaming} className="text-sm underline"
+                onClick={() => { setPendingRename(undefined); setActionError(""); }}>Отмена</button>
+            </div>
+          </form>
+        ) : pendingDelete ? (
           <section
             aria-labelledby="delete-chat-title"
             className="flex flex-col gap-4 p-5 "
@@ -287,7 +332,6 @@ export function OwnChatHistory({
               className="min-h-0 flex-1 overflow-y-auto p-5"
             >
               {!loading &&
-                !loadError &&
                 chats.map((chat) => (
                   <li key={chat.id} className="chat-history-entry">
                     <button
@@ -308,6 +352,11 @@ export function OwnChatHistory({
                     <ChatActions
                       chat={chat}
                       disabled={disabled}
+                      onRename={() => {
+                        setPendingRename(chat);
+                        setRenameTitle(chat.title);
+                        setActionError("");
+                      }}
                       onDelete={() => {
                         setPendingDelete(chat);
                         setActionError("");

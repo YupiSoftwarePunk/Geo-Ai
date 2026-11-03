@@ -8,6 +8,7 @@ import type {
   CreateChatRequest,
   GetMessagesParams,
   ListChatsParams,
+  RenameChatRequest,
   SendChatMessageRequest,
 } from "./types";
 
@@ -40,6 +41,11 @@ export const chatsApi = {
 
   async get(chatId: string, signal?: AbortSignal) {
     const { data } = await apiClient.get<ChatDetailResponse>(chatPath(chatId), { signal });
+    return data;
+  },
+
+  async rename(chatId: string, request: RenameChatRequest, signal?: AbortSignal) {
+    const { data } = await apiClient.patch<ChatDetailResponse>(chatPath(chatId), request, { signal });
     return data;
   },
 
