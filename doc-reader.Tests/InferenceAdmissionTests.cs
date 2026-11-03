@@ -203,10 +203,16 @@ public sealed class InferenceAdmissionTests
         var clock = new ManualInferenceClock();
         using var executor = new InferenceExecutor(new(2, 1, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)), clock);
         var entered = Signal();
+        var release = Signal();
         var state = new State();
         var generator = new Generator
         {
-            OnStream = async (_, token) => { entered.TrySetResult(); await Task.Delay(Timeout.Infinite, token); }
+            OnStream = async (_, token) =>
+            {
+                entered.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, token); }
+                finally { await release.Task; }
+            }
         };
         var service = new ChatService(state, generator, new(12), PaginationOptions.Default,
             NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
@@ -218,9 +224,16 @@ public sealed class InferenceAdmissionTests
         var third = Send(); // Waits in the bounded global queue.
         await Assert.ThrowsAsync<InferenceOverloadedException>(Send);
         Assert.Equal(1, executor.QueuedRequests);
-        clock.Advance(TimeSpan.FromSeconds(11));
-        foreach (var request in new[] { first, second, third })
-            await Assert.ThrowsAsync<InferenceTimeoutException>(() => request);
+        try
+        {
+            // Keep the lock until all manual timer callbacks have canceled its waiters.
+            // Releasing it between callbacks makes the assertion depend on thread scheduling.
+            clock.Advance(TimeSpan.FromSeconds(11));
+            foreach (var request in new[] { second, third })
+                await Assert.ThrowsAsync<InferenceTimeoutException>(() => request);
+        }
+        finally { release.TrySetResult(); }
+        await Assert.ThrowsAsync<InferenceTimeoutException>(() => first);
         Assert.Equal(1, generator.Calls);
         Assert.DoesNotContain(state.Messages, message => message.Status == ChatMessageStatus.Pending);
         Assert.Equal(1, await executor.ExecuteAsync(_ => Task.FromResult(1), default));

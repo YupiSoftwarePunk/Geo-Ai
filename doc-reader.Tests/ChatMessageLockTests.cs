@@ -3,6 +3,11 @@ using Xunit;
 
 namespace doc_reader.Tests;
 
+[CollectionDefinition("Chat message lock scheduling", DisableParallelization = true)]
+public sealed class ChatMessageLockSchedulingCollection { }
+
+// Isolate the stress test's scheduler budget from unrelated concurrent test collections.
+[Collection("Chat message lock scheduling")]
 public sealed class ChatMessageLockTests
 {
     [Fact]
