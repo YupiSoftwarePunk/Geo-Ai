@@ -11,6 +11,7 @@ public static class ApiErrors
     public sealed record Definition(int Status, string Code, string Title);
 
     public static readonly Definition InvalidRequest = new(400, "invalid_request", "Некорректный запрос.");
+    public static readonly Definition DocumentTooLarge = new(413, "document_too_large", "Документ превышает настроенный размер.");
     public static readonly Definition InvalidSourceFile = new(400, "invalid_source_file", "Выберите файл из серверного каталога. Неверный идентификатор файла.");
     public static readonly Definition SourceFileChanged = new(409, "source_file_changed", "Файл изменился после выбора. Обновите каталог и выберите его снова.");
     public static readonly Definition DocumentAlreadyRegistered = new(409, "document_already_registered", "Этот путь файла уже зарегистрирован. Используйте существующий документ.");

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace doc_reader.Infrastructure.Persistence;
 
-public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJobStore
+public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSettings? settings = null, doc_reader.Infrastructure.Configuration.BackendOptions? options = null) : IProcessingJobStore
 {
     private static readonly string[] ManagerRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ManageAssignedKnowledge)).ToArray();
 
@@ -105,11 +105,16 @@ public sealed class EfProcessingJobStore(ChatDbContext database) : IProcessingJo
         if (!await CanManageAsync(job.RequestedByUserId, job.DocumentId, job.KnowledgeSourceId, token))
             job.Finish(ProcessingFailure.AccessRevoked, [], null, DateTime.UtcNow);
         else if (!Matches(job, document)) job.Finish(ProcessingFailure.DocumentChanged, [], null, DateTime.UtcNow);
-        else job.Start(Guid.NewGuid(), DateTime.UtcNow);
+        else
+        {
+            var current = settings is null ? null : await settings.ReadAsync(token);
+            var timeout = current?.ModelTimeoutSeconds is int seconds ? TimeSpan.FromSeconds(seconds) : options?.InferenceRequests.RequestTimeout ?? TimeSpan.FromSeconds(600);
+            job.Start(Guid.NewGuid(), DateTime.UtcNow); job.DeadlineAtUtc = job.StartedAtUtc + timeout;
+        }
         AddAudit(job, null, job.Status == ProcessingJobState.Processing ? "processing_job.started" : "processing_job.failed", "job-" + Guid.NewGuid().ToString("N"));
         await database.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
-        return job.Status == ProcessingJobState.Processing ? new(job.Id, job.ClaimToken!.Value, job.DocumentId, job.ContentHash, job.ExtractionKey) : null;
+        return job.Status == ProcessingJobState.Processing ? new(job.Id, job.ClaimToken!.Value, job.DocumentId, job.ContentHash, job.ExtractionKey, job.DeadlineAtUtc) : null;
     }
 
     public async Task<ProcessingJob> CompleteAsync(ProcessingJobClaim claim, ProcessingFailure? failure, IReadOnlyList<ProcessingWarning> warnings,

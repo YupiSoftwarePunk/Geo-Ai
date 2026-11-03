@@ -1,0 +1,124 @@
+using System.Net;
+using System.Net.Http.Json;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.DTO.Administration;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Services;
+using doc_reader.Domain.Entities;
+using doc_reader.Infrastructure.Authentication;
+using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Documents;
+using doc_reader.Infrastructure.Hosting;
+using doc_reader.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Xunit;
+using Database = doc_reader.Tests.PostgresIdentityMigrationTests.IsolatedDatabase;
+using Host = doc_reader.Tests.ApiErrorHttpTests.TestHost;
+namespace doc_reader.Tests;
+
+[Trait("Category", "PostgreSQL")]
+public sealed class PostgresSystemAdministrationTests
+{
+    [PostgreSqlFact]
+    public async Task SettingsPersistApplyToDownloadsAndProtectRollback()
+    {
+        await using var f = await Fixture.Start();
+        using var saved = await f.Save(4, 10, 2); Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        await using (var scope = f.Host.Services.CreateAsyncScope()) Assert.Equal(new SystemSettingsResponse(4, 10, 2), await scope.ServiceProvider.GetRequiredService<IRuntimeSettings>().ReadAsync(default));
+        using var tooLarge = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download");
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
+        using var noOp = await f.Save(4, 10, 2); Assert.Equal(HttpStatusCode.OK, noOp.StatusCode);
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Single(await db.AuditEvents.Where(item => item.Action == "system_settings.updated").ToArrayAsync());
+            var failure = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync("20261102122212_ChatMessageIdempotency"));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
+            Assert.Equal(4, (await db.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes);
+        }
+        using var clear = await f.Save(null, null, null); Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        using var download = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download"); Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        await using var second = await Fixture.StartHost(f.Database);
+        using var login = await second.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"settings-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using var get = await second.SendAsync(HttpMethod.Get, "/api/admin/settings");
+        Assert.Equal(new SystemSettingsResponse(null, null, null), await get.Content.ReadFromJsonAsync<SystemSettingsResponse>());
+    }
+
+    [PostgreSqlFact]
+    public async Task AuditFailureRollsBackSettingsAndRoleIsRechecked()
+    {
+        await using var f = await Fixture.Start();
+        await using (var db = f.Database.CreateContext()) await db.Database.ExecuteSqlRawAsync("ALTER TABLE audit_events ADD CONSTRAINT deny_settings CHECK (\"Action\" <> 'system_settings.updated') NOT VALID");
+        using var failed = await f.Save(4, null, null); Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.DoesNotContain("deny_settings", await failed.Content.ReadAsStringAsync());
+        await using (var db = f.Database.CreateContext())
+        { Assert.Null((await db.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes); await db.Users.Where(user => user.Id == f.Admin.Id).ExecuteUpdateAsync(update => update.SetProperty(user => user.Role, "user")); }
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => scope.ServiceProvider.GetRequiredService<ISystemAdministrationStore>().GetAsync(f.Admin.Id, default));
+    }
+
+    [PostgreSqlFact]
+    public async Task WorkerConcurrencyChangesLiveWithoutInterruptingRunningJobs()
+    {
+        await using var f = await Fixture.Start();
+        await using (var scope = f.Host.Services.CreateAsyncScope()) foreach (var doc in f.Docs)
+                await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>().EnqueueAsync(f.Admin.Id, doc.Id, f.Source.Id, null, "settings-jobs", default);
+        var probe = (IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>();
+        using var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        await worker.StartAsync(default);
+        try
+        {
+            await probe.First.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.Equal(1, probe.Active);
+            using var increase = await f.Save(null, null, 2); Assert.Equal(HttpStatusCode.OK, increase.StatusCode);
+            await probe.Second.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.Equal(2, probe.Active);
+            using var status = await f.Host.SendAsync(HttpMethod.Get, "/api/admin/status");
+            var counts = (await status.Content.ReadFromJsonAsync<SystemStatusResponse>())!; Assert.Equal(2, counts.ProcessingJobs); Assert.Equal(0, counts.QueuedJobs);
+            using var decrease = await f.Save(null, null, 1); Assert.Equal(HttpStatusCode.OK, decrease.StatusCode); Assert.Equal(2, probe.Active);
+            probe.Release.TrySetResult();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (true) { await using var db = f.Database.CreateContext(); if (await db.ProcessingJobs.AllAsync(job => job.Status == ProcessingJobState.Succeeded, timeout.Token)) break; await Task.Delay(25, timeout.Token); }
+        }
+        finally { probe.Release.TrySetResult(); await worker.StopAsync(default); }
+    }
+
+    private sealed class Fixture(Database database, Host host, AppUser admin, KnowledgeSource source, Document[] docs) : IAsyncDisposable
+    {
+        internal Database Database => database; internal Host Host => host; internal AppUser Admin => admin;
+        internal KnowledgeSource Source => source; internal Document[] Docs => docs;
+        internal BackendOptions Options => host.Services.GetRequiredService<BackendOptions>();
+        internal static Task<Host> StartHost(Database database) => Host.StartAsync(configureServices: services =>
+        { services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>(); services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>(); services.AddScoped<ISystemAdministrationStore, EfSystemAdministrationStore>(); services.AddSingleton<IRuntimeSettings, RuntimeSettings>(); services.AddSingleton<IDocumentIndex, IndexProbe>(); });
+        internal static async Task<Fixture> Start()
+        {
+            var database = await Database.CreateAsync();
+            try
+            {
+                var admin = new AppUser { Username = "admin", NormalizedUsername = "ADMIN", Role = "admin" }; admin.PasswordHash = new UserPasswordHasher().Hash(admin, "settings-test-password");
+                var source = new KnowledgeSource { Name = "source", UpdatedByUserId = admin.Id };
+                await using (var db = database.CreateContext()) { await db.Database.MigrateAsync(); db.AddRange(admin, source); db.KnowledgeSourceUserAccess.Add(new() { KnowledgeSourceId = source.Id, UserId = admin.Id }); await db.SaveChangesAsync(); }
+                var host = await StartHost(database); var docs = new List<Document>();
+                for (var i = 0; i < 2; i++)
+                {
+                    var name = i + ".txt"; var options = host.Services.GetRequiredService<BackendOptions>(); await File.WriteAllTextAsync(Path.Combine(options.Storage.DocumentRoot, name), "DOCUMENT_CONTENT");
+                    await using var db = database.CreateContext(); docs.Add(await new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(options)).RegisterAsync(admin.Id, admin.Id, name, [], [], "settings-seed", default, [source.Id]));
+                }
+                using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"settings-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+                return new(database, host, admin, source, docs.ToArray());
+            }
+            catch { await database.DisposeAsync(); throw; }
+        }
+        internal Task<HttpResponseMessage> Save(long? size, int? timeout, int? jobs) => host.SendAsync(HttpMethod.Put, "/api/admin/settings", System.Text.Json.JsonSerializer.Serialize(new { maxFileSizeBytes = size, modelTimeoutSeconds = timeout, maxConcurrentJobs = jobs }));
+        public async ValueTask DisposeAsync() { await host.DisposeAsync(); await database.DisposeAsync(); }
+    }
+    private sealed class IndexProbe : IDocumentIndex
+    {
+        internal int Active; internal TaskCompletionSource First = new(TaskCreationOptions.RunContinuationsAsynchronously), Second = new(TaskCreationOptions.RunContinuationsAsynchronously), Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<int> IndexAsync(doc_reader.Application.Models.SourceDocument document, Func<CancellationToken, Task> validate, CancellationToken token)
+        { var active = Interlocked.Increment(ref Active); if (active == 1) First.TrySetResult(); if (active == 2) Second.TrySetResult(); try { await Release.Task.WaitAsync(token); await validate(token); return document.Fragments!.Count; } finally { Interlocked.Decrement(ref Active); } }
+        public Task RemoveAsync(Guid id, Func<CancellationToken, Task> validate, CancellationToken token) => Task.CompletedTask;
+    }
+}

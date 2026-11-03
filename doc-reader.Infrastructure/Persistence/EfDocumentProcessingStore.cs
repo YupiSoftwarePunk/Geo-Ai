@@ -75,7 +75,8 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
     public async Task RecoverExpiredAsync(DateTime cutoff, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        var expired = await database.ProcessingJobs.FromSqlInterpolated($"SELECT * FROM processing_jobs WHERE \"Status\" = 'Processing' AND \"StartedAtUtc\" < {cutoff} FOR UPDATE SKIP LOCKED").ToArrayAsync(token);
+        var now = DateTime.UtcNow;
+        var expired = await database.ProcessingJobs.FromSqlInterpolated($"SELECT * FROM processing_jobs WHERE \"Status\" = 'Processing' AND ((\"DeadlineAtUtc\" IS NOT NULL AND \"DeadlineAtUtc\" < {now}) OR (\"DeadlineAtUtc\" IS NULL AND \"StartedAtUtc\" < {cutoff})) FOR UPDATE SKIP LOCKED").ToArrayAsync(token);
         foreach (var job in expired)
         {
             await database.Entry(job).ReloadAsync(token);

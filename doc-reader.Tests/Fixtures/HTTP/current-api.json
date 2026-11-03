@@ -1600,6 +1600,103 @@
       }
     },
     {
+      "id": "system.settings",
+      "precondition": "admin-default-overrides",
+      "routeTemplate": "/api/admin/settings",
+      "operationId": "AdminSettings_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/settings",
+        "headers": {
+          "X-Request-ID": "fixture-system-settings",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-system-settings",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "maxFileSizeBytes": null,
+          "modelTimeoutSeconds": null,
+          "maxConcurrentJobs": null
+        }
+      }
+    },
+    {
+      "id": "system.settings.invalid",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/settings",
+      "operationId": "AdminSettings_Update",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/settings",
+        "headers": {
+          "X-Request-ID": "fixture-system-settings-invalid",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-system-settings-invalid",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-system-settings-invalid",
+          "errors": {
+            "body": [
+              "Недопустимое значение поля."
+            ],
+            "request": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "system.status",
+      "precondition": "admin-controlled-health",
+      "routeTemplate": "/api/admin/status",
+      "operationId": "AdminStatus_Get",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/status",
+        "headers": {
+          "X-Request-ID": "fixture-system-status",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "X-Request-ID": "fixture-system-status",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "backend": "healthy",
+          "model": "unknown",
+          "postgres": "unknown",
+          "qdrant": "unknown",
+          "queuedJobs": 0,
+          "processingJobs": 0
+        }
+      }
+    },
+    {
       "id": "documents.admin.not-found",
       "precondition": "admin",
       "routeTemplate": "/api/admin/documents/{documentId}",

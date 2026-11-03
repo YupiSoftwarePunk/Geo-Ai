@@ -7,7 +7,7 @@ using doc_reader.Infrastructure.Configuration;
 
 namespace doc_reader.Infrastructure.Documents;
 
-public sealed class DocumentContentReader(BackendOptions options) : IDocumentContentReader
+public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettings? settings = null) : IDocumentContentReader
 {
     public async Task<DocumentContentSnapshot> ReadAsync(string relativePath, CancellationToken token)
     {
@@ -16,7 +16,7 @@ public sealed class DocumentContentReader(BackendOptions options) : IDocumentCon
         {
             // Extraction and hashing consume the same immutable byte snapshot.
             var modified = File.GetLastWriteTimeUtc(path);
-            var bytes = await File.ReadAllBytesAsync(path, token);
+            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token);
             if (modified != File.GetLastWriteTimeUtc(path)) throw new InvalidOperationException("The document changed during reading.");
             var extension = Path.GetExtension(path).ToLowerInvariant();
             var sections = DocumentLoader.ExtractSections(bytes, extension, token);
@@ -28,7 +28,7 @@ public sealed class DocumentContentReader(BackendOptions options) : IDocumentCon
                 .Select(chunk => new DocumentFragmentSnapshot(chunk, section.Page, section.Section))).ToArray();
             return new(text, hash, Path.GetFileName(path), MediaType(extension), bytes.LongLength, modified, extractionKey, fragments);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException)
+        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException)
         {
             throw new InvalidOperationException("The registered document could not be read. Check the document storage and format.");
         }

@@ -32,6 +32,9 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
     {
         var claim = await jobs.ClaimNextAsync(token);
         if (claim is null) return false;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (claim.DeadlineAtUtc.HasValue) deadline.CancelAfter(TimeSpan.FromTicks(Math.Max(0, (claim.DeadlineAtUtc.Value - DateTime.UtcNow).Ticks)));
+        token = deadline.Token;
         ProcessingFailure? failure = null; int? count = null;
         try
         {
@@ -46,6 +49,7 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         catch (DocumentFileChangedException) { failure = ProcessingFailure.DocumentChanged; }
         catch (DocumentIndexException error) { failure = error.Failure; }
         catch (InvalidOperationException) { failure = ProcessingFailure.ExtractionFailed; }
+        catch (DocumentTooLargeException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (Exception) { failure = ProcessingFailure.ProcessingFailed; }
         // Also finish cancellation/shutdown; a crashed process is recovered by the expiry sweep.
         await jobs.CompleteAsync(claim, failure, [], count, claim.ContentHash, claim.ExtractionKey, CancellationToken.None);

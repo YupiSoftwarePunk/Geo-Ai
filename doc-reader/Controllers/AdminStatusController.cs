@@ -1,4 +1,5 @@
-using doc_reader.Api.Fixtures;
+using doc_reader.Application.Services;
+using doc_reader.Application.Contracts;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Administration;
 using Microsoft.AspNetCore.Authorization;
@@ -7,14 +8,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace doc_reader.Api.Controllers;
 
 [ApiController]
-[ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageSettings)]
 [Route("api/admin/status")]
-public sealed class AdminStatusController(ApiFixtureResponses fixtures) : ControllerBase
+public sealed class AdminStatusController(SystemAdministrationService service, ICurrentUser user) : ControllerBase
 {
     [HttpGet]
-    [FixtureEndpoint("AdminStatus_Get")]
-    [EndpointSummary("Заглушка: AdminStatus Get")]
+    [EndpointSummary("Проверить зависимости и получить счётчики очереди")]
     [ProducesResponseType<SystemStatusResponse>(200)]
-    public IActionResult Get() => fixtures.Respond(HttpContext);
+    public async Task<IActionResult> Get(CancellationToken token) => Ok(await service.StatusAsync(user.UserId, token));
 }

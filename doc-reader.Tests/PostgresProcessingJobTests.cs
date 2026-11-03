@@ -154,8 +154,9 @@ public sealed class PostgresProcessingJobTests
         await check.Database.MigrateAsync();
         var error = await Assert.ThrowsAsync<PostgresException>(() => check.GetService<IMigrator>().MigrateAsync(Previous));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
-        Assert.Equal(job.Id, (await check.ProcessingJobs.SingleAsync()).Id);
         Assert.Equal(9, (await check.Database.GetAppliedMigrationsAsync()).Count());
+        await check.Database.MigrateAsync(); // Restore the current model before querying its newly added columns.
+        Assert.Equal(job.Id, (await check.ProcessingJobs.SingleAsync()).Id);
         // FK SET NULL is permitted without erasing the historical request or audit event.
         await check.Users.Where(user => user.Id == fixture.Manager.Id).ExecuteDeleteAsync();
         Assert.Null((await check.ProcessingJobs.AsNoTracking().SingleAsync()).RequestedByUserId);

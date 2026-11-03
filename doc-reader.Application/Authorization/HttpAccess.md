@@ -30,8 +30,8 @@
 | GET | `/api/admin/knowledge-sources/{sourceId}` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | GET | `/api/admin/knowledge-sources` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | GET | `/api/admin/roles` | real | admin | Admin; чтение справочника ролей без изменения полномочий |
-| GET | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
-| GET | `/api/admin/status` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| GET | `/api/admin/settings` | real | admin | Только admin; актуальная роль, singleton настроек, атомарное сохранение и аудит |
+| GET | `/api/admin/status` | real | admin | Только admin; повторная проверка роли, безопасные health-статусы и реальные счётчики очереди |
 | GET | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/agent-chats/{chatId}/export` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | GET | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
@@ -85,7 +85,7 @@
 | PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | PUT | `/api/admin/knowledge-sources/{sourceId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/knowledge-sources/{sourceId}` | real | knowledge_admin, admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
-| PUT | `/api/admin/settings` | fixture | admin | Объект не проверяется; синтетическая фикстура |
+| PUT | `/api/admin/settings` | real | admin | Только admin; актуальная роль, singleton настроек, атомарное сохранение и аудит |
 | PUT | `/api/admin/users/{userId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/users/{userId}/role` | real | admin | Admin; валидация объектов и атомарный аудит |
 

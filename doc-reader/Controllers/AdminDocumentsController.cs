@@ -39,6 +39,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
     [Authorize(Roles = SystemRoles.SystemAdmin)]
     [EndpointSummary("Зарегистрировать выбранный серверный файл и его ACL")]
     [ProducesResponseType<DocumentAdministrationResponse>(201)]
+    [ProducesResponseType<ApiErrorResponse>(413)]
     [ProducesResponseType<ApiErrorResponse>(409)]
     [ProducesResponseType<ApiErrorResponse>(503)]
     public async Task<IActionResult> Register(RegisterDocumentRequest request, CancellationToken token)
@@ -52,6 +53,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         catch (doc_reader.Application.Exceptions.DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.SourceFileChanged); }
         catch (doc_reader.Application.Exceptions.DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
         catch (doc_reader.Application.Exceptions.NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
         catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsDocumentAlreadyRegistered(error))
         { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentAlreadyRegistered); }
         catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsReferenceConflict(error))
@@ -111,6 +113,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
     [ApiExplorerSettings(GroupName = "v1")]
     [EndpointSummary("Обновить снимок документа и поставить индексацию в очередь")]
     [ProducesResponseType<ProcessingJobResponse>(202)]
+    [ProducesResponseType<ApiErrorResponse>(413)]
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(409)]
     [ProducesResponseType<ApiErrorResponse>(503)]
@@ -127,6 +130,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
         catch (DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
         catch (NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
         catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)
         { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
     }

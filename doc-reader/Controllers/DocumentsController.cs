@@ -42,6 +42,7 @@ public sealed class DocumentsController(DocumentCatalogService documents, Docume
     [HttpGet("{documentId}/download")]
     [EndpointSummary("Скачать доступный зарегистрированный документ")]
     [ProducesResponseType<byte[]>(200, "application/octet-stream")]
+    [ProducesResponseType<ApiErrorResponse>(413)]
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(503)]
     public async Task<IActionResult> Download([NotEmptyGuid] Guid documentId, CancellationToken token)
@@ -57,5 +58,6 @@ public sealed class DocumentsController(DocumentCatalogService documents, Docume
         {
             return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable);
         }
+        catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
     }
 }

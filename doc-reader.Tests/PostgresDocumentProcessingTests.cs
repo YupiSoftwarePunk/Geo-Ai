@@ -98,7 +98,11 @@ public sealed class PostgresDocumentProcessingTests
     {
         await using var f = await Fixture.Start(); using var response = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         await using var scope = f.Host.Services.CreateAsyncScope();
-        var jobs = scope.ServiceProvider.GetRequiredService<IProcessingJobStore>(); var claim = (await jobs.ClaimNextAsync(default))!;
+        await using var claimingDatabase = f.Database.CreateContext();
+        var jobs = new EfProcessingJobStore(claimingDatabase, new SystemAdministrationTests.Mutable { Value = new(null, 1, null) });
+        var claim = (await jobs.ClaimNextAsync(default))!;
+        await f.Database.AssertDatabaseErrorAsync(db => db.ProcessingJobs.ExecuteUpdateAsync(update => update.SetProperty(job => job.DeadlineAtUtc, DateTime.UtcNow.AddSeconds(-1))), Npgsql.PostgresErrorCodes.CheckViolation);
+        await Task.Delay(TimeSpan.FromSeconds(1.1));
         await scope.ServiceProvider.GetRequiredService<IDocumentProcessingStore>().RecoverExpiredAsync(DateTime.UtcNow.AddSeconds(1), default);
         var result = await jobs.CompleteAsync(claim, null, [], 1, claim.ContentHash, claim.ExtractionKey, default);
         Assert.Equal(ProcessingJobState.Failed, result.Status); Assert.Equal(ProcessingFailure.ProcessingFailed, result.Failure);
