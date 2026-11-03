@@ -1831,3 +1831,21 @@ dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --n
 Настоящая модель не вызывалась. Рабочие БД/контейнеры и frontend не изменялись;
 пересборка рабочего приложения и демонстрация развёрнутой версии остаются
 отдельными операциями. Архитектура, DTO и маршруты в этом шаге не менялись.
+
+## BE-09: исходный аудит и рабочее ТЗ — 03.11.2026
+
+[План](../doc-reader.Application/Services/AgentConfiguration.md): четыре последовательных
+шага с остановкой на ревью. Прочитан раздел 4 полного ТЗ v1.0; проверены Domain/DTO,
+AdminAgentsController/AgentsController, AgentConfigurationService, AgentSchema,
+EfAgentConfigurationStore, создание/исполнение диалога и повторные проверки активности.
+CRUD, версии, автор/дата и аудит уже существуют. Новая реализация не создавалась;
+наличие кода не объявляется окончательной приёмкой BE-09.
+
+```powershell
+dotnet test doc-reader.Tests/doc-reader.Tests.csproj --configuration Release --no-build --no-restore --nologo --filter 'FullyQualifiedName~AgentConfigurationValidationTests' --logger 'trx;LogFileName=be09-baseline.trx'
+```
+
+Результат: 13 успешно, 0 ошибок/пропусков. Это проверка существующего Release-бинарника
+после BE-08; production-код и тесты в этом шаге не менялись. PostgreSQL, настоящий runtime
+и рабочий контейнер заново не проверялись. Следующий шаг — валидация/полнота конфигураций,
+история и атомарность; далее сквозное применение изменений и отключение через HTTP.
