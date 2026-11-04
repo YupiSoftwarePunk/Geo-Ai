@@ -32,7 +32,7 @@ public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary libr
         var answer = await answers.AnswerInConversationAsync(prompt, [], true, documents, cancellationToken: token, validateAccess: Validate);
         await Validate(token);
         if (answer.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
-        return new QueryResponse(answer.Answer, true, documents.Count, answer.Sources.Select(DocumentLinks.DisplayName).ToArray())
+        return new QueryResponse(answer.Answer, answer.UsedDocuments, answer.DocumentsSearched, answer.Sources.Select(DocumentLinks.DisplayName).ToArray())
         { DocumentLinks = DocumentLinks.FromSources(answer.Sources, documents) };
     }
 

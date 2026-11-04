@@ -93,7 +93,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
-        ConversationContextBuilder.Context prepared;
+        ConversationContextBuilder.Context? prepared;
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
@@ -114,6 +114,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             _indexGate.Release();
         }
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        if (prepared is null) return NoEvidenceAnswer;
         var answer = await GenerateConversationAnswerAsync(prepared, null, cancellationToken);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return answer;
@@ -184,45 +185,19 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
 
             var retrievalQuery = string.Join("\n", prepared.Messages.Skip(1)
                 .Select(turn => $"{turn.Role}: {turn.Content}"));
-            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
-            {
-                Model = _options.Model.EmbeddingModel,
-                Input = new List<string> { retrievalQuery },
-                Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
-            }, cancellationToken);
-
-            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var searchResult = await _qdrant.QueryAsync(
-                _options.Vector.Collection,
-                queryEmbedding.Embeddings[0].ToArray(),
-                filter: ScopeFilter(documents),
-                limit: (ulong)_options.Rag.SearchLimit,
-                payloadSelector: true,
-                cancellationToken: cancellationToken);
-
-            var allowedSources = documents.GroupBy(IndexKey).ToDictionary(group => group.Key, group => group.First().Source, StringComparer.Ordinal);
-            var retrieved = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && allowedSources.ContainsKey(key.StringValue)).Select(point =>
-            {
-                var source = allowedSources[point.Payload["document_key"].StringValue];
-                var text = point.Payload.TryGetValue("text", out var textValue)
-                    ? textValue.StringValue
-                    : string.Empty;
-                return (Source: source, Text: text);
-            }).ToArray();
-            if (retrieved.Length == 0)
-            {
-                _indexedCorpusHash = null;
-                throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
-            }
-            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            passages = retrieved.Select(item => new ConversationContextBuilder.Passage(item.Source, item.Text)).ToArray();
+            passages = await RetrievePassagesAsync(retrievalQuery, documents, cancellationToken, validateAccess);
         }
         finally
         {
             _indexGate.Release();
         }
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        if (passages.Length == 0)
+        {
+            if (onDelta is not null) await onDelta(NoEvidenceAnswer, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            return new ChatAnswer(NoEvidenceAnswer, false, documents.Count, Array.Empty<string>());
+        }
         prepared = BuildConversationContext(userQuestion, history, baseline, passages, contextTokens, settings);
         var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings, onDelta);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
@@ -346,12 +321,24 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     }
 
     // --- QUERY PHASE ---
-    private async Task<ConversationContextBuilder.Context> BuildIndexedContextAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
+    private const string NoEvidenceAnswer = "В доступных документах не найдено подтверждающих источников.";
+
+    private async Task<ConversationContextBuilder.Context?> BuildIndexedContextAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
+        var passages = await RetrievePassagesAsync(userQuestion, documents, cancellationToken, validateAccess);
+        return passages.Length == 0 ? null : BuildConversationContext(userQuestion, [],
+            "Answer using only the retrieved context. If unsupported, say you do not know. Cite source filenames. Explain clearly in Russian.",
+            passages, null, null);
+    }
+
+    private async Task<ConversationContextBuilder.Passage[]> RetrievePassagesAsync(string question, IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
+    {
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
             Model = _options.Model.EmbeddingModel,
-            Input = new List<string> { userQuestion },
+            Input = new List<string> { question },
             Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
         }, cancellationToken);
 
@@ -361,31 +348,45 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             queryEmbedding.Embeddings[0].ToArray(),
             filter: ScopeFilter(documents),
             limit: (ulong)_options.Rag.SearchLimit,
+            scoreThreshold: _options.Rag.MinScore,
             payloadSelector: true,
             cancellationToken: cancellationToken);
 
-        var keys = documents.Select(IndexKey).ToHashSet(StringComparer.Ordinal);
-        var scopedPoints = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && keys.Contains(key.StringValue)).ToArray();
-        if (scopedPoints.Length == 0)
+        var sources = documents.GroupBy(IndexKey).ToDictionary(group => group.Key, group => group.First().Source, StringComparer.Ordinal);
+        var scopedPoints = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && sources.ContainsKey(key.StringValue)).ToArray();
+        if ((searchResult.Count > 0 && scopedPoints.Length == 0) || scopedPoints.Any(point => !float.IsFinite(point.Score)))
+            throw IndexUnavailable();
+        var relevant = scopedPoints.Where(point => _options.Rag.MinScore is not { } minimum || point.Score >= minimum).ToArray();
+        if (relevant.Length == 0)
         {
-            _indexedCorpusHash = null;
-            throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
+            // A score threshold can produce an empty result with a healthy index.
+            // Verify each current authorized document version, without any score threshold.
+            foreach (var key in sources.Keys)
+            {
+                await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+                var filter = new Filter(); filter.Must.Add(Conditions.MatchKeyword("document_key", key));
+                if (await _qdrant.CountAsync(_options.Vector.Collection, filter, exact: true, cancellationToken: cancellationToken) == 0)
+                    throw IndexUnavailable();
+            }
         }
-        var passages = scopedPoints.Select(point =>
+        var passages = relevant.Select(point =>
         {
-            var source = point.Payload.TryGetValue("source", out var sourceValue)
-                ? sourceValue.StringValue
-                : "unknown document";
+            var source = sources[point.Payload["document_key"].StringValue];
             var text = point.Payload.TryGetValue("text", out var textValue)
                 ? textValue.StringValue
                 : string.Empty;
+            if (string.IsNullOrWhiteSpace(text)) throw IndexUnavailable();
             return new ConversationContextBuilder.Passage(source, text);
         }).ToArray();
 
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        return BuildConversationContext(userQuestion, [],
-            "Answer using only the retrieved context. If unsupported, say you do not know. Cite source filenames. Explain clearly in Russian.",
-            passages, null, null);
+        return passages;
+    }
+
+    private InvalidOperationException IndexUnavailable()
+    {
+        _indexedCorpusHash = null;
+        return new("The authorized document index version is unavailable. Retry the request.");
     }
 
     private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken)

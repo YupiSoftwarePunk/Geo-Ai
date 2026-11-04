@@ -36,7 +36,10 @@ public sealed record ModelOptions(string ChatModel, string EmbeddingModel, int C
     public int ContextOverheadTokens { get; init; } = 256;
 }
 public sealed record VectorOptions(string Collection, int Dimensions);
-public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages);
+public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages)
+{
+    public float? MinScore { get; init; }
+}
 
 public sealed record StorageOptions(string DocumentRoot, string KeyPath)
 {
@@ -136,7 +139,8 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
                 ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),
             new(chunkSize, overlap, ConfigurationValue.Integer(configuration, "EMBEDDING_BATCH_SIZE", 24, 1),
-                ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1)),
+                ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1))
+            { MinScore = ConfigurationValue.OptionalCosineScore(configuration, "RAG_SEARCH_MIN_SCORE") },
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
@@ -165,6 +169,15 @@ internal static class ConfigurationValue
         if (configuration[key] is not { } text) return fallback;
         if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value < min || value > max)
             throw Error(key, $"must be an integer between {min} and {max}");
+        return value;
+    }
+
+    internal static float? OptionalCosineScore(IConfiguration configuration, string key)
+    {
+        if (string.IsNullOrWhiteSpace(configuration[key])) return null;
+        if (!float.TryParse(configuration[key], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
+            !float.IsFinite(value) || value < -1 || value > 1)
+            throw Error(key, "must be a finite cosine score between -1 and 1, or empty to disable");
         return value;
     }
 
