@@ -122,6 +122,116 @@ python scripts/verify-model-lock.py
 план без --download — PASS, git diff --check — exit 0. Python-пакеты не устанавливались.
 Настоящие веса, внешняя загрузка модели и Linux/GPU-исполнение на сервере пока не проверены.
 
+## Серверный Compose — шаг 3, 04.11.2026
+
+Подготовлен [compose.vllm.yaml](compose.vllm.yaml), накладываемый на корневой
+compose.yaml. Требуются Linux/amd64, Docker Engine с NVIDIA Container Toolkit,
+Compose **2.30.0+**, две выбранные GPU и уже проверенный snapshot шага 2.
+Это готовая к аппаратной проверке конфигурация, не протокол состоявшегося запуска.
+
+- app не получает GPU; START_LOCAL_SERVICES=false и OLLAMA_WORKERS=1 отключают
+  встроенные процессы. Остаточные Ollama-параметры базового Compose не запускают Ollama.
+- vLLM получает ровно два UUID, TP=2, read-only snapshot и постоянный cache.
+  [start-vllm.py](../scripts/start-vllm.py) проверяет настройки и все хэши snapshot
+  перед каждым запуском. Чтение примерно 31 ГБ увеличивает время старта; это не inference.
+  Remote code не разрешён, HF offline включён, телеметрия отключена.
+- Ключ читается из Docker secret и попадает в VLLM_API_KEY только внутри процесса.
+  Его нет в Compose environment/argv. Backend читает тот же файл существующим
+  SecretConfiguration. Docker secret в обычном Compose — файловое монтирование,
+  не зашифрованное хранилище: права на каталог и Docker-доступ контролирует оператор.
+- Логирование запросов/ответов модели и access log явно отключены; runtime остаётся
+  на INFO для диагностики старта. Полная проверка логов с запросом — шаг 4/5.
+- vLLM использует сеть app, слушает только 127.0.0.1:8000. Нет host-портов модели,
+  Qdrant или API. У app только внутренние frontend/database/vector networks;
+  прежняя egress-сеть исключена. Это ограничение bridge-сети, не изоляция от root
+  хоста или контейнера, которому оператор дал доступ к тому же namespace.
+- Qdrant вынесен в отдельный CPU-контейнер с прежним закреплённым образом и томом
+  qdrant-storage. База остаётся в прежнем внешнем postgres-data, документы/ключи
+  API — в прежних томах. Перед переходом с существующего окружения нужна резервная
+  копия БД и Qdrant; не запускайте два процесса Qdrant с одним томом одновременно.
+- Qdrant health проверяет /readyz через bash TCP (Debian-образ не требует установки
+  curl). vLLM health проверяет /health и авторизованный /v1/models с ожидаемым alias,
+  без redirect/proxy. App readiness сохраняет прежние проверки зависимостей.
+  Healthy не доказывает успешную генерацию; это проверяет русский запрос на шаге 4/5.
+
+Параметры вынесены в [vllm.env.example](vllm.env.example). 4096/1/0.85/2gb/30m и
+тайм-аут 600 секунд — стартовые технические настройки, не SLA. Контекст/alias
+передаются одинаково runtime и backend. Max output и admission наследуются из
+base Compose; при настройке увеличенного параллелизма согласуйте обе стороны.
+Неверные значения и повтор одного GPU UUID отклоняются launcher без вывода значений.
+Изменение runtime-параметров требует согласованного пересоздания, не hot reload.
+
+На сервере, из корня checkout, после DO-01 и шага 2:
+
+```bash
+# Заполнить реальные GPU UUID (nvidia-smi -L), абсолютные пути и настройки окружения.
+cp deploy/vllm.env.example /srv/geo-ai/vllm.env
+# До запуска должны существовать TLS и секреты PostgreSQL/bootstrap из DO-01.
+# Каталог принадлежит оператору; выполнять после проверки выбранного пути.
+chmod 0700 /srv/geo-ai/secrets
+# Создать новый inference-секрет без вывода в терминал и без перезаписи имеющегося.
+python3 - <<'PY'
+import os
+import secrets
+from pathlib import Path
+path = Path('/srv/geo-ai/secrets/inference_api_key')
+with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), 'w') as f:
+    f.write(secrets.token_urlsafe(48) + '\n')
+PY
+# Каталог secrets должен быть закрыт для посторонних (0700): файл читается
+# непривилегированным API через Docker mount. Не копировать ключ в env/Git/команду.
+
+dc() { docker compose --env-file /srv/geo-ai/vllm.env -f compose.yaml -f deploy/compose.vllm.yaml "$@"; }
+dc config --quiet
+# Выполнять только на GPU-сервере. На ноутбуке эти команды НЕ выполнялись.
+dc pull vllm qdrant
+dc up -d --build app vllm
+dc ps app vllm qdrant postgres
+```
+
+Существующая HTTPS-прокси из DO-01 запускается обычным `dc up -d frontend`, когда
+backend готов. Frontend-файлы этот профиль не меняет. Не добавляйте compose.cpu.yaml,
+compose.debug.yaml или произвольные override: они меняют проверяемую конфигурацию.
+Для NAS вместо library используйте отдельно согласованный bind, как в compose.nas.yaml;
+данный профиль сам выбирает library. Не применяйте `down -v` для обслуживания.
+
+Для изменения образа/config или пересоздания app сначала остановить sidecar,
+затем пересоздать **оба** контейнера, иначе vLLM может остаться в прежнем namespace:
+
+```bash
+dc stop vllm
+dc up -d --build --force-recreate app vllm
+dc ps app vllm
+```
+
+Обычный restart не применяет изменившиеся env/mount. Политика unless-stopped
+предусмотрена; реальный reboot/recreate и повторная генерация ещё требуют проверки
+на сервере. Не запускать параллельно отдельный host Ollama на тех же GPU.
+Агенты должны ссылаться на обслуживаемый alias (по умолчанию geo-ai-qwen); профиль
+не переписывает существующие настройки агентов в PostgreSQL. Embeddings/RAG
+в OpenAI-режиме остаются отдельной backend-зависимостью, см. раздел ниже.
+
+Статические проверки без скачивания образов/весов, Engine и GPU:
+
+```powershell
+python scripts/test-vllm-deployment.py
+python scripts/verify-model-lock.py
+```
+
+Они проверяют итог merge Compose, pins, mounts, GPU/сети, отключение встроенных
+сервисов, secret wiring и отрицательные пути launcher. Compose CLI обязателен;
+его отсутствие — ошибка, не пропуск. Проверка добавлена в Server CI на Ubuntu.
+Фактический результат 04.11.2026: 11/11 проверок успешно, lock/лицензия — PASS,
+bash -n и git diff --check — exit 0 (Windows/Python 3.14, Compose 5.5.1, Git Bash).
+Для временных файлов тестов потребовался повтор вне Windows sandbox. Контейнеры,
+Linux-исполнение runtime и GPU не запускались; запуск CI подтверждается после push.
+
+Основания: [Compose merge/override](https://docs.docker.com/reference/compose-file/merge/),
+[GPU reservations](https://docs.docker.com/compose/how-tos/gpu-support/),
+[vLLM CLI v0.32.0](https://github.com/vllm-project/vllm/blob/v0.32.0/vllm/entrypoints/launchers/cli_args.py),
+[VLLM_API_KEY и telemetry](https://github.com/vllm-project/vllm/blob/v0.32.0/vllm/envs.py),
+[Qdrant image](https://github.com/qdrant/qdrant/blob/v1.19.1/Dockerfile).
+
 ## Выбор для первого испытания
 
 Основной кандидат сохраняется из ТЗ: Qwen3-30B-A3B-Instruct-2507.
@@ -264,8 +374,8 @@ native Ollama-режиме. При INFERENCE_PROVIDER=openai обычная ге
 | Шаг | Результат |
 |---|---|
 | 1 | Закреплены revision/digest/лицензия и manifest, проверка целостности прошла; веса/образ не загружены, ничего не развёрнуто |
-| 2 — текущий | Серверный загрузчик snapshot по lock, возобновление, проверка файлов, публикация и инструкция подготовлены к ревью. Веса на ноутбуке не загружались |
-| 3 | Отдельный Compose-профиль: GPU, сеть/loopback, отключение Ollama, отдельный Qdrant, секреты, тома, health и параметры. Статические проверки без GPU |
+| 2 | Серверный загрузчик snapshot по lock, возобновление, проверка файлов, публикация и инструкция завершены. Веса на ноутбуке не загружались |
+| 3 — текущий | Отдельный Compose-профиль: GPU, сеть/loopback, отключение Ollama, отдельный Qdrant, секреты, тома, health и параметры. Подготовлен к ревью; аппаратный запуск не выполнен |
 | 4 | Скрипты preflight/acceptance для коллеги: драйверы, GPU UUID/VRAM, RAM, диск, NVLink/P2P/PCIe, версии, русский запрос из backend namespace, TTFT/полный ответ, память, restart/recreate и конечные ошибки |
 | 5 | Коллега запускает на целевом/эквивалентном оборудовании. Записываем фактический протокол, ограничения, решение по квантованию/контексту и приёмку |
 

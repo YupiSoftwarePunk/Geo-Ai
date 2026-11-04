@@ -1,0 +1,130 @@
+# Server override; Docker Compose >= 2.30.0. See VllmDeployment.md.
+services:
+  app:
+    gpus: !reset null
+    environment:
+      START_LOCAL_SERVICES: "false"
+      OLLAMA_WORKERS: "1"
+      NVIDIA_VISIBLE_DEVICES: void
+      INFERENCE_PROVIDER: openai
+      INFERENCE_BASE_URL: http://127.0.0.1:8000/v1/
+      INFERENCE_MODEL: ${VLLM_SERVED_MODEL:-geo-ai-qwen}
+      INFERENCE_CONTEXT_LENGTH: ${VLLM_MAX_MODEL_LEN:-4096}
+      INFERENCE_REQUEST_TIMEOUT_SECONDS: ${INFERENCE_REQUEST_TIMEOUT_SECONDS:-600}
+      INFERENCE_API_KEY_FILE: /run/secrets/inference_api_key
+      QDRANT_HOST: qdrant
+    secrets:
+      - inference_api_key
+    networks: !override [frontend, database, vector]
+    volumes: !override
+      - library:/app/documents
+      - auth-keys:/app/keys
+    depends_on:
+      qdrant:
+        condition: service_healthy
+
+  vllm:
+    image: vllm/vllm-openai@sha256:6ee133356d49ed24cee03dd0cda3d3980279a11c107ce3e752c89e76540f41c9
+    platform: linux/amd64
+    network_mode: service:app
+    depends_on:
+      app:
+        condition: service_started
+        restart: true
+    entrypoint: [python3, /opt/geo-ai/scripts/start-vllm.py]
+    environment:
+      VLLM_SERVED_MODEL: ${VLLM_SERVED_MODEL:-geo-ai-qwen}
+      VLLM_MAX_MODEL_LEN: ${VLLM_MAX_MODEL_LEN:-4096}
+      VLLM_MAX_NUM_SEQS: ${VLLM_MAX_NUM_SEQS:-1}
+      VLLM_GPU_MEMORY_UTILIZATION: ${VLLM_GPU_MEMORY_UTILIZATION:-0.85}
+      VLLM_GPU_0: ${VLLM_GPU_0:?Set the first GPU UUID}
+      VLLM_GPU_1: ${VLLM_GPU_1:?Set the second GPU UUID}
+      VLLM_CACHE_ROOT: /cache/vllm
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      VLLM_DO_NOT_TRACK: "1"
+      VLLM_DEBUG_LOG_API_SERVER_RESPONSE: "false"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${VLLM_GPU_0:?Set the first GPU UUID}", "${VLLM_GPU_1:?Set the second GPU UUID}"]
+              capabilities: [gpu]
+    shm_size: ${VLLM_SHM_SIZE:-2gb}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    secrets: [inference_api_key]
+    volumes:
+      - type: bind
+        source: ${MODEL_SNAPSHOT_DIRECTORY:?Set the absolute verified snapshot directory}
+        target: /models/qwen
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./scripts/start-vllm.py
+        target: /opt/geo-ai/scripts/start-vllm.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./scripts/verify-model-lock.py
+        target: /opt/geo-ai/scripts/verify-model-lock.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./deploy/model.lock.json
+        target: /opt/geo-ai/deploy/model.lock.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./deploy/qwen-model.LICENSE.txt
+        target: /opt/geo-ai/deploy/qwen-model.LICENSE.txt
+        read_only: true
+        bind:
+          create_host_path: false
+      - vllm-cache:/cache/vllm
+    healthcheck:
+      test: [CMD, python3, /opt/geo-ai/scripts/start-vllm.py, --health]
+      interval: 15s
+      timeout: 8s
+      start_period: ${VLLM_HEALTH_START_PERIOD:-30m}
+      retries: 3
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec7345975b00c9246a10
+    networks: [vector]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant-storage:/qdrant/storage
+      - type: bind
+        source: ./scripts/qdrant-health.sh
+        target: /opt/geo-ai/qdrant-health.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, bash, /opt/geo-ai/qdrant-health.sh]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+secrets:
+  inference_api_key:
+    file: ${SECRETS_DIR:-./.secrets}/inference_api_key
+
+networks:
+  vector:
+    internal: true
+
+volumes:
+  vllm-cache:
