@@ -51,10 +51,11 @@ public sealed class ConversationContextTests
         var result = ConversationContextBuilder.Build("rules", "вопрос", [],
             [new("folder/первый.txt", string.Concat(Enumerable.Repeat("😀текст", 1000))), new("second.txt", "not included")], 512, 64, 32);
         Assert.Equal(new[] { "folder/первый.txt" }, result.Sources);
-        Assert.Contains("Source: первый.txt", result.Messages[0].Content);
-        Assert.DoesNotContain("folder/", result.Messages[0].Content);
-        Assert.DoesNotContain("not included", result.Messages[0].Content);
-        Assert.Equal(result.Messages[0].Content, Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(result.Messages[0].Content)));
+        using var payload = JsonDocument.Parse(result.Messages[^1].Content);
+        Assert.Equal("первый.txt", payload.RootElement.GetProperty("retrievedDocuments")[0].GetProperty("source").GetString());
+        Assert.DoesNotContain("folder/", result.Messages[^1].Content);
+        Assert.DoesNotContain("not included", result.Messages[^1].Content);
+        Assert.Equal(result.Messages[^1].Content, Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(result.Messages[^1].Content)));
         Assert.True(ConversationContextBuilder.Estimate(result.Messages) + 64 + 32 <= 512);
     }
 
@@ -81,7 +82,9 @@ public sealed class ConversationContextTests
     {
         var result = ConversationContextBuilder.Build("rules", "поясни это", [new("user", "что за порода?"), new("assistant", "гранит")],
             [new("source.txt", new string('я', 4000))], 512, 64, 32);
-        Assert.Equal(new[] { "что за порода?", "гранит", "поясни это" }, result.Messages.Skip(1).Select(turn => turn.Content));
+        Assert.Equal(new[] { "что за порода?", "гранит" }, result.Messages.Skip(1).SkipLast(1).Select(turn => turn.Content));
+        using var payload = JsonDocument.Parse(result.Messages[^1].Content);
+        Assert.Equal("поясни это", payload.RootElement.GetProperty("question").GetString());
         Assert.Equal(new[] { "source.txt" }, result.Sources);
         Assert.True(ConversationContextBuilder.Estimate(result.Messages) + 64 + 32 <= 512);
     }
@@ -121,7 +124,10 @@ public sealed class ConversationContextTests
         using var body = JsonDocument.Parse(model.Generation!);
         var messages = body.RootElement.GetProperty("messages").Deserialize<ConversationTurn[]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.True(ConversationContextBuilder.Estimate(messages) + 512 + 256 <= 4096);
-        Assert.Contains("Данные😀", messages[0].Content); Assert.Equal("Вопрос", messages[^1].Content);
+        Assert.DoesNotContain("Данные", messages[0].Content);
+        using var payload = JsonDocument.Parse(messages[^1].Content);
+        Assert.Contains("Данные😀", payload.RootElement.GetProperty("retrievedDocuments")[0].GetProperty("text").GetString());
+        Assert.Equal("Вопрос", payload.RootElement.GetProperty("question").GetString());
         Assert.DoesNotContain(new string('x', 1000), model.LastEmbedding!);
     }
 

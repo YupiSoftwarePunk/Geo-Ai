@@ -93,7 +93,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null)
     {
-        string prompt;
+        ConversationContextBuilder.Context prepared;
         await _indexGate.WaitAsync(cancellationToken);
         try
         {
@@ -107,14 +107,14 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             }
 
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            prompt = await BuildIndexedPromptAsync(userQuestion, documents, cancellationToken, validateAccess);
+            prepared = await BuildIndexedContextAsync(userQuestion, documents, cancellationToken, validateAccess);
         }
         finally
         {
             _indexGate.Release();
         }
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        var answer = await GenerateAnswerAsync(prompt, cancellationToken);
+        var answer = await GenerateConversationAnswerAsync(prepared, null, cancellationToken);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return answer;
     }
@@ -346,7 +346,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     }
 
     // --- QUERY PHASE ---
-    private async Task<string> BuildIndexedPromptAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
+    private async Task<ConversationContextBuilder.Context> BuildIndexedContextAsync(string userQuestion, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
         var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
         {
@@ -371,7 +371,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             _indexedCorpusHash = null;
             throw new InvalidOperationException("The authorized document index version is unavailable. Retry the request.");
         }
-        var context = string.Join("\n\n", scopedPoints.Select(point =>
+        var passages = scopedPoints.Select(point =>
         {
             var source = point.Payload.TryGetValue("source", out var sourceValue)
                 ? sourceValue.StringValue
@@ -379,25 +379,13 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             var text = point.Payload.TryGetValue("text", out var textValue)
                 ? textValue.StringValue
                 : string.Empty;
-            return $"Source: {doc_reader.Application.Services.DocumentLinks.DisplayName(source)}\n{text}";
-        }));
-
-        var prompt = $"""
-            Answer the question based only on the following context from the documents folder.
-            If the answer is not in the context, state that you don't know.
-            Cite the source filename for each relevant fact.
-            Write titles and names in their languages. 
-            Explanain details explicitly in russian language.
-            Do not send empty responces. If you don't have any info explicitly state that.
-
-            Context:
-            {context}
-
-            Question: {userQuestion}
-            """;
+            return new ConversationContextBuilder.Passage(source, text);
+        }).ToArray();
 
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        return prompt;
+        return BuildConversationContext(userQuestion, [],
+            "Answer using only the retrieved context. If unsupported, say you do not know. Cite source filenames. Explain clearly in Russian.",
+            passages, null, null);
     }
 
     private Task<string> GenerateAnswerAsync(string prompt, CancellationToken cancellationToken)

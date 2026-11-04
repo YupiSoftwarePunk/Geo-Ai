@@ -162,14 +162,11 @@ public sealed class ConcurrentGenerationTests
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             if (request.RequestUri!.AbsolutePath == "/api/embed")
                 return Json("{\"embeddings\":[[1.0,0.0]]}");
-            prompts.Add(conversation
-                ? body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!
-                : body.RootElement.GetProperty("prompt").GetString()!);
+            var messages = body.RootElement.GetProperty("messages");
+            prompts.Add(messages[messages.GetArrayLength() - 1].GetProperty("content").GetString()!);
             if (prompts.Count == 2) bothGenerating.TrySetResult();
             await finish.Task.WaitAsync(token);
-            return Json(conversation
-                ? "{\"message\":{\"role\":\"assistant\",\"content\":\"answer\"},\"done\":true}\n"
-                : "{\"response\":\"answer\",\"done\":true}");
+            return Json("{\"message\":{\"role\":\"assistant\",\"content\":\"answer\"},\"done\":true}\n");
         });
         var vectors = new VectorInvoker();
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
