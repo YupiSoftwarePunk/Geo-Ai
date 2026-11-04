@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Linq;
 using System.Threading.Tasks;
 using doc_reader.Application.Models;
@@ -214,10 +215,17 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         Func<CancellationToken, Task>? managementValidation = null)
     {
         Task Validate(CancellationToken token) => managementValidation is null ? ValidateRequestAsync(documents, validateAccess, token) : managementValidation(token);
-        var chunks = documents
-            .SelectMany(document => (document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap))
-                .Select((text, ordinal) => new DocumentChunk(document.Source, text, IndexKey(document), Identity(document), ordinal)))
-            .ToList();
+        var chunks = new List<DocumentChunk>();
+        foreach (var document in documents)
+        {
+            var fragments = document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
+                .Select((text, ordinal) => new SourceFragment(text, ordinal)).ToArray();
+            if (fragments.Any(fragment => fragment.Ordinal < 0 || fragment.Page is <= 0 || fragment.FragmentId == Guid.Empty) ||
+                fragments.Select(fragment => fragment.Ordinal).Distinct().Count() != fragments.Count)
+                throw new InvalidOperationException("Invalid document fragment coordinates.");
+            var key = IndexKey(document);
+            chunks.AddRange(fragments.Select(fragment => new DocumentChunk(document, fragment, key)));
+        }
         if (chunks.Count == 0)
         {
             throw new InvalidOperationException("The documents folder contains no readable text.");
@@ -233,7 +241,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                 embeddings = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
                 {
                     Model = _options.Model.EmbeddingModel,
-                    Input = chunkBatch.Select(chunk => chunk.Text).ToList(),
+                    Input = chunkBatch.Select(chunk => chunk.Fragment.Text).ToList(),
                     Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
                 }, cancellationToken);
             }
@@ -252,16 +260,30 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
 
             var points = chunkBatch.Select((chunk, index) => new PointStruct
             {
-                Id = new PointId { Uuid = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(chunk.Key + ":" + chunk.Ordinal))[..16]).ToString() },
+                Id = new PointId { Uuid = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(chunk.Key + ":" + chunk.Fragment.Ordinal))[..16]).ToString() },
                 Vectors = embeddings.Embeddings[index].ToArray(),
                 Payload =
                 {
-                    ["text"] = chunk.Text,
-                    ["source"] = chunk.Source,
+                    ["text"] = chunk.Fragment.Text,
+                    ["source"] = chunk.Document.Source,
                     ["document_key"] = chunk.Key,
-                    ["document_identity"] = chunk.Identity
+                    ["document_identity"] = Identity(chunk.Document),
+                    ["fragment_ordinal"] = chunk.Fragment.Ordinal,
+                    ["provenance_version"] = 1
                 }
             }).ToList();
+
+            foreach (var (point, chunk) in points.Zip(chunkBatch))
+            {
+                point.Payload["chunk_id"] = point.Id.Uuid;
+                if (chunk.Document.DocumentId is { } documentId) point.Payload["document_id"] = documentId.ToString();
+                if (chunk.Fragment.FragmentId is { } fragmentId) point.Payload["fragment_id"] = fragmentId.ToString();
+                if (chunk.Fragment.Page is { } page) point.Payload["page"] = page;
+                if (chunk.Fragment.Section is { } section) point.Payload["section"] = section;
+                if (chunk.Document.ContentHash is { } hash) point.Payload["content_hash"] = hash;
+                if (chunk.Document.ExtractionKey is { } extraction) point.Payload["extraction_key"] = extraction;
+                if (chunk.Document.ModifiedAtUtc is { } modified) point.Payload["modified_at_utc"] = modified.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+            }
 
             await Validate(cancellationToken);
             try
@@ -435,14 +457,23 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         return doc_reader.Infrastructure.Documents.DocumentTextSplitter.Split(text, chunkSize, overlap);
     }
 
-    private sealed record DocumentChunk(string Source, string Text, string Key, string Identity, int Ordinal);
+    private sealed record DocumentChunk(SourceDocument Document, SourceFragment Fragment, string Key);
 
     private static string Identity(SourceDocument document) => document.DocumentId?.ToString("N") ?? document.Source;
 
     internal string IndexKey(SourceDocument document) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
         Identity(document) + "\0" + (document.ContentHash ?? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text)))) + "\0" +
         _options.Model.EmbeddingModel + "\0" + _options.Vector.Dimensions + "\0" + _options.Rag.ChunkSize + "\0" + _options.Rag.Overlap +
-        "\0" + document.AccessVersion + (document.Fragments is null ? "" : "\0fragments-v1"))));
+        "\0" + document.AccessVersion + "\0provenance-v1\0" + ProvenanceHash(document))));
+
+    private static string ProvenanceHash(SourceDocument document)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { document.ExtractionKey, document.ModifiedAtUtc, HasFragments = document.Fragments is not null }));
+        if (document.Fragments is not null)
+            foreach (var fragment in document.Fragments) hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(fragment));
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
 
     internal Filter ScopeFilter(IReadOnlyList<SourceDocument> documents)
     {
@@ -471,7 +502,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         {
             hash.AppendData(Encoding.UTF8.GetBytes(document.DocumentId?.ToString() ?? ""));
             hash.AppendData(Encoding.UTF8.GetBytes(document.ContentHash ?? ""));
-            hash.AppendData(Encoding.UTF8.GetBytes(document.AccessVersion + (document.Fragments is null ? "" : "fragments-v1")));
+            hash.AppendData(Encoding.UTF8.GetBytes(document.AccessVersion + "\0provenance-v1\0" + ProvenanceHash(document)));
             hash.AppendData(Encoding.UTF8.GetBytes(document.Source));
             hash.AppendData(new byte[] { 0 });
             hash.AppendData(Encoding.UTF8.GetBytes(document.Text));

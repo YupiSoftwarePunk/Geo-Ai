@@ -6,8 +6,6 @@ using doc_reader.Domain.Entities;
 using doc_reader.Domain.Authorization;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace doc_reader.Infrastructure.Persistence;
 
@@ -258,7 +256,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     private static void AssignFragmentIds(Document document)
     {
         foreach (var fragment in document.Fragments)
-            fragment.Id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(document.Id + "\0" + fragment.ExtractionKey + "\0" + fragment.Ordinal))[..16]);
+            fragment.Id = DocumentFragment.CreateId(document.Id, fragment.ExtractionKey, fragment.Ordinal);
     }
 
     public async Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token)

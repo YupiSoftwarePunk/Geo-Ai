@@ -7,7 +7,7 @@ namespace doc_reader.Tests;
 
 internal class EmptyDocumentCatalogStore : IDocumentCatalogStore
 {
-    public Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token) => Task.FromResult<IReadOnlyList<Document>>([]);
+    public virtual Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, CancellationToken token) => Task.FromResult<IReadOnlyList<Document>>([]);
     public virtual Task<IReadOnlyList<Document>> ReadReferenceDocumentsAsync(Guid userId, IReadOnlyCollection<Guid> ids, CancellationToken token) => Task.FromResult<IReadOnlyList<Document>>([]);
     public Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<DocumentCatalogEntry>>([]);
     public virtual Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token) => Task.FromResult<DocumentCatalogEntry?>(null);
@@ -22,6 +22,6 @@ internal class EmptyDocumentCatalogStore : IDocumentCatalogStore
     public Task<Document> GetForAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
-    public Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public virtual Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
 }

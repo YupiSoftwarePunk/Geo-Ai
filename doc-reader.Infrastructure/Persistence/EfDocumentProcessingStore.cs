@@ -65,11 +65,12 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         var (job, document) = await ReadClaim(claim, token);
         var fragments = await database.DocumentFragments.AsNoTracking().Where(fragment => fragment.DocumentId == document.Id &&
             fragment.ContentHash == claim.ContentHash && fragment.ExtractionKey == claim.ExtractionKey)
-            .OrderBy(fragment => fragment.Ordinal).Select(fragment => fragment.Text).ToArrayAsync(token);
+            .OrderBy(fragment => fragment.Ordinal)
+            .Select(fragment => new SourceFragment(fragment.Text, fragment.Ordinal, fragment.Id, fragment.Page, fragment.Section)).ToArrayAsync(token);
         if (fragments.Length == 0) throw new DocumentFileChangedException();
         await ValidateWorkAsync(claim, token);
-        return new(document.RelativePath, string.Join(Environment.NewLine, fragments), document.Id, document.ContentHash,
-            document.AccessVersion, job.RequestedByUserId, fragments);
+        return new(document.RelativePath, string.Join(Environment.NewLine, fragments.Select(fragment => fragment.Text)), document.Id, document.ContentHash,
+            document.AccessVersion, job.RequestedByUserId, fragments, document.ExtractionKey, document.ModifiedAtUtc);
     }
 
     public async Task RecoverExpiredAsync(DateTime cutoff, CancellationToken token)

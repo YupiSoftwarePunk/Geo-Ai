@@ -24,6 +24,34 @@ namespace doc_reader.Tests;
 public sealed class PostgresDocumentProcessingTests
 {
     [PostgreSqlFact]
+    public async Task WorkerReadsStoredFragmentCoordinatesAndPersistsThemInQdrant()
+    {
+        await using var f = await Fixture.Start();
+        using var refresh = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var jobs = scope.ServiceProvider.GetRequiredService<IProcessingJobStore>();
+        var claim = (await jobs.ClaimNextAsync(default))!;
+        await using (var db = f.Database.CreateContext())
+        {
+            var fragment = await db.DocumentFragments.SingleAsync();
+            fragment.Page = 3; fragment.Section = "Раздел"; await db.SaveChangesAsync();
+        }
+        var store = scope.ServiceProvider.GetRequiredService<IDocumentProcessingStore>();
+        var document = await store.ReadWorkAsync(claim, default);
+        var typed = Assert.Single(document.Fragments!);
+        Assert.Equal(3, typed.Page); Assert.Equal("Раздел", typed.Section);
+        await using (var db = f.Database.CreateContext()) Assert.Equal((await db.DocumentFragments.SingleAsync()).Id, typed.FragmentId);
+        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, f.Vectors);
+        await pipeline.IndexAsync(document, token => store.ValidateWorkAsync(claim, token), default);
+        var point = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true));
+        Assert.Equal(typed.FragmentId.ToString(), point.Payload["fragment_id"].StringValue);
+        Assert.Equal(3, point.Payload["page"].IntegerValue);
+        Assert.Equal("Раздел", point.Payload["section"].StringValue);
+        Assert.Equal(document.ContentHash, point.Payload["content_hash"].StringValue);
+        Assert.Equal(document.ExtractionKey, point.Payload["extraction_key"].StringValue);
+    }
+
+    [PostgreSqlFact]
     public async Task RefreshIsQueuedThenHostedWorkerIndexesAndDeletePreservesTheFileAndAcl()
     {
         await using var f = await Fixture.Start();

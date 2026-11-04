@@ -28,6 +28,10 @@ public sealed class DocumentKnowledgeSource
 
 public sealed class DocumentFragment
 {
+    public static Guid CreateId(Guid documentId, string extractionKey, int ordinal) => new(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            documentId + "\0" + extractionKey + "\0" + ordinal))[..16]);
+
     public Guid Id { get; set; }
     public Guid DocumentId { get; set; }
     public int Ordinal { get; set; }

@@ -326,7 +326,10 @@ public sealed class PostgresDocumentAccessTests
             {
                 ChatCalls++;
                 if (OnChat is not null) await OnChat();
-                var content = body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString();
+                var messages = body.RootElement.GetProperty("messages");
+                Assert.DoesNotContain("SHARED_ALLOWED", messages[0].GetProperty("content").GetString());
+                Assert.DoesNotContain("PRIVATE_UNASSIGNED", messages[0].GetProperty("content").GetString());
+                var content = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString();
                 response = new { model = "synthetic", message = new { role = "assistant", content }, done = true };
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(response), Encoding.UTF8, "application/json") };

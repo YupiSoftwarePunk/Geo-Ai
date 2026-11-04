@@ -13,6 +13,7 @@ public sealed record DocumentContentSnapshot(string Text, string ContentHash, st
         document.SizeBytes = SizeBytes; document.ModifiedAtUtc = ModifiedAtUtc; document.ExtractionKey = ExtractionKey;
         document.Fragments = Fragments.Select((fragment, ordinal) => new DocumentFragment
         {
+            Id = DocumentFragment.CreateId(document.Id, ExtractionKey, ordinal),
             DocumentId = document.Id,
             Ordinal = ordinal,
             Text = fragment.Text,
