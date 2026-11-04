@@ -232,6 +232,114 @@ Linux-исполнение runtime и GPU не запускались; запу�
 [VLLM_API_KEY и telemetry](https://github.com/vllm-project/vllm/blob/v0.32.0/vllm/envs.py),
 [Qdrant image](https://github.com/qdrant/qdrant/blob/v1.19.1/Dockerfile).
 
+## Проверки на GPU-сервере — шаг 4, 04.11.2026
+
+Добавлены [check-vllm-server.py](../scripts/check-vllm-server.py) и
+[probe-vllm.py](../scripts/probe-vllm.py). Python 3.9+, стандартная библиотека.
+Скрипты не скачивают веса/образы, не запускают сервисы, не останавливают процессы
+и не меняют настройки. Preflight выполняется на Linux-хосте **до запуска vLLM**;
+accept — после запуска и готовности app/vLLM. Docker CLI обращается к тому же
+локальному серверу, где выполняются nvidia-smi и чтение snapshot. Не использовать
+удалённый DOCKER_HOST/context: иначе инвентаризация относится к другой машине.
+
+Preflight фиксирует:
+
+- версии Docker/Compose/Container Toolkit и драйвера, две выбранные GPU UUID,
+  VRAM и текущую занятость; выбранные GPU с compute-процессами или работающая
+  Ollama приводят к отказу — оператор сам разрешает конфликт;
+- RAM, свободное место файловой системы snapshot, полную проверку snapshot/лицензии;
+- PCIe/NVLink-топологию и P2P read/write по nvidia-smi. Недоступная диагностическая
+  команда помечается UNAVAILABLE, без выдуманного результата о наличии NVLink;
+- признак targetHardware: обе выбранные карты RTX 3090 с примерно 24 ГБ VRAM.
+  Другой GPU допускает пилот, но не подтверждает целевой стенд.
+
+PASS preflight означает успешный сбор обязательных сведений и проверки файлов,
+а не совместимость CUDA/MoE kernels или достаточность RAM. Рекомендацию по драйверу
+проверяют относительно закреплённого образа; никаких RAM/TTFT/нагрузочных SLA здесь нет.
+
+Приёмочный сценарий проверяет фактические env/image/GPU/сети/entrypoint контейнеров,
+отсутствие опубликованных портов app/vLLM и namespace vLLM именно текущего app.
+Затем читает backend readiness и запускает Python probe **в vLLM, разделяющем
+сетевой namespace backend**. Таким образом запрос проходит по тому же loopback;
+это проверка inference из backend-сети, не сквозной вход/чат через публичный API.
+Probe не устанавливает пакеты и читает secret внутри контейнера, не передаёт его
+через аргументы docker/HTTP URL, не использует proxy и не следует redirect.
+
+Проверяются отказ без ключа (401/403), неизвестная модель (400/404), русский
+streaming-ответ, первый непустой content delta, finish_reason и [DONE]. TTFT
+измеряется от отправки streaming-запроса до первого текстового фрагмента,
+total — до завершения чтения. Это клиентские измерения одного запроса, не чистая
+GPU-latency и не нагрузочный benchmark. Содержимое ответа не сохраняется: только
+длина, SHA-256 и наличие кириллицы. Семантическое качество требует отдельного пилота.
+Сохраняются GPU-сэмплы примерно раз в секунду и максимум memory.used на каждой
+выбранной карте; краткие пики могут быть пропущены, чужая GPU-нагрузка влияет на числа.
+
+Общий срок probe ограничен INFERENCE_DEADLINE_SECONDS через Linux SIGALRM;
+Docker exec также имеет конечное ожидание. Ошибки/обрыв/тайм-аут дают FAIL и ненулевой
+exit code, без тела ошибки провайдера. Синтетические проверки отказов не подменяют
+эксплуатационные измерения реальной модели. Сами ошибки бизнес-чатов/очередь/отмена
+остаются проверками BE-07, эти скрипты API-контракт приложения не изменяют.
+
+Протоколы создаются явно вне Git, с mode 0600, существующие файлы не перезаписываются.
+В них нет полного Compose/inspect, ключей, текста prompt/ответа или документов.
+При FAIL сохраняются уже собранные сведения и стабильный код; подробную диагностику
+оператор смотрит локально. Не прикладывать сырые логи/inspect к MR без проверки секретов.
+
+Передавать коллеге из корня checkout (все команды ниже **только на сервере**):
+
+```bash
+install -d -m 0700 /srv/geo-ai/evidence
+python3 scripts/check-vllm-server.py preflight --env-file /srv/geo-ai/vllm.env --output /srv/geo-ai/evidence/preflight.json
+# При FAIL не переходить к запуску. После PASS — команды запуска шага 3.
+python3 scripts/check-vllm-server.py accept --env-file /srv/geo-ai/vllm.env --output /srv/geo-ai/evidence/baseline.json
+```
+
+Для проверки восстановления в выделенное окно, без активных пользовательских запросов:
+
+```bash
+dc() { docker compose --env-file /srv/geo-ai/vllm.env -f compose.yaml -f deploy/compose.vllm.yaml "$@"; }
+# Проверка обычного restart без изменения конфигурации.
+dc restart app vllm
+# Дождаться Healthy у app и vllm через dc ps (учесть полное хэширование snapshot).
+python3 scripts/check-vllm-server.py accept --env-file /srv/geo-ai/vllm.env --phase after-restart --baseline /srv/geo-ai/evidence/baseline.json --output /srv/geo-ai/evidence/after-restart.json
+
+# Проверка пересоздания пары и нового общего namespace.
+dc stop vllm
+dc up -d --build --force-recreate app vllm
+# Дождаться Healthy у app и vllm.
+python3 scripts/check-vllm-server.py accept --env-file /srv/geo-ai/vllm.env --phase after-recreate --baseline /srv/geo-ai/evidence/baseline.json --output /srv/geo-ai/evidence/after-recreate.json
+```
+
+Во всех фазах требуются прежние параметры/model image и новый успешный русский
+ответ. После restart ID контейнеров сохраняются, после recreate оба меняются;
+StartedAt должен измениться у обоих. Повторный запуск проверки без перезапуска
+не считается доказательством восстановления. Протоколы относятся к одному checkout/
+env-файлу; изменение параметров требует нового baseline. Reboot хоста — отдельное
+эксплуатационное испытание: после загрузки применим after-restart с прежними ID;
+сам скрипт не перезагружает хост. Restart policy проверяется фактическим запуском.
+
+Перед приёмкой коллега передаёт четыре JSON-протокола, сверяет UNAVAILABLE/targetHardware,
+проверяет отсутствие публикации inference снаружи, ревизию/лицензию и известные
+ограничения. PASS скриптов сам не закрывает карточку, особенно на другом GPU.
+Embeddings/RAG этим запуском не подтверждены. Настоящий стенд ещё не испытан.
+
+Локальная проверка кода сценариев, без GPU и Docker Engine:
+
+```powershell
+python scripts/test-vllm-server-checks.py
+python scripts/test-vllm-deployment.py
+```
+
+Тесты новых сценариев используют синтетический SSE, временные JSON и подменённые
+команды. Фактический результат 04.11.2026 (Windows/Python 3.14): новые сценарии
+15/15, регрессия Compose/launcher 11/11, lock/лицензия — PASS, CLI --help и
+git diff --check — успешно. Для временных каталогов тесты выполнены вне Windows
+sandbox. Модель, контейнеры и GPU не запускались. Добавлены в Server CI;
+фактический результат удалённого CI подтверждается после push. Основания формата:
+[nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html),
+[Docker exec](https://docs.docker.com/reference/cli/docker/container/exec/),
+[OpenAI-compatible vLLM](https://docs.vllm.ai/en/stable/serving/openai_compatible_server/).
+
 ## Выбор для первого испытания
 
 Основной кандидат сохраняется из ТЗ: Qwen3-30B-A3B-Instruct-2507.
@@ -375,8 +483,8 @@ native Ollama-режиме. При INFERENCE_PROVIDER=openai обычная ге
 |---|---|
 | 1 | Закреплены revision/digest/лицензия и manifest, проверка целостности прошла; веса/образ не загружены, ничего не развёрнуто |
 | 2 | Серверный загрузчик snapshot по lock, возобновление, проверка файлов, публикация и инструкция завершены. Веса на ноутбуке не загружались |
-| 3 — текущий | Отдельный Compose-профиль: GPU, сеть/loopback, отключение Ollama, отдельный Qdrant, секреты, тома, health и параметры. Подготовлен к ревью; аппаратный запуск не выполнен |
-| 4 | Скрипты preflight/acceptance для коллеги: драйверы, GPU UUID/VRAM, RAM, диск, NVLink/P2P/PCIe, версии, русский запрос из backend namespace, TTFT/полный ответ, память, restart/recreate и конечные ошибки |
+| 3 | Отдельный Compose-профиль: GPU, сеть/loopback, отключение Ollama, отдельный Qdrant, секреты, тома, health и параметры завершён; аппаратный запуск не выполнен |
+| 4 — текущий | Подготовлены preflight/acceptance и инструкция для коллеги: GPU/драйвер/память/топология, русский stream, TTFT, restart/recreate. Синтетические проверки; реальное выполнение — шаг 5 |
 | 5 | Коллега запускает на целевом/эквивалентном оборудовании. Записываем фактический протокол, ограничения, решение по квантованию/контексту и приёмку |
 
 Чистая конфигурация не закрывает аппаратную приёмку. Тест на одной другой карте

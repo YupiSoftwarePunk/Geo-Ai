@@ -18,6 +18,7 @@ jobs:
         run: |
           python3 scripts/verify-model-lock.py
           python3 scripts/test-vllm-deployment.py
+          python3 scripts/test-vllm-server-checks.py
           bash -n scripts/qdrant-health.sh
 
   build-test-lint:
