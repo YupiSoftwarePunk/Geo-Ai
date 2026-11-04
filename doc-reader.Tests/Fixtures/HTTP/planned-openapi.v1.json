@@ -5145,7 +5145,8 @@
               "required": [
                 "documentId",
                 "fileName",
-                "downloadUrl"
+                "downloadUrl",
+                "fragments"
               ],
               "type": "object",
               "properties": {
@@ -5160,6 +5161,77 @@
                 },
                 "fileName": {
                   "type": "string"
+                },
+                "fragments": {
+                  "type": "array",
+                  "items": {
+                    "required": [
+                      "chunkId",
+                      "fragmentId",
+                      "ordinal",
+                      "page",
+                      "section",
+                      "contentHash",
+                      "extractionKey",
+                      "modifiedAtUtc",
+                      "isTruncated"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "chunkId": {
+                        "type": "string",
+                        "not": {
+                          "enum": [
+                            "00000000-0000-0000-0000-000000000000"
+                          ]
+                        },
+                        "format": "uuid"
+                      },
+                      "fragmentId": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "ordinal": {
+                        "type": "integer",
+                        "format": "int32"
+                      },
+                      "page": {
+                        "type": [
+                          "null",
+                          "integer"
+                        ],
+                        "format": "int32"
+                      },
+                      "section": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "contentHash": {
+                        "type": "string"
+                      },
+                      "extractionKey": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "modifiedAtUtc": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "date-time"
+                      },
+                      "isTruncated": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
                 },
                 "downloadUrl": {
                   "minLength": 1,

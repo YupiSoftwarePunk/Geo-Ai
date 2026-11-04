@@ -57,9 +57,10 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
             await Validate(token);
             if (string.IsNullOrWhiteSpace(answer.Answer)) throw new InvalidOperationException("Empty model answer.");
             if (answer.Sources.Any(source => !corpus.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
-            DocumentLinks.FromSources(answer.Sources, corpus);
+            DocumentLinks.FromSources(answer.Sources, corpus, answer.Fragments);
             AddReferences(corpus.Where(document => answer.Sources.Contains(document.Source)).Select(document => document.DocumentId!.Value).Except(inherited).Distinct());
             assistant.Sources = answer.Sources.ToArray();
+            assistant.SourceFragments = answer.Fragments.ToArray();
             var documentLinks = await links.GetDocumentLinksAsync([assistant], token);
             assistant.Content = answer.Answer;
             assistant.UsedDocuments = answer.UsedDocuments;
@@ -82,7 +83,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         }
         catch
         {
-            assistant.Content = ""; assistant.Sources = []; assistant.DocumentsSearched = 0;
+            assistant.Content = ""; assistant.Sources = []; assistant.SourceFragments = []; assistant.DocumentsSearched = 0;
             assistant.Status = ChatMessageStatus.Failed; assistant.Error = "Не удалось получить ответ. Повторите запрос позже.";
             assistant.CreatedAtUtc = DateTime.UtcNow; conversation.Chat.UpdatedAtUtc = assistant.CreatedAtUtc;
             try { await store.SaveAsync(CancellationToken.None); }

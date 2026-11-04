@@ -5,7 +5,7 @@ using doc_reader.Domain.Entities;
 
 namespace doc_reader.Infrastructure.Documents;
 
-public sealed class AgentDocumentLibrary(IAgentDocumentStore store, IDocumentContentReader reader, IDocumentLibrary library, ICurrentUser currentUser) : IAgentDocumentLibrary
+public sealed class AgentDocumentLibrary(IAgentDocumentStore store, IDocumentContentReader reader, IDocumentLibrary library, ICurrentUser currentUser, IDocumentCatalogStore catalog) : IAgentDocumentLibrary
 {
     public async Task<IReadOnlyList<SourceDocument>> LoadAsync(Guid versionId, CancellationToken token)
     {
@@ -16,9 +16,8 @@ public sealed class AgentDocumentLibrary(IAgentDocumentStore store, IDocumentCon
         {
             var metadata = new SourceDocument(row.RelativePath, "", row.Id, row.ContentHash, row.AccessVersion, currentUser.UserId);
             await ValidateAsync(versionId, [metadata], token);
-            var content = await reader.ReadAsync(row.RelativePath, token);
-            if (content.ContentHash != row.ContentHash) throw new ResourceAccessDeniedException();
-            if (!string.IsNullOrWhiteSpace(content.Text)) result.Add(metadata with { Text = content.Text });
+            var document = await SourceDocumentReader.ReadAsync(row, currentUser.UserId, catalog, reader, token);
+            if (document is not null) result.Add(document);
         }
         await ValidateAsync(versionId, result, token);
         return result;

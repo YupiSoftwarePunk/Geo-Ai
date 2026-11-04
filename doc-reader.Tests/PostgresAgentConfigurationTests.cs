@@ -64,7 +64,7 @@ public sealed class PostgresAgentConfigurationTests
         Assert.Equal("EXISTING_MESSAGE", message.Content);
         Assert.Equal("existing.txt", (await database.Documents.SingleAsync()).RelativePath);
         Assert.Equal("EXISTING_HASH", (await database.Users.SingleAsync(user => user.Id == fixture.Reader.Id)).PasswordHash);
-        Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(13, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var audit = await database.AuditEvents.Where(entry => entry.EntityType == "agent").OrderBy(entry => entry.OccurredAtUtc).ToArrayAsync();
         Assert.Equal(2, audit.Length);
         Assert.All(audit, entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));
@@ -220,7 +220,7 @@ public sealed class PostgresAgentConfigurationTests
                     var chat = new Chat { UserId = fixture.Reader.Id, Title = "EXISTING_CHAT", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
                     await database.SaveChangesAsync();
                     await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO chats (\"Id\", \"UserId\", \"Title\", \"CreatedAtUtc\", \"UpdatedAtUtc\") VALUES ({chat.Id}, {chat.UserId}, {chat.Title}, {chat.CreatedAtUtc}, {chat.UpdatedAtUtc})");
-                    database.ChatMessages.Add(new ChatMessage { Id = 9007199254740993, ChatId = chat.Id, Content = "EXISTING_MESSAGE", Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, CreatedAtUtc = DateTime.UtcNow });
+                    await LegacyChatMessages.InsertAsync(database, [new ChatMessage { Id = 9007199254740993, ChatId = chat.Id, Content = "EXISTING_MESSAGE", Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, CreatedAtUtc = DateTime.UtcNow }]);
                     await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO documents (\"Id\", \"OwnerId\", \"RelativePath\", \"ContentHash\", \"IsEnabled\", \"AccessVersion\", \"CreatedAtUtc\") VALUES ({Guid.NewGuid()}, {fixture.Reader.Id}, {"existing.txt"}, {new string('a', 64)}, {true}, {1L}, {DateTime.UtcNow})");
                 }
                 await database.SaveChangesAsync();

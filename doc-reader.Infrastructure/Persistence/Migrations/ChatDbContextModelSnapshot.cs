@@ -479,6 +479,12 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("SourceFragments")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.PrimitiveCollection<string[]>("Sources")
                         .IsRequired()
                         .HasColumnType("text[]");
@@ -495,7 +501,10 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ChatId", "Id");
 
-                    b.ToTable("chat_messages", (string)null);
+                    b.ToTable("chat_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_chat_messages_fragments_array", "jsonb_typeof(\"SourceFragments\") = 'array'");
+                        });
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.ChatMessageRequest", b =>

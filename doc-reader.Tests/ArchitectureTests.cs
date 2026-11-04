@@ -57,6 +57,6 @@ public sealed class ArchitectureTests
             "20261027114526_DocumentAccessAndProvenance", "20261027125421_AgentsAndKnowledgeSources",
             "20261027131032_ChatAgentVersionBinding", "20261028113313_DocumentMetadataFragmentsAndSources",
             "20261028120610_ProcessingJobsAndAuditAccess", "20261029094345_DepartmentsAndResourceBoundaries",
-            "20261102122212_ChatMessageIdempotency", "20261102164222_SystemRuntimeSettings" }, database.Database.GetMigrations());
+            "20261102122212_ChatMessageIdempotency", "20261102164222_SystemRuntimeSettings", "20261104093046_MessageFragmentProvenance" }, database.Database.GetMigrations());
     }
 }

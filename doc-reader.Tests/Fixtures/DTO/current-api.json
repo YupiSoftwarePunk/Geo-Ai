@@ -16,7 +16,7 @@
     "sources": ["test.txt"],
     "status": "completed",
     "error": null,
-    "documentLinks": [{ "documentId": "40000000-0000-0000-0000-000000000001", "fileName": "test.txt", "downloadUrl": "/api/documents/40000000-0000-0000-0000-000000000001/download" }]
+    "documentLinks": [{ "documentId": "40000000-0000-0000-0000-000000000001", "fileName": "test.txt", "downloadUrl": "/api/documents/40000000-0000-0000-0000-000000000001/download", "fragments": [] }]
   },
   "user": {
     "id": "20000000-0000-0000-0000-000000000001",
@@ -29,7 +29,22 @@
     "usedDocuments": true,
     "documentsSearched": 1,
     "sources": ["test.txt"],
-    "documentLinks": [{ "documentId": "40000000-0000-0000-0000-000000000001", "fileName": "test.txt", "downloadUrl": "/api/documents/40000000-0000-0000-0000-000000000001/download" }]
+    "documentLinks": [{
+      "documentId": "40000000-0000-0000-0000-000000000001",
+      "fileName": "test.txt",
+      "downloadUrl": "/api/documents/40000000-0000-0000-0000-000000000001/download",
+      "fragments": [{
+        "chunkId": "60000000-0000-0000-0000-000000000001",
+        "fragmentId": "60000000-0000-0000-0000-000000000002",
+        "ordinal": 0,
+        "page": null,
+        "section": null,
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "extractionKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "modifiedAtUtc": "2026-10-26T08:00:00Z",
+        "isTruncated": false
+      }]
+    }]
   },
   "csrf": { "token": "synthetic-csrf-token" }
 }

@@ -32,7 +32,8 @@ public sealed class PostgresAgentChatTests
         await using (var database = fixture.Database.CreateContext())
         {
             await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO chats (\"Id\", \"UserId\", \"Title\", \"CreatedAtUtc\", \"UpdatedAtUtc\") VALUES ({legacyId}, {fixture.Reader.Id}, {"LEGACY"}, {now}, {now})");
-            database.ChatMessages.Add(new ChatMessage { Id = 9007199254740993, ChatId = legacyId, Content = "LEGACY_MESSAGE", Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, DocumentAccessTracked = true, CreatedAtUtc = now });
+            await database.SaveChangesAsync();
+            await LegacyChatMessages.InsertAsync(database, [new ChatMessage { Id = 9007199254740993, ChatId = legacyId, Content = "LEGACY_MESSAGE", Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, DocumentAccessTracked = true, CreatedAtUtc = now }]);
             await database.SaveChangesAsync();
             await database.Database.MigrateAsync();
         }
@@ -48,7 +49,7 @@ public sealed class PostgresAgentChatTests
             var pinned = await database.Chats.SingleAsync(chat => chat.Id == bound.Id);
             Assert.Equal(version.AgentId, pinned.AgentId); Assert.Equal(version.Id, pinned.AgentVersionId);
             Assert.Equal(9007199254740993, (await database.ChatMessages.SingleAsync()).Id);
-            Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
+            Assert.Equal(13, (await database.Database.GetAppliedMigrationsAsync()).Count());
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => new EfChatStore(database).GetHistoryAsync(fixture.Reader.Id, bound.Id, 0, 10, default));
         }
         await using var host = await ApiErrorHttpTests.TestHost.StartAsync(failGeneration: false, configureServices: services =>

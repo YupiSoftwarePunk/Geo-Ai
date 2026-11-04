@@ -131,7 +131,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
 
         modelBuilder.Entity<ChatMessage>(entity =>
         {
-            entity.ToTable("chat_messages");
+            entity.ToTable("chat_messages", table => table.HasCheckConstraint("CK_chat_messages_fragments_array", "jsonb_typeof(\"SourceFragments\") = 'array'"));
             entity.HasKey(message => message.Id);
             entity.Property(message => message.Id).UseIdentityByDefaultColumn();
             entity.Property(message => message.Role).HasConversion<string>().HasMaxLength(16).IsRequired();
@@ -139,6 +139,14 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.Property(message => message.Content).HasColumnType("text").IsRequired();
             entity.Property(message => message.CreatedAtUtc).IsRequired();
             entity.Property(message => message.Sources).HasColumnType("text[]").IsRequired();
+            entity.Property(message => message.SourceFragments)
+                .HasConversion(value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
+                    value => System.Text.Json.JsonSerializer.Deserialize<DocumentFragmentReference[]>(value, (System.Text.Json.JsonSerializerOptions?)null)!)
+                .HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb").IsRequired()
+                .Metadata.SetValueComparer(new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<DocumentFragmentReference[]>(
+                    (left, right) => left!.SequenceEqual(right!),
+                    value => value.Aggregate(0, (hash, item) => HashCode.Combine(hash, item.GetHashCode())),
+                    value => value.ToArray()));
             entity.Property(message => message.Error).HasMaxLength(2000);
             entity.HasIndex(message => new { message.ChatId, message.Id });
             entity.HasMany(message => message.DocumentReferences).WithOne().HasForeignKey(reference => reference.MessageId).OnDelete(DeleteBehavior.Cascade);

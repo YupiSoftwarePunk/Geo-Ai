@@ -11,6 +11,7 @@ public sealed class ChatMessage
     public bool UsedDocuments { get; set; }
     public int DocumentsSearched { get; set; }
     public string[] Sources { get; set; } = Array.Empty<string>();
+    public DocumentFragmentReference[] SourceFragments { get; set; } = [];
     public ChatMessageStatus Status { get; set; }
     public string? Error { get; set; }
     public bool DocumentAccessTracked { get; set; }

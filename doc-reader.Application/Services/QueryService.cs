@@ -33,7 +33,7 @@ public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary libr
         await Validate(token);
         if (answer.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
         return new QueryResponse(answer.Answer, answer.UsedDocuments, answer.DocumentsSearched, answer.Sources.Select(DocumentLinks.DisplayName).ToArray())
-        { DocumentLinks = DocumentLinks.FromSources(answer.Sources, documents) };
+        { DocumentLinks = DocumentLinks.FromSources(answer.Sources, documents, answer.Fragments) };
     }
 
     private Task ValidateIdentity(CancellationToken token) => access.ValidateAsync(currentUser.UserId, currentUser.SessionId, null, token);

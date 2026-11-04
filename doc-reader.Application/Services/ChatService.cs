@@ -195,7 +195,7 @@ public sealed class ChatService(
 
                 await Validate(cancellationToken);
                 if (result.Sources.Any(source => !documents.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
-                DocumentLinks.FromSources(result.Sources, documents); // Reject ambiguous identifiers before persistence.
+                DocumentLinks.FromSources(result.Sources, documents, result.Fragments); // Reject ambiguous identifiers before persistence.
                 foreach (var id in documents.Where(document => document.DocumentId.HasValue && result.Sources.Contains(document.Source))
                     .Select(document => document.DocumentId!.Value).Except(references).Distinct())
                 {
@@ -204,6 +204,7 @@ public sealed class ChatService(
                 }
 
                 assistantMessage.Sources = result.Sources.ToArray();
+                assistantMessage.SourceFragments = result.Fragments.ToArray();
                 var links = await documentLibrary.GetDocumentLinksAsync([assistantMessage], cancellationToken);
                 assistantMessage.Content = result.Answer;
                 assistantMessage.UsedDocuments = result.UsedDocuments;
@@ -242,6 +243,7 @@ public sealed class ChatService(
                 }
                 assistantMessage.Content = partial;
                 assistantMessage.Sources = [];
+                assistantMessage.SourceFragments = [];
                 assistantMessage.DocumentsSearched = 0;
                 assistantMessage.Status = ChatMessageStatus.Failed;
                 assistantMessage.Error = "Не удалось получить ответ. Повторите запрос позже.";

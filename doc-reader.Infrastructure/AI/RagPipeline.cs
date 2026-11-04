@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DocumentFragmentReference = doc_reader.Domain.Entities.DocumentFragmentReference;
 using System.Linq;
 using System.Threading.Tasks;
 using doc_reader.Application.Models;
@@ -202,7 +203,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         prepared = BuildConversationContext(userQuestion, history, baseline, passages, contextTokens, settings);
         var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings, onDelta);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        return new ChatAnswer(answer, true, documents.Count, prepared.Sources);
+        return new ChatAnswer(answer, true, documents.Count, prepared.Sources) { Fragments = prepared.Fragments };
     }
 
     internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
@@ -374,7 +375,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             payloadSelector: true,
             cancellationToken: cancellationToken);
 
-        var sources = documents.GroupBy(IndexKey).ToDictionary(group => group.Key, group => group.First().Source, StringComparer.Ordinal);
+        var sources = documents.GroupBy(IndexKey).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var scopedPoints = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && sources.ContainsKey(key.StringValue)).ToArray();
         if ((searchResult.Count > 0 && scopedPoints.Length == 0) || scopedPoints.Any(point => !float.IsFinite(point.Score)))
             throw IndexUnavailable();
@@ -393,12 +394,30 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         }
         var passages = relevant.Select(point =>
         {
-            var source = sources[point.Payload["document_key"].StringValue];
+            var document = sources[point.Payload["document_key"].StringValue];
             var text = point.Payload.TryGetValue("text", out var textValue)
                 ? textValue.StringValue
                 : string.Empty;
             if (string.IsNullOrWhiteSpace(text)) throw IndexUnavailable();
-            return new ConversationContextBuilder.Passage(source, text);
+            DocumentFragmentReference? reference = null;
+            if (document.DocumentId is { } documentId)
+            {
+                // Coordinates come from the authorized version, not unchecked provider/model fields.
+                if (!point.Payload.TryGetValue("fragment_ordinal", out var ordinalValue) ||
+                    ordinalValue.KindCase != Value.KindOneofCase.IntegerValue || ordinalValue.IntegerValue < 0 || ordinalValue.IntegerValue > int.MaxValue)
+                    throw IndexUnavailable();
+                var ordinal = (int)ordinalValue.IntegerValue;
+                var fragments = document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
+                    .Select((fragmentText, index) => new SourceFragment(fragmentText, index)).ToArray();
+                var fragment = fragments.SingleOrDefault(candidate => candidate.Ordinal == ordinal);
+                var expected = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(IndexKey(document) + ":" + ordinal))[..16]);
+                if (fragment is null || fragment.Text != text || !Guid.TryParse(point.Id.Uuid, out var actual) || actual != expected)
+                    throw IndexUnavailable();
+                reference = new(documentId, expected, fragment.FragmentId, ordinal, fragment.Page, fragment.Section,
+                    document.ContentHash ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text))),
+                    document.ExtractionKey, document.ModifiedAtUtc);
+            }
+            return new ConversationContextBuilder.Passage(document.Source, text, reference);
         }).ToArray();
 
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);

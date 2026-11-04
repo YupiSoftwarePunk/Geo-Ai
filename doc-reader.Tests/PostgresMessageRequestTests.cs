@@ -43,7 +43,7 @@ public sealed class PostgresMessageRequestTests
             await db.GetService<IMigrator>().MigrateAsync(Previous);
             db.Users.AddRange(reader, admin); db.Chats.Add(legacy); db.Documents.Add(document);
             db.DocumentUserAccess.Add(new() { DocumentId = document.Id, UserId = reader.Id });
-            db.ChatMessages.Add(new()
+            var legacyMessage = new ChatMessage
             {
                 Id = 9007199254740993,
                 ChatId = legacy.Id,
@@ -52,8 +52,9 @@ public sealed class PostgresMessageRequestTests
                 DocumentAccessTracked = true,
                 Content = "legacy content",
                 CreatedAtUtc = DateTime.UtcNow
-            });
+            };
             await db.SaveChangesAsync();
+            await LegacyChatMessages.InsertAsync(db, [legacyMessage]);
             if (agent)
             {
                 var source = await new KnowledgeSourceService(new EfKnowledgeSourceStore(db)).SaveAsync(admin.Id, null, "key-source", "", true, [], [], "key-source", default);
@@ -129,6 +130,9 @@ public sealed class PostgresMessageRequestTests
                 Assert.True((await store.BeginAsync(reader.Id, chat.Id, pending, original.BodyHash, agent, default))!.IsNew);
                 var down = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(Previous));
                 Assert.Equal(PostgresErrorCodes.CheckViolation, down.SqlState);
+                // Empty newer migrations can already be rolled back before an older data guard stops the chain.
+                // Restore the current schema before exercising the current application model again.
+                await db.Database.MigrateAsync();
             }
             MessageRequestHttpTests.Key(host, pending);
             using var interrupted = await host.SendAsync(HttpMethod.Post, path, Body);

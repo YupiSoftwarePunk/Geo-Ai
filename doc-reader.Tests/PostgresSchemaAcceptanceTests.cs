@@ -26,7 +26,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await using var database = isolated.CreateContext();
         Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
         await ApplyPublishedSqlTwiceAsync(database);
-        Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(13, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         await VerifyAsync(database, await CaptureAsync(database));
     }
@@ -120,7 +120,7 @@ public sealed class PostgresSchemaAcceptanceTests
         var legacy = new Chat { UserId = reader.Id, Title = "Сохранить старый диалог", CreatedAtUtc = Stamp, UpdatedAtUtc = Stamp };
         var bound = new Chat { UserId = reader.Id, AgentId = agent.Id, AgentVersionId = first.Id, Title = "Закреплённая версия", CreatedAtUtc = Stamp, UpdatedAtUtc = Stamp };
         database.Chats.AddRange(legacy, bound);
-        database.ChatMessages.AddRange(
+        ChatMessage[] messages = [
             new ChatMessage
             {
                 Id = 9007199254740993,
@@ -134,17 +134,19 @@ public sealed class PostgresSchemaAcceptanceTests
                 DocumentAccessTracked = true,
                 DocumentReferences = [new MessageDocumentReference { DocumentId = document.Id }]
             },
-            new ChatMessage { Id = 9007199254740994, ChatId = bound.Id, Role = ChatMessageRole.Assistant, Content = "SYNTHETIC_FAILED_MESSAGE", Error = "Сохранить безопасную ошибку", Status = ChatMessageStatus.Failed, CreatedAtUtc = Stamp });
+            new ChatMessage { Id = 9007199254740994, ChatId = bound.Id, Role = ChatMessageRole.Assistant, Content = "SYNTHETIC_FAILED_MESSAGE", Error = "Сохранить безопасную ошибку", Status = ChatMessageStatus.Failed, CreatedAtUtc = Stamp }];
         var entry = new AuditEvent { ActorUserId = admin.Id, Action = "acceptance.setup", EntityType = "document", EntityId = document.Id.ToString(), OccurredAtUtc = Stamp, RequestId = "acceptance-setup", Changes = "{\"preserve\":true}" };
         database.AuditEvents.Add(entry);
         await database.SaveChangesAsync();
+        await LegacyChatMessages.InsertAsync(database, messages);
         await database.Roles.Where(role => role.Id == "user").ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, "Сохранить изменённый справочник"));
         var legacyTables = Tables(database).Except(["system_settings", "chat_message_requests", "processing_jobs", "audit_user_access", "audit_group_access",
             "departments", "user_departments", "agent_departments", "knowledge_source_departments", "document_departments",
             "department_shared_agents", "department_shared_sources", "department_shared_documents"]).ToArray();
-        var before = await DataDigestAsync(database, legacyTables);
+        var before = await DataDigestAsync(database, legacyTables, legacyShape: true);
         await database.Database.MigrateAsync();
-        Assert.Equal(before, await DataDigestAsync(database, legacyTables));
+        Assert.Equal(before, await DataDigestAsync(database, legacyTables, legacyShape: true));
+        Assert.All(await database.ChatMessages.ToArrayAsync(), message => Assert.Empty(message.SourceFragments));
         var department = new Department { Name = "Сохранить подразделение" };
         database.Departments.Add(department);
         database.UserDepartments.Add(new UserDepartment { UserId = admin.Id, DepartmentId = department.Id });
@@ -188,7 +190,7 @@ public sealed class PostgresSchemaAcceptanceTests
             new ChatMessageRequest { ChatId = bound.Id, Key = Guid.NewGuid(), BodyHash = key, Status = MessageRequestStatus.Failed, Failure = MessageRequestFailure.DeadlineExceeded, CreatedAtUtc = Stamp });
         await database.SaveChangesAsync();
         await new EfSystemAdministrationStore(database).SaveAsync(admin.Id, new SaveSystemSettingsRequest(1048576, 600, 2), "acceptance-settings", default);
-        Assert.Equal(12, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(13, (await database.Database.GetAppliedMigrationsAsync()).Count());
         return await CaptureAsync(database);
     }
 
@@ -260,7 +262,7 @@ public sealed class PostgresSchemaAcceptanceTests
             Hash(await DataDigestAsync(database, tables.Append("__EFMigrationsHistory")) + migrationNames), Hash(schema));
     }
 
-    private static async Task<string> DataDigestAsync(ChatDbContext database, IEnumerable<string> tables)
+    private static async Task<string> DataDigestAsync(ChatDbContext database, IEnumerable<string> tables, bool legacyShape = false)
     {
         await database.Database.OpenConnectionAsync();
         var output = new StringBuilder();
@@ -268,7 +270,8 @@ public sealed class PostgresSchemaAcceptanceTests
         {
             if (table.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '_')) throw new InvalidOperationException("Unexpected mapped table name.");
             await using var command = database.Database.GetDbConnection().CreateCommand();
-            command.CommandText = $"SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb)::text FROM (SELECT to_jsonb(stored_row) AS row_data FROM \"{table}\" AS stored_row) ordered_rows";
+            var projection = legacyShape && table == "chat_messages" ? "to_jsonb(stored_row) - 'SourceFragments'" : "to_jsonb(stored_row)";
+            command.CommandText = $"SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data::text), '[]'::jsonb)::text FROM (SELECT {projection} AS row_data FROM \"{table}\" AS stored_row) ordered_rows";
             output.Append(table).Append(':').Append(Hash((string)(await command.ExecuteScalarAsync())!)).Append('\n');
         }
         return Hash(output.ToString());
