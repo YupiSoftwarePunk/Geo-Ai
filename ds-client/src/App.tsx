@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pan } from "./components/Pan";
-import { BookOpen, MessageSquare, UserRound, Users } from "lucide-react";
+import { BookOpen, Bot, MessageSquare, UserRound, Users } from "lucide-react";
 import { ChatPage } from "./pages/ChatPage";
 import { TutorialPage } from "./pages/TutorialPage";
 import { LoginPage } from "./pages/LoginPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { AccountPage } from "./pages/AccountPage";
+import { AgentsPage } from "./pages/AgentsPage";
+import { AgentChatPage } from "./pages/AgentChatPage";
 import { accountsApi, apiErrorText, type Account } from "./api";
 import { resetApiSession } from "./api/client";
 import { roleLabels } from "./api/roles";
@@ -14,6 +16,7 @@ import { roleLabels } from "./api/roles";
 import { ErrorState, LoadingState } from "./components/AsyncState";
 
 const adminPath = "/admin/accounts";
+const agentsPath = "/agents";
 const chatRoles: readonly Account["role"][] = ["user", "department_head", "knowledge_admin", "admin"];
 
 function App() {
@@ -147,9 +150,15 @@ function SignedInApp({
     window.history.pushState(null, "", next);
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
+  const canUseChats = chatRoles.includes(account.role);
+  const agentChatId = /^\/agents\/chats\/([0-9a-f-]{36})$/i.exec(path)?.[1];
+  const agentsDenied = canUseChats ? undefined : "У вашей роли нет доступа к агентам.";
   const routes = [
     { path: "/chat", title: "Чат", icon: <MessageSquare className="size-10 p-1" />,
-      page: <ChatPage />, denied: chatRoles.includes(account.role) ? undefined : "У вашей роли нет доступа к чату." },
+      page: <ChatPage />, denied: canUseChats ? undefined : "У вашей роли нет доступа к чату." },
+    { path: agentsPath, title: "Агенты", icon: <Bot className="size-10 p-1" />,
+      page: <AgentsPage onOpenChat={id => navigate(`${agentsPath}/chats/${encodeURIComponent(id)}`)} />,
+      denied: agentsDenied },
     { path: "/guide", title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: <TutorialPage /> },
     { path: adminPath, title: "Аккаунты", icon: <Users className="size-10 p-1" />,
       page: <AccountsPage currentAccountId={account.id} />,
@@ -160,21 +169,23 @@ function SignedInApp({
   const allowedRoutes = routes.filter((route) => !route.denied);
   const pages = allowedRoutes.map((route, id) => ({
     id, title: route.title, icon: route.icon, isDetailed: false,
-    isSelected: route.path === path, onClick: () => navigate(route.path),
+    isSelected: route.path === path || (route.path === agentsPath && !!agentChatId), onClick: () => navigate(route.path),
     containedPage: route.page,
   }));
   const activeRoute = routes.find((route) => route.path === path);
+  const routeError = agentChatId ? agentsDenied : activeRoute?.denied ?? (activeRoute ? undefined : "Страница не найдена.");
   return (
     <main className="app-shell flex h-dvh w-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <Pan pages={pages.slice(0, -1)} footerPage={pages.at(-1)} accountName={account.username} accountRole={roleLabels[account.role]} />
         <div className="workspace-panel flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {(!activeRoute || activeRoute.denied) && <section className="p-5">
-          <ErrorState message={activeRoute?.denied ?? "Страница не найдена."} />
+        {routeError && <section className="p-5">
+          <ErrorState message={routeError} />
           <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
         </section>}
-        {allowedRoutes.filter((route) => route.path === adminPath
-          ? path === adminPath && !sessionPending
+        {agentChatId && !agentsDenied && !sessionPending && <AgentChatPage key={agentChatId} chatId={agentChatId} />}
+        {allowedRoutes.filter((route) => route.path === adminPath || route.path === agentsPath
+          ? path === route.path && !sessionPending
           : visited.has(route.path) || route.path === path).map((route) => (
           <div key={route.path} className={"flex min-h-0 min-w-0 flex-1 " + (path !== route.path ? "hidden" : "")}>
             {route.page}

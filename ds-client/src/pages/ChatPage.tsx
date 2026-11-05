@@ -15,6 +15,8 @@ import {
 } from "react";
 import { isAxiosError } from "axios";
 import { chatsApi, apiErrorText, type ChatMessageResponse, type ChatSummaryResponse } from "../api";
+import { agentsApi } from "../api/agents";
+import type { AgentChatResponse } from "../api/generated";
 import { SwitchButton } from "../components/SwitchButton";
 import { Message } from "../components/Message";
 import { OwnChatHistory } from "../components/OwnChatHistory";
@@ -91,11 +93,11 @@ export const ChatPage = () => {
   </div>;
 };
 
-const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, onHistoryChanged }: {
-  initialChat?: ChatSummaryResponse | null;
+export const ChatConversation = ({ initialChat, historyTitle, historyBusy = false, onActivity, onHistoryChanged }: {
+  initialChat?: ChatSummaryResponse | AgentChatResponse | null;
   historyTitle?: { id: string; title: string };
-  historyBusy: boolean;
-  onActivity: (activity: { chatId: string | undefined; hasDraft: boolean; busy: boolean; unavailable: boolean }) => void;
+  historyBusy?: boolean;
+  onActivity?: (activity: { chatId: string | undefined; hasDraft: boolean; busy: boolean; unavailable: boolean }) => void;
   onHistoryChanged?: () => void;
 }) => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
@@ -124,9 +126,11 @@ const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, 
   const sendController = useRef<AbortController | null>(null);
   const messageList = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.at(-1)?.id;
+  const isAgentChat = !!initialChat && "agentId" in initialChat;
+  const getMessages = isAgentChat ? agentsApi.getMessages : chatsApi.getMessages;
 
   useEffect(() => {
-    onActivity({ chatId, hasDraft: !!prompt.trim(), busy: messageBeingSent, unavailable });
+    onActivity?.({ chatId, hasDraft: !!prompt.trim(), busy: messageBeingSent, unavailable });
   }, [chatId, prompt, messageBeingSent, unavailable, onActivity]);
 
   useEffect(() => {
@@ -148,7 +152,7 @@ const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, 
         const chats = currentChatId || initialChat === null ? [] : await chatsApi.list(signal);
         const latestChat = currentChatId ? { id: currentChatId, title: initialChat?.title } : chats[0];
         const history = latestChat
-          ? await chatsApi.getMessages(
+          ? await getMessages(
               latestChat.id,
               { limit: historyLimit },
               signal,
@@ -176,7 +180,7 @@ const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, 
     };
     void loadChat();
     return () => controller.abort();
-  }, [loadAttempt, initialChat]);
+  }, [loadAttempt, initialChat, getMessages]);
 
   useLayoutEffect(() => {
     const list = messageList.current;
@@ -214,7 +218,7 @@ const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, 
     setLoadingOlder(true);
     setError(undefined);
     try {
-      const older = await chatsApi.getMessages(chatId, {
+      const older = await getMessages(chatId, {
         beforeMessageId: messages[0].id,
         limit: historyLimit,
       }, AbortSignal.any([lifetime.current.signal, AbortSignal.timeout(historyTimeoutMs)]));
@@ -260,9 +264,10 @@ const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, 
         setChatTitle(chat.title);
         selectedChatId.current = chat.id;
       }
-      reply = await chatsApi.sendMessage(
+      const request = { prompt: content, useDocuments };
+      reply = isAgentChat ? await agentsApi.sendMessage(activeChatId, request, controller.signal) : await chatsApi.sendMessage(
         activeChatId,
-        { prompt: content, useDocuments },
+        request,
         controller.signal,
         (delta) => setStreamingReply((current) => current + delta),
       );
@@ -285,7 +290,7 @@ const ChatConversation = ({ initialChat, historyTitle, historyBusy, onActivity, 
     let historyRefreshed = false;
     try {
       if (activeChatId && !lifetime.current.signal.aborted) {
-        const history = await chatsApi.getMessages(
+        const history = await getMessages(
           activeChatId,
           { limit: historyLimit },
           AbortSignal.any([lifetime.current.signal, AbortSignal.timeout(historyTimeoutMs)]),
