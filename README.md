@@ -307,6 +307,20 @@ docker compose logs -f
 docker compose logs --tail 100 -f app
 ```
 
+Compose retains up to three 10 MB stdout/stderr log segments per container
+with Docker's `local` driver. Docker removes the oldest segments as they rotate.
+Certbot's verbose file logs use a private 16 MiB temporary mount and expire
+with the one-shot container. Read Certbot's terminal output when troubleshooting
+an issuance or renewal. A legacy `certificate-logs` volume from an earlier
+deployment can still hold prior logs and requires separate retention review.
+
+Apply the policy by recreating containers during the next deployment. Inspect
+the logging settings for a running service without dumping its environment.
+
+```powershell
+docker inspect --format '{{json .HostConfig.LogConfig}}' (docker compose ps -q app)
+```
+
 After pulling source updates with `git pull`, rerun `start.cmd`. The backend
 applies pending database migrations on startup. To rebuild only the frontend
 while the Compose backend is already running, double-click

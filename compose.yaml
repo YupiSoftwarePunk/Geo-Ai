@@ -1,7 +1,14 @@
 name: doc-reader
 
+x-container-logging: &container-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   frontend:
+    logging: *container-logging
     build:
       context: ./ds-client
       dockerfile: Dockerfile
@@ -39,6 +46,7 @@ services:
     restart: unless-stopped
 
   app:
+    logging: *container-logging
     build:
       context: .
       dockerfile: doc-reader/Dockerfile
@@ -114,6 +122,7 @@ services:
     restart: unless-stopped
 
   certbot:
+    logging: *container-logging
     image: certbot/certbot@sha256:f70ad0adbb7e117f0fe42a63c553f28ea451edabc0148757b6efcd9735acaa20
     profiles: [certificates]
     environment:
@@ -126,13 +135,18 @@ services:
           create_host_path: false
       - acme-challenge:/var/www/acme
       - certificate-work:/var/lib/letsencrypt
-      - certificate-logs:/var/log/letsencrypt
+      - type: tmpfs
+        target: /var/log/letsencrypt
+        tmpfs:
+          size: 16777216
+          mode: 0700
     ports:
       - "0.0.0.0:80:80"
     networks:
       - edge
 
   postgres:
+    logging: *container-logging
     image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-docreader}
@@ -180,7 +194,6 @@ networks:
 volumes:
   acme-challenge:
   certificate-work:
-  certificate-logs:
   library:
     name: doc-reader_library
   ollama-models:
