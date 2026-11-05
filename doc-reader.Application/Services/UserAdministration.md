@@ -33,7 +33,7 @@
 | 1 — выполнен | Поиск пользователей и групп в существующих каталогах | Регистр/пробелы, буквальные спецсимволы, фильтр до пагинации, только admin, безопасная выдача и OpenAPI |
 | 2 — выполнен | Валидация, повторы и конфликтующие изменения | Роли/members/ACL: отсутствующий пользователь/группа/ресурс, повтор команды, последний admin, конкурентные операции; определить и проверить политику конфликтов |
 | 3 — выполнен | Автор/дата, атомарный аудит и немедленное применение | Дополнить недостающие события аккаунтов; ни частичных изменений, ни утечки паролей; новые права проверяются следующим защищённым запросом, сессии роли отзываются |
-| 4 | Сквозная приёмка BE-24 | Все роли, прямые запросы, отрицательные сценарии, повтор, отзыв/выдача; протокол команд/результатов, актуальные контракты и ограничения |
+| 4 — выполнен | Сквозная приёмка BE-24 | Все роли, прямые запросы, отрицательные сценарии, повтор, отзыв/выдача; протокол команд/результатов, актуальные контракты и ограничения |
 
 Роль разрешает действие, назначение — ресурс. Admin не получает автоматического
 чтения чужих чатов/содержимого. Knowledge_admin/user не меняют роли, членство или
@@ -274,3 +274,51 @@ HTTP-форматы/OpenAPI не менялись; миграции и их за
 inference в остальных сценариях синтетический. TRX: be24-account-audit.trx,
 postgres-migrations.trx в игнорируемом TestResults. Шаг 3 готов к ревью;
 следом — шаг 4, единый протокол приёмки BE-24. Карточка целиком пока не закрыта.
+
+
+## Итоговая приёмка BE-24 — 05.11.2026
+
+| Пункт карточки | Проверяемое доказательство | Результат |
+|---|---|---|
+| Список/поиск пользователей и групп, роли, назначения | PostgresIdentitySearchTests, PostgresIdentityCatalogHttpTests, PostgresAccessAdministrationHttpTests: реальные каталоги, поиск до пагинации, роли, запись members и четырёх ACL | Пройдено |
+| Валидация, отсутствие объекта, конфликты | InvalidAclPayloadsAndReferencesReturnSafeErrorsWithoutLosingOldAssignments, MembersRouteChangesActualAccessAndRejectsInvalidOrMissingReferences; ConditionalRoleAndMembershipWritesPreserveSessionsAndAuditOnConflictOrRetry; конкурентные conditional-тесты | Пройдено |
+| Автор/дата и применение прав | PostgresAccountAdministrationTests; RoleRoutePersistsAuditsRevokesCookiesAndProtectsLastAdministrator; AclRoutesPersistIndependentAssignmentsWithoutReturningResourceContent | Пройдено |
+| User и knowledge_admin не расширяют полномочия | AnonymousOtherRolesAndMissingCsrfCannotInvokeEitherCommand; AclRoutesRejectAnonymousNonAdministratorsAndMissingCsrf; HttpCreationAndDeletionAuditActorTimeAndRequestWithoutCredentials; пять ролей PostgresPermissionMatrixTests | Пройдено |
+| Назначение видно при следующем защищённом запросе | MembershipGrantAndRevocationApplyToTheNextHttpRequestWithoutNewLogin: 404 → выдача → 200 → отзыв → 404 с прежней cookie; проверки ACL и отзыва в PostgresPermissionMatrixTests | Пройдено |
+| Несуществующий пользователь, повтор, обход роли | RoleRoutePersistsAuditsRevokesCookiesAndProtectsLastAdministrator; ConditionalAclWritesRejectStaleClientsAndRetriesDoNotInvalidateState; ConcurrentDuplicateCreatesHaveOneAccountAndOneAudit; RevokedAdministratorCannotCreateOrDeleteEvenWithTrackedOldRole | Пройдено |
+
+Повторный полный прогон выполнен на текущем checkout:
+
+```powershell
+dotnet test doc-reader.Tests/doc-reader.Tests.csproj --no-restore --filter 'Category!=PostgreSQL' --logger 'trx;LogFileName=be24-acceptance.trx' --verbosity quiet
+pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1
+dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn
+git diff --check
+```
+
+Фактический результат: 812/812 обычных и 189/189 PostgreSQL/Qdrant-тестов,
+без пропусков. Форматирование и анализаторы — успешно. В обычный прогон входят
+проверки live OpenAPI, DTO, snapshot и HTTP-контрактов; интеграционный прогон
+использует реальное временное хранение. TRX: be24-acceptance.trx и
+postgres-migrations.trx в игнорируемом doc-reader.Tests/TestResults.
+
+Границы приёмки:
+
+- Конфликт устаревшего клиента определяется при переданных expectedRoleId,
+  expectedUserIds или expectedAccess. Без них сохранён прежний контракт;
+  сравнение значений не обнаруживает A → B → A.
+- Для ACL события аудита отдельного GET нет: expectedAccess берётся из известного
+  успешного PUT, либо admin осознанно выполняет безусловный PUT.
+- Действующий FK ActorUserId SET NULL обнуляет ссылку при последующем удалении
+  автора; вечный исторический снимок личности не реализован.
+- Создание групп/полные конфигурации/назначения подразделений не получили
+  универсального контроля ревизий. Указанные conditional-гарантии относятся
+  к шести маршрутам шага 2.
+- Frontend, AD, выдача чужой истории, развёртывание и эксплуатационные SLA вне
+  BE-24. Рабочая БД и контейнер не менялись; inference синтетический.
+  Доступность развёрнутого сервера этими прогонами не подтверждена.
+
+Итог: согласованный план BE-24 выполнен и готов к ревью. Шесть пунктов карточки
+имеют проверочные доказательства; после ревью и принятия перечисленных границ
+их можно отметить выполненными. Внешняя доска автоматически не изменялась.
+В этом шаге изменён только протокол, production-код и HTTP-контракт прежние.
