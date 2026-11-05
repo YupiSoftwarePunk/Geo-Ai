@@ -1,3 +1,4 @@
+using System.Text.Json;
 using doc_reader.Infrastructure.Persistence;
 using doc_reader.Domain.Entities;
 using doc_reader.Domain.Authorization;
@@ -47,13 +48,25 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         if (IdentitySearchPattern.Create(search) is { } pattern) query = query.Where(user => EF.Functions.ILike(user.Username, pattern, "\\"));
         return await query.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArrayAsync(token);
     }
-    public async Task<bool> TryCreateAsync(AppUser user, CancellationToken token)
+    public async Task<bool> TryCreateAsync(Guid actorId, AppUser user, string requestId, DateTime occurredAtUtc, CancellationToken token)
     {
+        ValidateAdministrationCommand(actorId, requestId);
+        await using var transaction = await BeginLoginAsync(token);
+        await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
         database.Users.Add(user);
-        try { await database.SaveChangesAsync(token); return true; }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        var audit = AccountAudit(actorId, user, "user.created", requestId, occurredAtUtc);
+        database.AuditEvents.Add(audit);
+        try
+        {
+            await database.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return true;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_users_NormalizedUsername" })
         {
             database.Entry(user).State = EntityState.Detached;
+            database.Entry(audit).State = EntityState.Detached;
             return false;
         }
     }
@@ -99,31 +112,61 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         await transaction.CommitAsync(token);
     }
 
-    public async Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token)
+    public async Task<IStoreTransaction> BeginDeletionAsync(Guid actorId, CancellationToken token)
     {
         var transaction = await database.Database.BeginTransactionAsync(token);
         try
         {
             // Serialize competing deletions to protect the final administrator.
             await database.Database.ExecuteSqlRawAsync("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE", token);
+            await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
             return new StoreTransaction(transaction);
         }
         catch { await transaction.DisposeAsync(); throw; }
     }
 
-    public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) =>
-        database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(token);
+    public async Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token)
+    {
+        if (database.Database.CurrentTransaction is null) throw new InvalidOperationException("Deletion requires a transaction.");
+        var user = await database.Users.FromSqlInterpolated($"SELECT * FROM users WHERE \"Id\" = {id} FOR UPDATE")
+            .AsNoTracking().SingleOrDefaultAsync(token);
+        foreach (var entry in database.ChangeTracker.Entries<AppUser>().Where(entry => entry.Entity.Id == id).ToArray())
+            entry.State = EntityState.Detached;
+        return user;
+    }
+
     public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => database.Users.AnyAsync(user => user.Id != id && user.Role == SystemRoles.SystemAdmin, token);
     public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => database.Documents.AnyAsync(document => document.OwnerId == id, token);
     public async Task<bool> HasAuthoredConfigurationAsync(Guid id, CancellationToken token) =>
         await database.AgentVersions.AnyAsync(version => version.UpdatedByUserId == id, token) ||
         await database.KnowledgeSources.AnyAsync(source => source.UpdatedByUserId == id, token);
-    public async Task DeleteAsync(AppUser user, CancellationToken token)
+    public async Task DeleteAsync(Guid actorId, AppUser user, string requestId, DateTime occurredAtUtc, CancellationToken token)
     {
+        ValidateAdministrationCommand(actorId, requestId);
+        if (database.Database.CurrentTransaction is null) throw new InvalidOperationException("Deletion requires a transaction.");
+        await ConfigurationWriteAuthorization.RequireAdministratorAsync(database, actorId, token);
+        database.AuditEvents.Add(AccountAudit(actorId, user, "user.deleted", requestId, occurredAtUtc));
         await database.Chats.Where(chat => chat.UserId == user.Id).ExecuteDeleteAsync(token);
         database.Users.Remove(user);
         await database.SaveChangesAsync(token);
     }
+
+    private static void ValidateAdministrationCommand(Guid actorId, string requestId)
+    {
+        if (actorId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid account administration command.");
+    }
+
+    private static AuditEvent AccountAudit(Guid actorId, AppUser user, string action, string requestId, DateTime occurredAtUtc) => new()
+    {
+        ActorUserId = actorId,
+        Action = action,
+        EntityType = "user",
+        EntityId = user.Id.ToString(),
+        RequestId = requestId,
+        OccurredAtUtc = occurredAtUtc,
+        Changes = JsonSerializer.Serialize(new { user.Role })
+    };
 
     private sealed class StoreTransaction(IDbContextTransaction transaction) : IStoreTransaction
     {

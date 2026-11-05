@@ -108,7 +108,10 @@ public sealed class PostgresIdentityMigrationTests
             Assert.Single(await database.GroupMemberships.ToArrayAsync());
             Assert.Equal(2, await database.Users.CountAsync());
             Assert.Equal(5, await database.Roles.CountAsync());
-            await new EfAccountStore(database).DeleteAsync(await database.Users.SingleAsync(item => item.Id == user.Id), default);
+            var accounts = new EfAccountStore(database);
+            await using var deletion = await accounts.BeginDeletionAsync(admin.Id, default);
+            await accounts.DeleteAsync(admin.Id, (await accounts.FindForDeletionAsync(user.Id, default))!, "identity-delete", DateTime.UtcNow, default);
+            await deletion.CommitAsync(default);
             Assert.Empty(await database.GroupMemberships.ToArrayAsync());
             Assert.Single(await database.Groups.ToArrayAsync());
             Assert.Equal(admin.Id, (await database.Users.SingleAsync()).Id);
@@ -241,8 +244,10 @@ public sealed class PostgresIdentityMigrationTests
             database.GroupMemberships.Add(Membership(user.Id, group.Id));
             await database.SaveChangesAsync();
             await database.Database.MigrateAsync();
-            foreach (var role in new[] { "department_head", "knowledge_admin", "auditor" })
-                Assert.True(await new EfAccountStore(database).TryCreateAsync(User(role, role), default));
+            // Seed role-migration data directly: administrative commands now also create audit rows,
+            // which correctly prevent the later document schema's destructive Down.
+            database.Users.AddRange(new[] { "department_head", "knowledge_admin", "auditor" }.Select(role => User(role, role)));
+            await database.SaveChangesAsync();
         }
         await using (var database = isolated.CreateContext())
         {

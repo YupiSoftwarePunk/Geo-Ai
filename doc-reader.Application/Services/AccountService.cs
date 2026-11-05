@@ -23,11 +23,18 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         return user;
     }
 
-    public async Task<UserResponse?> CreateAsync(string username, string password, string role, CancellationToken token)
+    public async Task<UserResponse?> CreateAsync(string username, string password, string role, string requestId, CancellationToken token)
     {
+        ValidateAdministrationRequest(requestId);
         if (!SystemRoles.IsKnown(role)) throw new ArgumentException("Unknown account role.", nameof(role));
         var user = CreateUser(username, password, role);
-        return await store.TryCreateAsync(user, token) ? ToResponse(user) : null;
+        return await store.TryCreateAsync(currentUser.UserId, user, requestId, clock.GetUtcNow().UtcDateTime, token) ? ToResponse(user) : null;
+    }
+
+    private void ValidateAdministrationRequest(string requestId)
+    {
+        if (currentUser.UserId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid account administration command.");
     }
 
     public async Task BootstrapAsync(string? username, string? password, CancellationToken token = default)
@@ -119,16 +126,18 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
         var links = await library.GetDocumentLinksAsync(messages, token);
         return PageResult.FromMessages(messages, limit, message => ChatService.ToResponse(message, links[message.Id]));
     }
-    public async Task<DeleteAccountResult> DeleteAsync(Guid userId, CancellationToken token)
+    public async Task<DeleteAccountResult> DeleteAsync(Guid userId, string requestId, CancellationToken token)
     {
+        ValidateAdministrationRequest(requestId);
+        if (userId == Guid.Empty) throw new ArgumentException("Invalid account ID.", nameof(userId));
         if (userId == currentUser.UserId) return DeleteAccountResult.OwnAccount;
-        await using var transaction = await store.BeginDeletionAsync(token);
+        await using var transaction = await store.BeginDeletionAsync(currentUser.UserId, token);
         var user = await store.FindForDeletionAsync(userId, token);
         if (user is null) return DeleteAccountResult.NotFound;
         if (user.Role == SystemRoles.SystemAdmin && !await store.OtherAdminExistsAsync(userId, token)) return DeleteAccountResult.LastAdministrator;
         if (await store.HasOwnedDocumentsAsync(userId, token)) return DeleteAccountResult.OwnedDocuments;
         if (await store.HasAuthoredConfigurationAsync(userId, token)) return DeleteAccountResult.AuthoredConfiguration;
-        await store.DeleteAsync(user, token);
+        await store.DeleteAsync(currentUser.UserId, user, requestId, clock.GetUtcNow().UtcDateTime, token);
         await transaction.CommitAsync(token);
         return DeleteAccountResult.Deleted;
     }

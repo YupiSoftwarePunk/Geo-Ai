@@ -152,18 +152,19 @@ public sealed class PostgresUserRoleTests
     {
         await using var fixture = await Fixture.CreateAsync();
         await fixture.ChangeAsync(fixture.Admin.Id, fixture.Target.Id, "admin");
-        async Task<DeleteAccountResult> DeleteAsync()
+        async Task<DeleteAccountResult?> DeleteAsync()
         {
             await using var context = fixture.Database.CreateContext();
             // Deletion uses only the account store and current user; other dependencies are unused.
             var accounts = new AccountService(new EfAccountStore(context), null!, null!, new CurrentUser(fixture.Admin.Id), null!, null!, doc_reader.Application.Options.SessionLifetimeOptions.Default, TimeProvider.System, doc_reader.Application.Options.LoginProtectionOptions.Default);
-            return await accounts.DeleteAsync(fixture.Target.Id, default);
+            try { return await accounts.DeleteAsync(fixture.Target.Id, "account-delete", default); }
+            catch (ResourceAccessDeniedException) { return null; }
         }
         var deletion = DeleteAsync();
         var demotion = fixture.ChangeAsync(fixture.Admin.Id, fixture.Admin.Id, "user");
         await Task.WhenAll(deletion, demotion);
         Assert.True((await deletion == DeleteAccountResult.Deleted && await demotion == ChangeUserRoleResult.LastAdministrator) ||
-            (await deletion == DeleteAccountResult.LastAdministrator && await demotion == ChangeUserRoleResult.Changed));
+            (await deletion is null && await demotion == ChangeUserRoleResult.Changed));
         await using var check = fixture.Database.CreateContext();
         Assert.Equal(1, await check.Users.CountAsync(user => user.Role == "admin"));
     }

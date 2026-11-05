@@ -21,7 +21,7 @@ public sealed class LoginProtectionTests
         var clock = new Clock();
         var service = Service(state, hasher, clock);
         Assert.Null(await service.LoginAsync("missing", "incorrect", default));
-        await service.CreateAsync("test", "synthetic-password", "user", default);
+        await service.CreateAsync("test", "synthetic-password", "user", "account-test", default);
         var user = Assert.Single(state.Users);
         user.LockoutEndUtc = clock.Now.AddMinutes(1).UtcDateTime;
         Assert.Null(await service.LoginAsync("test", "synthetic-password", default));
@@ -39,7 +39,7 @@ public sealed class LoginProtectionTests
         var state = new ApplicationServicesTests.State();
         var clock = new Clock();
         var service = Service(state, new UserPasswordHasher(), clock);
-        await service.CreateAsync("test", "synthetic-password", "user", default);
+        await service.CreateAsync("test", "synthetic-password", "user", "account-test", default);
         Assert.Null(await service.LoginAsync("test", "incorrect", default));
         Assert.Equal(1, state.Users.Single().FailedLoginAttempts);
         Assert.NotNull(await service.LoginAsync("test", "synthetic-password", default));

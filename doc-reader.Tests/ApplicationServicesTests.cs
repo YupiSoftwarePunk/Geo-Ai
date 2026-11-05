@@ -169,7 +169,7 @@ public sealed class ApplicationServicesTests
     {
         var state = new State();
         var service = Accounts(state);
-        await service.CreateAsync("test", "valid-test-password", "user", default);
+        await service.CreateAsync("test", "valid-test-password", "user", "account-test", default);
         for (var i = 0; i < 5; i++) Assert.Null(await service.LoginAsync("test", "wrong", default));
         Assert.True(state.Users.Single().LockoutEndUtc > DateTime.UtcNow);
         Assert.Null(await service.LoginAsync("test", "valid-test-password", default));
@@ -181,7 +181,7 @@ public sealed class ApplicationServicesTests
     {
         var state = new State();
         var service = Accounts(state);
-        await service.CreateAsync("Test", "valid-test-password", "user", default);
+        await service.CreateAsync("Test", "valid-test-password", "user", "account-test", default);
         var login = await service.LoginAsync("  TEST  ", "valid-test-password", default);
         Assert.NotNull(login);
         state.SessionId = login.SessionId;
@@ -196,7 +196,7 @@ public sealed class ApplicationServicesTests
     {
         var state = new State { RejectNewSessions = true };
         var service = Accounts(state);
-        await service.CreateAsync("test", "valid-test-password", "user", default);
+        await service.CreateAsync("test", "valid-test-password", "user", "account-test", default);
         Assert.Null(await service.LoginAsync("test", "valid-test-password", default));
         Assert.Empty(state.Sessions);
     }
@@ -206,10 +206,10 @@ public sealed class ApplicationServicesTests
     {
         var state = new State();
         var service = Accounts(state);
-        Assert.Equal(DeleteAccountResult.OwnAccount, await service.DeleteAsync(state.UserId, default));
+        Assert.Equal(DeleteAccountResult.OwnAccount, await service.DeleteAsync(state.UserId, "account-test", default));
         Assert.Equal(0, state.DeletionTransactions);
-        var admin = await service.CreateAsync("admin", "valid-test-password", "admin", default);
-        Assert.Equal(DeleteAccountResult.LastAdministrator, await service.DeleteAsync(admin!.Id, default));
+        var admin = await service.CreateAsync("admin", "valid-test-password", "admin", "account-test", default);
+        Assert.Equal(DeleteAccountResult.LastAdministrator, await service.DeleteAsync(admin!.Id, "account-test", default));
         Assert.Single(state.Users);
         Assert.True(state.TransactionDisposed);
         Assert.False(state.TransactionCommitted);
@@ -220,9 +220,9 @@ public sealed class ApplicationServicesTests
     {
         var state = new State();
         var service = Accounts(state);
-        var first = await service.CreateAsync("first", "valid-test-password", "admin", default);
-        await service.CreateAsync("second", "valid-test-password", "admin", default);
-        Assert.Equal(DeleteAccountResult.Deleted, await service.DeleteAsync(first!.Id, default));
+        var first = await service.CreateAsync("first", "valid-test-password", "admin", "account-test", default);
+        await service.CreateAsync("second", "valid-test-password", "admin", "account-test", default);
+        Assert.Equal(DeleteAccountResult.Deleted, await service.DeleteAsync(first!.Id, "account-test", default));
         Assert.Single(state.Users);
         Assert.True(state.TransactionCommitted);
         Assert.True(state.TransactionDisposed);
@@ -233,10 +233,10 @@ public sealed class ApplicationServicesTests
     {
         var state = new State();
         var service = Accounts(state);
-        var author = await service.CreateAsync("author", "valid-test-password", "admin", default);
-        await service.CreateAsync("other-admin", "valid-test-password", "admin", default);
+        var author = await service.CreateAsync("author", "valid-test-password", "admin", "account-test", default);
+        await service.CreateAsync("other-admin", "valid-test-password", "admin", "account-test", default);
         state.ConfigurationAuthorId = author!.Id;
-        Assert.Equal(DeleteAccountResult.AuthoredConfiguration, await service.DeleteAsync(author.Id, default));
+        Assert.Equal(DeleteAccountResult.AuthoredConfiguration, await service.DeleteAsync(author.Id, "account-test", default));
         Assert.Equal(2, state.Users.Count);
         Assert.False(state.TransactionCommitted);
         Assert.True(state.TransactionDisposed);
@@ -342,7 +342,7 @@ public sealed class ApplicationServicesTests
             ? Task.FromException<IReadOnlyList<AppUser>>(ListUsersError)
             : Task.FromResult<IReadOnlyList<AppUser>>(Users.Where(user => search is null || user.Username.Contains(search, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
-        public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
+        public Task<bool> TryCreateAsync(Guid actorId, AppUser user, string requestId, DateTime occurredAtUtc, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
         public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
         public bool RejectNewSessions { get; init; }
         public Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token)
@@ -363,13 +363,13 @@ public sealed class ApplicationServicesTests
             Sessions.RemoveAll(item => item.Id == sessionId);
             return Task.CompletedTask;
         }
-        public Task<IStoreTransaction> BeginDeletionAsync(CancellationToken token) { DeletionTransactions++; return Task.FromResult<IStoreTransaction>(this); }
+        public Task<IStoreTransaction> BeginDeletionAsync(Guid actorId, CancellationToken token) { DeletionTransactions++; return Task.FromResult<IStoreTransaction>(this); }
         public Task<AppUser?> FindForDeletionAsync(Guid id, CancellationToken token) => FindByIdAsync(id, token);
         public Task<bool> OtherAdminExistsAsync(Guid id, CancellationToken token) => Task.FromResult(Users.Any(user => user.Id != id && user.Role == "admin"));
         public Task<bool> HasOwnedDocumentsAsync(Guid id, CancellationToken token) => Task.FromResult(false);
         public Guid? ConfigurationAuthorId { get; set; }
         public Task<bool> HasAuthoredConfigurationAsync(Guid id, CancellationToken token) => Task.FromResult(ConfigurationAuthorId == id);
-        public Task DeleteAsync(AppUser user, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
+        public Task DeleteAsync(Guid actorId, AppUser user, string requestId, DateTime occurredAtUtc, CancellationToken token) { Users.Remove(user); return Task.CompletedTask; }
         public Task CommitAsync(CancellationToken token) { TransactionCommitted = true; return Task.CompletedTask; }
         public ValueTask DisposeAsync() { TransactionDisposed = true; return ValueTask.CompletedTask; }
         public Task<IReadOnlyList<ChatSummaryResponse>> ListAsync(Guid ownerId, int offset, int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<ChatSummaryResponse>>(Chats.Where(chat => chat.UserId == ownerId && chat.AgentId == null).OrderByDescending(chat => chat.UpdatedAtUtc).ThenBy(chat => chat.Id).Skip(offset).Take(limit).Select(chat => new ChatSummaryResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc, Messages.Count(message => message.ChatId == chat.Id))).ToArray());

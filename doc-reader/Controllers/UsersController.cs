@@ -33,7 +33,7 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<UserResponse>> Create(CreateUserRequest request, CancellationToken cancellationToken)
     {
-        var user = await accounts.CreateAsync(request.Username, request.Password, request.Role, cancellationToken);
+        var user = await accounts.CreateAsync(request.Username, request.Password, request.Role, HttpContext.TraceIdentifier, cancellationToken);
         return user is null ? ApiErrors.ToResult(HttpContext, ApiErrors.UsernameAlreadyExists) : StatusCode(StatusCodes.Status201Created, user);
     }
 
@@ -68,7 +68,7 @@ public sealed class UsersController(AccountService accounts) : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete([NotEmptyGuid] Guid userId, CancellationToken cancellationToken) =>
-        await accounts.DeleteAsync(userId, cancellationToken) switch
+        await accounts.DeleteAsync(userId, HttpContext.TraceIdentifier, cancellationToken) switch
         {
             DeleteAccountResult.Deleted => NoContent(),
             DeleteAccountResult.NotFound => ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound),
