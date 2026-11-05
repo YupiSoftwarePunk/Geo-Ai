@@ -1,0 +1,113 @@
+{
+  "profilesDiffer": true,
+  "changes": [
+    {
+      "id": "q-passport",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 17815,
+      "afterMilliseconds": 11929,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-sampling",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 9895,
+      "afterMilliseconds": 7367,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-glossary",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 9042,
+      "afterMilliseconds": 9517,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-procedure",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 6117,
+      "afterMilliseconds": 8318,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-density",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 11426,
+      "afterMilliseconds": 10179,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-laboratory",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 9443,
+      "afterMilliseconds": 9160,
+      "beforeHits": 2,
+      "afterHits": 2
+    },
+    {
+      "id": "q-absent",
+      "beforePassed": false,
+      "afterPassed": false,
+      "beforeMilliseconds": 17617,
+      "afterMilliseconds": 8308,
+      "beforeHits": 0,
+      "afterHits": 0
+    },
+    {
+      "id": "q-scenario-long",
+      "beforePassed": false,
+      "afterPassed": false,
+      "beforeMilliseconds": 43847,
+      "afterMilliseconds": 28048,
+      "beforeHits": 1,
+      "afterHits": 0
+    },
+    {
+      "id": "q-scenario-table",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 11445,
+      "afterMilliseconds": 8038,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-scenario-versions",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 5963,
+      "afterMilliseconds": 5832,
+      "beforeHits": 1,
+      "afterHits": 1
+    },
+    {
+      "id": "q-scenario-closed",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 0,
+      "afterMilliseconds": 0,
+      "beforeHits": 0,
+      "afterHits": 0
+    },
+    {
+      "id": "q-scenario-authorized",
+      "beforePassed": true,
+      "afterPassed": true,
+      "beforeMilliseconds": 5087,
+      "afterMilliseconds": 8538,
+      "beforeHits": 1,
+      "afterHits": 1
+    }
+  ]
+}

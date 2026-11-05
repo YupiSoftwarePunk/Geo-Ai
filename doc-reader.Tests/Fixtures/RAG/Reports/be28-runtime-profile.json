@@ -1,0 +1,15 @@
+{
+  "Mode": "runtime",
+  "Model": "gemma3:4b",
+  "EmbeddingModel": "nomic-embed-text:latest",
+  "Dimensions": 768,
+  "ChunkSize": 512,
+  "Overlap": 64,
+  "TopK": 5,
+  "MinScore": null,
+  "ContextTokens": 4096,
+  "DeadlineSeconds": 600,
+  "ModelRevision": "a2af6cc3eb7fa8be8504abaf9b04e88f17a119ec3f04a3addf55f92841195f5a",
+  "EmbeddingRevision": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+  "RuntimeRevision": "ollama-0.17.1"
+}

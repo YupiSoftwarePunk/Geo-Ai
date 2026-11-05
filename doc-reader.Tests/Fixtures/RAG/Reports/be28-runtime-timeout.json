@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "runnerVersion": "be28-v1",
+  "corpusVersion": "rag-ru-v2",
+  "corpusSha256": "603226f4c58aecfa9fe52c387226ef1dcc34ded36d05b0c4e44ebdd3b17eff3b",
+  "profile": {
+    "Mode": "runtime",
+    "Model": "gemma3:4b",
+    "EmbeddingModel": "nomic-embed-text:latest",
+    "Dimensions": 768,
+    "ChunkSize": 512,
+    "Overlap": 64,
+    "TopK": 5,
+    "MinScore": null,
+    "ContextTokens": 4096,
+    "DeadlineSeconds": 1,
+    "ModelRevision": "a2af6cc3eb7fa8be8504abaf9b04e88f17a119ec3f04a3addf55f92841195f5a",
+    "EmbeddingRevision": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+    "RuntimeRevision": "ollama-0.17.1"
+  },
+  "productionQualityMeasured": true,
+  "finishedAtUtc": "2026-11-05T15:21:27.3747119+00:00",
+  "authorizationMode": "manifest_scope_not_database_acl",
+  "metricScope": "evidence_supplied_to_generation_not_answer_correctness",
+  "collection": "be28-eval-602c27ba0b354b7c834420cea27b941a",
+  "cleanup": "completed",
+  "complete": true,
+  "passed": false,
+  "results": [
+    {
+      "id": "q-passport",
+      "status": "error",
+      "errorCode": "evaluation_operation_failed",
+      "passed": false,
+      "elapsedMilliseconds": 1025
+    },
+    {
+      "id": "q-sampling",
+      "status": "error",
+      "errorCode": "evaluation_operation_failed",
+      "passed": false,
+      "elapsedMilliseconds": 1013
+    },
+    {
+      "id": "q-glossary",
+      "status": "error",
+      "errorCode": "evaluation_operation_failed",
+      "passed": false,
+      "elapsedMilliseconds": 1026
+    },
+    {
+      "id": "q-procedure",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1005
+    },
+    {
+      "id": "q-density",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1007
+    },
+    {
+      "id": "q-laboratory",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1011
+    },
+    {
+      "id": "q-absent",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1016
+    },
+    {
+      "id": "q-scenario-long",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1009
+    },
+    {
+      "id": "q-scenario-table",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1011
+    },
+    {
+      "id": "q-scenario-versions",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1015
+    },
+    {
+      "id": "q-scenario-closed",
+      "status": "completed",
+      "execution": "scope_only_no_pipeline_call",
+      "evidenceExpected": 0,
+      "evidenceHits": 0,
+      "evidenceRecall": null,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": true,
+      "contextDocumentIds": [],
+      "answer": null,
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 4
+    },
+    {
+      "id": "q-scenario-authorized",
+      "status": "cancelled_or_timeout",
+      "errorCode": "evaluation_cancelled_or_timeout",
+      "passed": false,
+      "elapsedMilliseconds": 1006
+    }
+  ]
+}

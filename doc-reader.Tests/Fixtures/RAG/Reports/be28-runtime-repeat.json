@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "runnerVersion": "be28-v1",
+  "corpusVersion": "rag-ru-v2",
+  "corpusSha256": "603226f4c58aecfa9fe52c387226ef1dcc34ded36d05b0c4e44ebdd3b17eff3b",
+  "profile": {
+    "Mode": "runtime",
+    "Model": "gemma3:4b",
+    "EmbeddingModel": "nomic-embed-text:latest",
+    "Dimensions": 768,
+    "ChunkSize": 512,
+    "Overlap": 64,
+    "TopK": 5,
+    "MinScore": null,
+    "ContextTokens": 4096,
+    "DeadlineSeconds": 600,
+    "ModelRevision": "a2af6cc3eb7fa8be8504abaf9b04e88f17a119ec3f04a3addf55f92841195f5a",
+    "EmbeddingRevision": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+    "RuntimeRevision": "ollama-0.17.1"
+  },
+  "productionQualityMeasured": true,
+  "finishedAtUtc": "2026-11-05T15:13:20.3523830+00:00",
+  "authorizationMode": "manifest_scope_not_database_acl",
+  "metricScope": "evidence_supplied_to_generation_not_answer_correctness",
+  "collection": "be28-eval-06971099f3c74d1b8c170fe988ed92a8",
+  "cleanup": "completed",
+  "complete": true,
+  "passed": false,
+  "results": [
+    {
+      "id": "q-passport",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "passport"
+      ],
+      "answer": "Согласно предоставленному документу \"passport.pdf\", глубина учебной скважины РГ-101 составляет 124 метра. (passport.pdf)\n\n**Объяснение на русском языке:**\n\nВ документе \"passport.pdf\" указано, что учебная скважина РГ-101 имеет глубину 124 метра.\n",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 14186
+    },
+    {
+      "id": "q-sampling",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "sampling"
+      ],
+      "answer": "Согласно документу \"sampling.docx\", интервал отбора пробы УП-07 составляет 18–21 метр. (sampling.docx)\n",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 7463
+    },
+    {
+      "id": "q-glossary",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "glossary"
+      ],
+      "answer": "В учебном словаре термин “керн” означает цилиндрический образец породы. (Источник: glossary.txt)",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 6102
+    },
+    {
+      "id": "q-procedure",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "procedure"
+      ],
+      "answer": "В контейнере К-8 хранится учебный образец ОБ-12. (source: procedure.md)",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 5686
+    },
+    {
+      "id": "q-density",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "density"
+      ],
+      "answer": "Согласно предоставленным данным (density.csv), плотность учебной пробы ПР-03 составляет 2,65 г/см3, а единица измерения – г/см3.",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 6549
+    },
+    {
+      "id": "q-laboratory",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 2,
+      "evidenceHits": 2,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "laboratory"
+      ],
+      "answer": "Согласно предоставленным данным из файла \"laboratory.xlsx\", пористость учебной пробы ЛБ-09 составляет 17%. (laboratory.xlsx)\n\nЯсно, что пористость указана в процентах, и это значение для пробы ЛБ-09 равно 17%.\n",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 8863
+    },
+    {
+      "id": "q-absent",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 0,
+      "evidenceHits": 0,
+      "evidenceRecall": null,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": false,
+      "contextDocumentIds": [
+        "sampling",
+        "passport",
+        "glossary",
+        "laboratory",
+        "procedure"
+      ],
+      "answer": "Я не знаю. В предоставленных документах нет информации о температуре на Венере. (Я не могу ответить на этот вопрос, так как в документах нет данных о температуре Венеры.)",
+      "answerQuality": "not_automatically_graded",
+      "passed": false,
+      "elapsedMilliseconds": 16994
+    },
+    {
+      "id": "q-scenario-long",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 2,
+      "evidenceHits": 1,
+      "evidenceRecall": 0.5,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "long-log"
+      ],
+      "answer": "Согласно предоставленным данным из файла `long-log.txt`, верхний учебный горизонт ДЛ-01 сложен алевролитом.  Нижеуказанные записи относятся к вымышленным наблюдениям и не содержат информации о нижнем ДЛ-99:\n\n*   Учебная запись 099\n*   Учебная запись 100\n*   Учебная запись 101\n*   Учебная запись 102\n*   Учебная запись 001\n*   Учебная запись 002\n*   Учебная запись 003\n*   Учебная запись 004\n*   Учебная запись 020\n*   Учебная запись 021\n*   Учебная запись 022\n\nЯ не знаю, какими породами сложен нижний ДЛ-99 учебный горизонт.",
+      "answerQuality": "not_automatically_graded",
+      "passed": false,
+      "elapsedMilliseconds": 46381
+    },
+    {
+      "id": "q-scenario-table",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "sampling"
+      ],
+      "answer": "Согласно таблице из документа \"sampling.docx\", для учебной пробы УП-07 указан материал — Учебный песчаник. (sampling.docx)\n\n*По-русски:* Согласно таблице в документе \"sampling.docx\", для учебной пробы УП-07 указан материал \"Учебный песчаник\".",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 10511
+    },
+    {
+      "id": "q-scenario-versions",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "revision-current"
+      ],
+      "answer": "Согласно предоставленной информации из файла “revision-current.txt”, контейнер К-9 назначен пробе ВР-04 в синтетической актуальной редакции BE-28.\n",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 6470
+    },
+    {
+      "id": "q-scenario-closed",
+      "status": "completed",
+      "execution": "scope_only_no_pipeline_call",
+      "evidenceExpected": 0,
+      "evidenceHits": 0,
+      "evidenceRecall": null,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": true,
+      "contextDocumentIds": [],
+      "answer": null,
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 0
+    },
+    {
+      "id": "q-scenario-authorized",
+      "status": "completed",
+      "execution": "production_pipeline",
+      "evidenceExpected": 1,
+      "evidenceHits": 1,
+      "evidenceRecall": 1,
+      "forbiddenEvidenceCount": 0,
+      "noEvidenceMatched": null,
+      "contextDocumentIds": [
+        "closed-lab"
+      ],
+      "answer": "Учебный коэффициент ЗЛ-77 равен 63. (Источник: closed-lab.txt)",
+      "answerQuality": "not_automatically_graded",
+      "passed": true,
+      "elapsedMilliseconds": 5128
+    }
+  ]
+}
