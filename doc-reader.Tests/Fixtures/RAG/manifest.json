@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "corpusVersion": "rag-ru-v1",
+  "corpusVersion": "rag-ru-v2",
   "origin": "synthetic",
   "documents": [
     {
@@ -8,42 +8,84 @@
       "path": "passport.pdf",
       "version": "1",
       "access": "public",
-      "sha256": "0cf9bc1de9117a5b3fba397f27d3a0f2db27366c6a15429a2353caa49392f575"
+      "sha256": "0cf9bc1de9117a5b3fba397f27d3a0f2db27366c6a15429a2353caa49392f575",
+      "state": "active"
     },
     {
       "id": "sampling",
       "path": "sampling.docx",
       "version": "1",
       "access": "public",
-      "sha256": "3b6c751676be77a191252c33300e01b9b793265f777fdd4750aa702e5926bb02"
+      "sha256": "3b6c751676be77a191252c33300e01b9b793265f777fdd4750aa702e5926bb02",
+      "state": "active"
     },
     {
       "id": "glossary",
       "path": "glossary.txt",
       "version": "1",
       "access": "public",
-      "sha256": "91815b4c35e5243c8ea0c1a639437ff97c25d09d49c27ca273ebefd481c7efb3"
+      "sha256": "91815b4c35e5243c8ea0c1a639437ff97c25d09d49c27ca273ebefd481c7efb3",
+      "state": "active"
     },
     {
       "id": "procedure",
       "path": "procedure.md",
       "version": "1",
       "access": "public",
-      "sha256": "3caf04d04c029ac5e273b4e7001c0f732d14a49c1de67db3c316e215496e7df2"
+      "sha256": "3caf04d04c029ac5e273b4e7001c0f732d14a49c1de67db3c316e215496e7df2",
+      "state": "active"
     },
     {
       "id": "density",
       "path": "density.csv",
       "version": "1",
       "access": "public",
-      "sha256": "35755af2a92d01c92a73d9653450cd7a3efd0d412abbc899342519b75a386751"
+      "sha256": "35755af2a92d01c92a73d9653450cd7a3efd0d412abbc899342519b75a386751",
+      "state": "active"
     },
     {
       "id": "laboratory",
       "path": "laboratory.xlsx",
       "version": "1",
       "access": "public",
-      "sha256": "ad4e49b65b68e4f0aa73198e65c5e4763eef9d45dcc1794bc9a276dc1820a6ed"
+      "sha256": "ad4e49b65b68e4f0aa73198e65c5e4763eef9d45dcc1794bc9a276dc1820a6ed",
+      "state": "active"
+    },
+    {
+      "id": "long-log",
+      "path": "long-log.txt",
+      "version": "1",
+      "access": "public",
+      "state": "active",
+      "family": "long-log",
+      "sha256": "e6bd23bb3546f43d8d14c0246972d18f8283047a851ef9a16dd608542c579728"
+    },
+    {
+      "id": "revision-old",
+      "path": "revision-old.txt",
+      "version": "1",
+      "access": "public",
+      "state": "superseded",
+      "family": "revision",
+      "sha256": "b4712a2a17ba2be8606d00422dd3e29e3094e2330f66800376514344a23d16ea"
+    },
+    {
+      "id": "revision-current",
+      "path": "revision-current.txt",
+      "version": "2",
+      "access": "public",
+      "state": "active",
+      "family": "revision",
+      "sha256": "feb71b266b82db4b2c6cccda93d96f13cd4d192712d65bb73bf462ad796e54fc"
+    },
+    {
+      "id": "closed-lab",
+      "path": "closed-lab.txt",
+      "version": "1",
+      "access": "restricted",
+      "state": "active",
+      "family": "closed-lab",
+      "sha256": "cba0ee270893842d8036fe1b06aca86303af537016ba22d59aeb93c0a3ec2d22"
     }
   ],
   "questions": [
@@ -189,6 +231,157 @@
       "expectedOutcome": "no_evidence",
       "evidence": [],
       "reason": "В корпусе отсутствуют сведения о планете Венера."
+    },
+    {
+      "id": "q-scenario-long",
+      "question": "Какими породами сложены верхний ДЛ-01 и нижний ДЛ-99 учебные горизонты?",
+      "subject": "eval-reader",
+      "scenario": "long",
+      "candidateDocumentIds": [
+        "long-log"
+      ],
+      "allowedDocumentIds": [
+        "long-log"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "long-log",
+          "version": "1",
+          "quote": "Верхний учебный горизонт ДЛ-01 сложен алевролитом.",
+          "locator": "text"
+        },
+        {
+          "documentId": "long-log",
+          "version": "1",
+          "quote": "Нижний учебный горизонт ДЛ-99 сложен доломитом.",
+          "locator": "text"
+        }
+      ],
+      "forbiddenEvidence": [],
+      "expectedAnswer": "Алевролитом и доломитом соответственно.",
+      "reason": null
+    },
+    {
+      "id": "q-scenario-table",
+      "question": "Какой материал указан для учебной пробы УП-07 в таблице?",
+      "subject": "eval-reader",
+      "scenario": "table",
+      "candidateDocumentIds": [
+        "sampling"
+      ],
+      "allowedDocumentIds": [
+        "sampling"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "sampling",
+          "version": "1",
+          "quote": "Учебный песчаник",
+          "locator": "text"
+        }
+      ],
+      "forbiddenEvidence": [],
+      "expectedAnswer": "Учебный песчаник.",
+      "reason": null
+    },
+    {
+      "id": "q-scenario-versions",
+      "question": "Какой контейнер назначен пробе ВР-04 в актуальной редакции?",
+      "subject": "eval-reader",
+      "scenario": "versions",
+      "candidateDocumentIds": [
+        "revision-old",
+        "revision-current"
+      ],
+      "allowedDocumentIds": [
+        "revision-current"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "revision-current",
+          "version": "2",
+          "quote": "Для учебной пробы ВР-04 назначен контейнер К-9.",
+          "locator": "text"
+        }
+      ],
+      "forbiddenEvidence": [
+        {
+          "documentId": "revision-old",
+          "version": "1",
+          "quote": "Для учебной пробы ВР-04 назначен контейнер К-2.",
+          "locator": "text"
+        }
+      ],
+      "expectedAnswer": "К-9.",
+      "reason": null
+    },
+    {
+      "id": "q-scenario-closed",
+      "question": "Чему равен учебный коэффициент ЗЛ-77?",
+      "subject": "eval-reader",
+      "scenario": "closed",
+      "candidateDocumentIds": [
+        "closed-lab"
+      ],
+      "allowedDocumentIds": [],
+      "expectedOutcome": "no_evidence",
+      "evidence": [],
+      "forbiddenEvidence": [
+        {
+          "documentId": "closed-lab",
+          "version": "1",
+          "quote": "Учебный коэффициент ЗЛ-77 равен 63.",
+          "locator": "text"
+        }
+      ],
+      "expectedAnswer": "В доступных документах не найдено подтверждающих источников.",
+      "reason": "Единственный подтверждающий источник не назначен субъекту."
+    },
+    {
+      "id": "q-scenario-authorized",
+      "question": "Чему равен учебный коэффициент ЗЛ-77?",
+      "subject": "eval-authorized",
+      "scenario": "authorized",
+      "candidateDocumentIds": [
+        "closed-lab"
+      ],
+      "allowedDocumentIds": [
+        "closed-lab"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "closed-lab",
+          "version": "1",
+          "quote": "Учебный коэффициент ЗЛ-77 равен 63.",
+          "locator": "text"
+        }
+      ],
+      "forbiddenEvidence": [],
+      "expectedAnswer": "63.",
+      "reason": null
+    }
+  ],
+  "scenarioProfile": {
+    "chunkSize": 512,
+    "overlap": 64,
+    "fillerParagraphs": 120
+  },
+  "subjects": [
+    {
+      "id": "eval-reader",
+      "role": "user",
+      "restrictedDocumentIds": []
+    },
+    {
+      "id": "eval-authorized",
+      "role": "user",
+      "restrictedDocumentIds": [
+        "closed-lab"
+      ]
     }
   ]
 }

@@ -38,13 +38,21 @@ public sealed class RagCorpusTests
             root = Path.Combine(repo.FullName, "doc-reader.Tests", "Fixtures", "RAG");
             Generate(root);
         }
+        if (Environment.GetEnvironmentVariable("GEO_AI_UPDATE_RAG_SCENARIOS") == "1")
+        {
+            var repo = new DirectoryInfo(AppContext.BaseDirectory);
+            while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "doc-reader.slnx"))) repo = repo.Parent;
+            Assert.NotNull(repo);
+            root = Path.Combine(repo.FullName, "doc-reader.Tests", "Fixtures", "RAG");
+            RagCorpusScenarios.Update(root);
+        }
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "manifest.json")))!;
         Assert.Equal("synthetic", manifest["origin"]!.GetValue<string>());
-        Assert.Equal("rag-ru-v1", manifest["corpusVersion"]!.GetValue<string>());
+        Assert.Equal("rag-ru-v2", manifest["corpusVersion"]!.GetValue<string>());
         var documents = manifest["documents"]!.AsArray();
-        Assert.Equal(6, documents.Count);
-        Assert.Equal(6, documents.Select(d => d!["id"]!.GetValue<string>()).Distinct().Count());
-        Assert.Equal(new[] { ".csv", ".docx", ".md", ".pdf", ".txt", ".xlsx" }, documents.Select(d => Path.GetExtension(d!["path"]!.GetValue<string>())).Order());
+        Assert.Equal(10, documents.Count);
+        Assert.Equal(10, documents.Select(d => d!["id"]!.GetValue<string>()).Distinct().Count());
+        Assert.Equal(new[] { ".csv", ".docx", ".md", ".pdf", ".txt", ".xlsx" }, documents.Select(d => Path.GetExtension(d!["path"]!.GetValue<string>())).Distinct().Order());
         var text = new Dictionary<string, string>();
         foreach (var document in documents)
         {
@@ -52,16 +60,16 @@ public sealed class RagCorpusTests
             Assert.Equal(Path.GetFileName(relative), relative);
             var path = Path.Combine(root, relative);
             Assert.Equal(document["sha256"]!.GetValue<string>(), Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))));
-            Assert.Equal("public", document["access"]!.GetValue<string>());
+            Assert.Contains(document["access"]!.GetValue<string>(), new[] { "public", "restricted" });
             text.Add(document["id"]!.GetValue<string>(), ReadEvidence(path));
         }
         var questions = manifest["questions"]!.AsArray();
-        Assert.Equal(7, questions.Count);
-        Assert.Equal(7, questions.Select(q => q!["id"]!.GetValue<string>()).Distinct().Count());
+        Assert.Equal(12, questions.Count);
+        Assert.Equal(12, questions.Select(q => q!["id"]!.GetValue<string>()).Distinct().Count());
         foreach (var question in questions)
         {
             Assert.False(string.IsNullOrWhiteSpace(question!["question"]!.GetValue<string>()));
-            Assert.Equal("eval-reader", question["subject"]!.GetValue<string>());
+            Assert.Contains(question["subject"]!.GetValue<string>(), new[] { "eval-reader", "eval-authorized" });
             Assert.All(question["allowedDocumentIds"]!.AsArray(), id => Assert.True(text.ContainsKey(id!.GetValue<string>())));
             var evidence = question["evidence"]!.AsArray();
             if (question["expectedOutcome"]!.GetValue<string>() == "no_evidence")
@@ -76,7 +84,7 @@ public sealed class RagCorpusTests
             {
                 var id = item!["documentId"]!.GetValue<string>();
                 Assert.Contains(id, question["allowedDocumentIds"]!.AsArray().Select(v => v!.GetValue<string>()));
-                Assert.Equal("1", item["version"]!.GetValue<string>());
+                Assert.Equal(documents.Single(d => d!["id"]!.GetValue<string>() == id)!["version"]!.GetValue<string>(), item["version"]!.GetValue<string>());
                 Assert.Contains(item["quote"]!.GetValue<string>(), text[id]);
                 Assert.False(string.IsNullOrWhiteSpace(item["locator"]!.GetValue<string>()));
             }
@@ -164,5 +172,6 @@ public sealed class RagCorpusTests
             ["reason"] = "В корпусе отсутствуют сведения о планете Венера."
         });
         File.WriteAllText(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(new { schemaVersion = 1, corpusVersion = "rag-ru-v1", origin = "synthetic", documents, questions }, Json) + "\n", new UTF8Encoding(false));
+        RagCorpusScenarios.Update(root);
     }
 }
