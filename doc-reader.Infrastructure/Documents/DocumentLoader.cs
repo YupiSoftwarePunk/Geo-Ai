@@ -124,12 +124,24 @@ internal static class DocumentLoader
     {
         using var document = WordprocessingDocument.Open(stream, false);
         var body = document.MainDocumentPart?.Document?.Body;
-        return body is null
-            ? string.Empty
-            : string.Join(Environment.NewLine, body.Elements<DocumentFormat.OpenXml.Wordprocessing.Paragraph>()
-                .Select(paragraph => string.Concat(paragraph.Descendants<WordText>().Select(text => text.Text)))
-                .Where(paragraph => !string.IsNullOrWhiteSpace(paragraph)));
+        return body is null ? string.Empty : ReadWordBlocks(body);
     }
+
+    private static string ReadWordBlocks(DocumentFormat.OpenXml.OpenXmlElement parent) =>
+        string.Join(Environment.NewLine, parent.ChildElements.Select(element => element switch
+        {
+            DocumentFormat.OpenXml.Wordprocessing.Paragraph paragraph => string.Concat(paragraph.Descendants().Select(item => item switch
+            {
+                WordText text => text.Text,
+                DocumentFormat.OpenXml.Wordprocessing.TabChar => "\t",
+                DocumentFormat.OpenXml.Wordprocessing.Break => Environment.NewLine,
+                _ => string.Empty
+            })),
+            DocumentFormat.OpenXml.Wordprocessing.Table table => string.Join(Environment.NewLine,
+                table.Elements<DocumentFormat.OpenXml.Wordprocessing.TableRow>().Select(row => string.Join("\t",
+                    row.Elements<DocumentFormat.OpenXml.Wordprocessing.TableCell>().Select(ReadWordBlocks)))),
+            _ => ReadWordBlocks(element)
+        }).Where(text => !string.IsNullOrWhiteSpace(text)));
 
     private static string ExtractSpreadsheetText(string path)
     {
@@ -169,7 +181,14 @@ internal static class DocumentLoader
 
             foreach (var row in worksheet.Descendants<Row>())
             {
-                var cells = row.Elements<Cell>().Select(cell => GetCellText(cell, sharedStrings));
+                var cells = new List<string>();
+                foreach (var cell in row.Elements<Cell>())
+                {
+                    var column = cell.CellReference?.Value is { } reference ? SpreadsheetColumn(reference) : cells.Count;
+                    if (column < cells.Count) throw new InvalidDataException("Spreadsheet cells must have ordered, distinct column addresses.");
+                    while (cells.Count < column) cells.Add(string.Empty);
+                    cells.Add(GetCellText(cell, sharedStrings));
+                }
                 var line = string.Join("\t", cells);
                 if (!string.IsNullOrWhiteSpace(line))
                 {
@@ -179,6 +198,23 @@ internal static class DocumentLoader
         }
 
         return string.Join(Environment.NewLine, rows);
+    }
+
+    private static int SpreadsheetColumn(string reference)
+    {
+        // XLSX has at most 16,384 columns (XFD) and 1,048,576 rows.
+        var column = 0;
+        var position = 0;
+        while (position < reference.Length && reference[position] is >= 'A' and <= 'Z')
+        {
+            column = column * 26 + reference[position++] - 'A' + 1;
+            if (column > 16384) throw new InvalidDataException("Spreadsheet column is outside XLSX bounds.");
+        }
+        var digits = reference.AsSpan(position);
+        if (column == 0 || digits.IsEmpty || digits[0] == '0' ||
+            digits.ContainsAnyExceptInRange('0', '9') || !int.TryParse(digits, out var row) || row > 1048576)
+            throw new InvalidDataException("Invalid spreadsheet cell address.");
+        return column - 1;
     }
 
     private static string GetCellText(Cell cell, IReadOnlyList<string> sharedStrings)
