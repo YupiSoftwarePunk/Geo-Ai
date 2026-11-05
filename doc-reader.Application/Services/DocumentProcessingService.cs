@@ -49,6 +49,7 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         catch (DocumentFileChangedException) { failure = ProcessingFailure.DocumentChanged; }
         catch (DocumentIndexException error) { failure = error.Failure; }
         catch (InvalidOperationException) { failure = ProcessingFailure.ExtractionFailed; }
+        catch (DocumentFileUnavailableException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (DocumentTooLargeException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (Exception) { failure = ProcessingFailure.ProcessingFailed; }
         // Also finish cancellation/shutdown; a crashed process is recovered by the expiry sweep.

@@ -11,9 +11,10 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
 {
     public async Task<DocumentContentSnapshot> ReadAsync(string relativePath, CancellationToken token)
     {
-        var path = ResolvePath(options.Storage.DocumentRoot, relativePath);
+        token.ThrowIfCancellationRequested();
         try
         {
+            var path = ResolvePath(options.Storage.DocumentRoot, relativePath);
             // Extraction and hashing consume the same immutable byte snapshot.
             var modified = File.GetLastWriteTimeUtc(path);
             var bytes = await DocumentFileBytes.ReadAsync(path, settings, token);
@@ -27,6 +28,10 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
             var fragments = sections.SelectMany(section => DocumentTextSplitter.Split(section.Text, options.Rag.ChunkSize, options.Rag.Overlap)
                 .Select(chunk => new DocumentFragmentSnapshot(chunk, section.Page, section.Section))).ToArray();
             return new(text, hash, Path.GetFileName(path), MediaType(extension), bytes.LongLength, modified, extractionKey, fragments);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            throw new DocumentFileUnavailableException();
         }
         catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException)
         {
