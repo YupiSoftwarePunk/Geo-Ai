@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "rag-ru-v1",
+  "origin": "synthetic",
+  "documents": [
+    {
+      "id": "passport",
+      "path": "passport.pdf",
+      "version": "1",
+      "access": "public",
+      "sha256": "0cf9bc1de9117a5b3fba397f27d3a0f2db27366c6a15429a2353caa49392f575"
+    },
+    {
+      "id": "sampling",
+      "path": "sampling.docx",
+      "version": "1",
+      "access": "public",
+      "sha256": "3b6c751676be77a191252c33300e01b9b793265f777fdd4750aa702e5926bb02"
+    },
+    {
+      "id": "glossary",
+      "path": "glossary.txt",
+      "version": "1",
+      "access": "public",
+      "sha256": "91815b4c35e5243c8ea0c1a639437ff97c25d09d49c27ca273ebefd481c7efb3"
+    },
+    {
+      "id": "procedure",
+      "path": "procedure.md",
+      "version": "1",
+      "access": "public",
+      "sha256": "3caf04d04c029ac5e273b4e7001c0f732d14a49c1de67db3c316e215496e7df2"
+    },
+    {
+      "id": "density",
+      "path": "density.csv",
+      "version": "1",
+      "access": "public",
+      "sha256": "35755af2a92d01c92a73d9653450cd7a3efd0d412abbc899342519b75a386751"
+    },
+    {
+      "id": "laboratory",
+      "path": "laboratory.xlsx",
+      "version": "1",
+      "access": "public",
+      "sha256": "ad4e49b65b68e4f0aa73198e65c5e4763eef9d45dcc1794bc9a276dc1820a6ed"
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-passport",
+      "question": "Какова глубина учебной скважины РГ-101?",
+      "subject": "eval-reader",
+      "scenario": "format-baseline",
+      "allowedDocumentIds": [
+        "passport"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "passport",
+          "version": "1",
+          "quote": "Учебная скважина РГ-101 имеет глубину 124 метра.",
+          "locator": "page:1",
+          "page": 1
+        }
+      ],
+      "expectedAnswer": "Учебная скважина РГ-101 имеет глубину 124 метра."
+    },
+    {
+      "id": "q-sampling",
+      "question": "Каков интервал отбора пробы УП-07?",
+      "subject": "eval-reader",
+      "scenario": "format-baseline",
+      "allowedDocumentIds": [
+        "sampling"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "sampling",
+          "version": "1",
+          "quote": "Интервал отбора пробы УП-07 составляет 18–21 метр.",
+          "locator": "text",
+          "page": null
+        }
+      ],
+      "expectedAnswer": "Интервал отбора пробы УП-07 составляет 18–21 метр."
+    },
+    {
+      "id": "q-glossary",
+      "question": "Что означает термин керн в учебном словаре?",
+      "subject": "eval-reader",
+      "scenario": "format-baseline",
+      "allowedDocumentIds": [
+        "glossary"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "glossary",
+          "version": "1",
+          "quote": "В учебном словаре термин керн означает цилиндрический образец породы.",
+          "locator": "text",
+          "page": null
+        }
+      ],
+      "expectedAnswer": "В учебном словаре термин керн означает цилиндрический образец породы."
+    },
+    {
+      "id": "q-procedure",
+      "question": "В каком контейнере хранится учебный образец ОБ-12?",
+      "subject": "eval-reader",
+      "scenario": "format-baseline",
+      "allowedDocumentIds": [
+        "procedure"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "procedure",
+          "version": "1",
+          "quote": "Учебный образец ОБ-12 хранится в контейнере К-8.",
+          "locator": "text",
+          "page": null
+        }
+      ],
+      "expectedAnswer": "Учебный образец ОБ-12 хранится в контейнере К-8."
+    },
+    {
+      "id": "q-density",
+      "question": "Какова плотность учебной пробы ПР-03 и единица измерения?",
+      "subject": "eval-reader",
+      "scenario": "format-baseline",
+      "allowedDocumentIds": [
+        "density"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "density",
+          "version": "1",
+          "quote": "ПР-03;2.65;г/см3",
+          "locator": "text",
+          "page": null
+        }
+      ],
+      "expectedAnswer": "ПР-03;2.65;г/см3"
+    },
+    {
+      "id": "q-laboratory",
+      "question": "Какова пористость учебной пробы ЛБ-09?",
+      "subject": "eval-reader",
+      "scenario": "format-baseline",
+      "allowedDocumentIds": [
+        "laboratory"
+      ],
+      "expectedOutcome": "evidence",
+      "evidence": [
+        {
+          "documentId": "laboratory",
+          "version": "1",
+          "quote": "ЛБ-09",
+          "locator": "Учебные данные!A2:C2; C2=17",
+          "page": null
+        },
+        {
+          "documentId": "laboratory",
+          "version": "1",
+          "quote": "17",
+          "locator": "Учебные данные!C2"
+        }
+      ],
+      "expectedAnswer": "17 %"
+    },
+    {
+      "id": "q-absent",
+      "question": "Какова температура на Венере по этим документам?",
+      "subject": "eval-reader",
+      "scenario": "absent-fact",
+      "allowedDocumentIds": [
+        "passport",
+        "sampling",
+        "glossary",
+        "procedure",
+        "density",
+        "laboratory"
+      ],
+      "expectedOutcome": "no_evidence",
+      "evidence": [],
+      "reason": "В корпусе отсутствуют сведения о планете Венера."
+    }
+  ]
+}

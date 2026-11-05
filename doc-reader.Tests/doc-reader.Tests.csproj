@@ -22,6 +22,7 @@
     <ProjectReference Include="../doc-reader.Application/doc-reader.Application.csproj" />
     <ProjectReference Include="../doc-reader.Infrastructure/doc-reader.Infrastructure.csproj" />
     <ProjectReference Include="../doc-reader/doc-reader.csproj" />
+    <None Update="Fixtures/RAG/**/*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/DTO/**/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/HTTP/**/*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../doc-reader/Fixtures/planned-api.json" Link="Fixtures/HTTP/planned-api.json" CopyToOutputDirectory="PreserveNewest" />
