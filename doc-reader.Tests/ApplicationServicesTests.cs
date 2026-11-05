@@ -338,9 +338,10 @@ public sealed class ApplicationServicesTests
         public Task<IStoreTransaction> BeginLoginAsync(CancellationToken token) => Task.FromResult<IStoreTransaction>(new LoginTransaction());
         public Task<AppUser?> FindForLoginAsync(string name, CancellationToken token) => FindByNameAsync(name, token);
         public Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => Task.FromResult(Users.SingleOrDefault(user => user.Id == id));
-        public Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => ListUsersError is not null
+        public Task<IReadOnlyList<AppUser>> ListAsync(Guid actorId, int offset, int limit, string? search, CancellationToken token) => ListUsersError is not null
             ? Task.FromException<IReadOnlyList<AppUser>>(ListUsersError)
-            : Task.FromResult<IReadOnlyList<AppUser>>(Users.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
+            : Task.FromResult<IReadOnlyList<AppUser>>(Users.Where(user => search is null || user.Username.Contains(search, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArray());
         public Task<bool> TryCreateAsync(AppUser user, CancellationToken token) { if (Users.Any(existing => existing.NormalizedUsername == user.NormalizedUsername)) return Task.FromResult(false); Users.Add(user); return Task.FromResult(true); }
         public Task CreateInitialAdminAsync(AppUser admin, CancellationToken token) { Users.Add(admin); return Task.CompletedTask; }
         public bool RejectNewSessions { get; init; }

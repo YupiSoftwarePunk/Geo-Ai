@@ -8,10 +8,11 @@ namespace doc_reader.Application.Services;
 public sealed class IdentityCatalogService(IIdentityCatalogStore store, PaginationOptions pagination)
 {
     public Task<GroupResponse?> FindGroupAsync(Guid actorId, Guid groupId, CancellationToken token) => store.FindGroupAsync(actorId, groupId, token);
-    public async Task<PageResult<GroupResponse>> ListGroupsAsync(Guid actorId, ListPageRequest page, CancellationToken token)
+    public async Task<PageResult<GroupResponse>> ListGroupsAsync(Guid actorId, ListPageRequest page, CancellationToken token, string? search = null)
     {
         var limit = pagination.GetLimit(page.Limit);
-        return PageResult.FromOffset(await store.ListGroupsAsync(actorId, page.Offset, limit + 1, token), limit, page.Offset);
+        return PageResult.FromOffset(await store.ListGroupsAsync(actorId, page.Offset, limit + 1, token,
+            string.IsNullOrWhiteSpace(search) ? null : search.Trim()), limit, page.Offset);
     }
     public async Task<PageResult<RoleResponse>> ListRolesAsync(Guid actorId, ListPageRequest page, CancellationToken token)
     {

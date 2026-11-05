@@ -9,7 +9,7 @@ public interface IAccountStore
     Task<IStoreTransaction> BeginLoginAsync(CancellationToken token);
     Task<AppUser?> FindForLoginAsync(string normalizedName, CancellationToken token);
     Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token);
-    Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token);
+    Task<IReadOnlyList<AppUser>> ListAsync(Guid actorId, int offset, int limit, string? search, CancellationToken token);
     Task<bool> TryCreateAsync(AppUser user, CancellationToken token);
     Task CreateInitialAdminAsync(AppUser admin, CancellationToken token);
     Task<bool> TryCreateSessionAsync(AuthSession session, string expectedRole, CancellationToken token);

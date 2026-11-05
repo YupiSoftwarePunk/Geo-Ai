@@ -46,7 +46,7 @@
 | GET | `/api/jobs/{jobId}` | — | 200 ProcessingJobResponse |
 | GET | `/api/admin/audit-events` | — | 200 AuditEventResponse[] |
 | GET | `/api/admin/audit-events/{eventId}` | — | 200 AuditEventResponse |
-| GET | `/api/admin/groups` | — | 200 GroupResponse[] |
+| GET | `/api/admin/groups` | —; query: search, limit, offset | 200 GroupResponse[] |
 | POST | `/api/admin/groups` | `{"name":"Тестовая группа"}` | 201 GroupResponse |
 | GET | `/api/admin/groups/{groupId}` | — | 200 GroupResponse |
 | PUT | `/api/admin/groups/{groupId}` | `{"name":"Тестовая группа"}` | 200 GroupResponse |
@@ -86,7 +86,7 @@
 | GET | `/health/ready` | — | 200 HealthResponse |
 | POST | `/query` | `{"prompt":"Привет","useDocuments":false}` | 200 QueryResponse |
 | GET | `/` | — | 200 ServiceInfoResponse |
-| GET | `/api/users` | — | 200 UserResponse[] |
+| GET | `/api/users` | —; query: search, limit, offset | 200 UserResponse[] |
 | POST | `/api/users` | `{"username":"new-user","password":"<password-12-or-more-characters>","role":"user"}` | 201 UserResponse |
 | GET | `/api/users/{userId}/chats` | — | 200 ChatSummaryResponse[] |
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
@@ -102,6 +102,16 @@
 у ChatMessageResponse. Сбой Qdrant/embedding, отсутствие текущей версии индекса
 и отказ доступа сохраняют контракты ошибок. Порог `RAG_SEARCH_MIN_SCORE`
 задаётся сервером; без настройки численный фильтр отключён, качество требует пилота.
+
+### Административные каталоги
+
+Административные каталоги `/api/users` и `/api/admin/groups` поддерживают
+необязательный `search`: буквальная часть логина/имени без учёта регистра,
+с обрезкой крайних пробелов. Пустой поиск — прежний список; `%`, `_` и `\` —
+обычные символы. Фильтрация выполняется до пагинации, `X-Has-More` относится
+к отфильтрованному списку. Нужен системный admin; DTO и правила страниц прежние.
+Нет совпадений — 200 []; NUL и неверная страница — 400/validation_failed.
+[План/проверки BE-24](../../doc-reader.Application/Services/UserAdministration.md).
 
 ### Каталог документов
 
@@ -219,7 +229,7 @@ DELETE — только admin с назначением. Источник без
 | PUT | `/api/admin/groups/{groupId}/members` | `{"userIds":[]}` | 200 GroupResponse |
 | PUT | `/api/admin/users/{userId}/role` | `{"roleId":"auditor"}` | 200 UserResponse |
 
-Обе операции требуют admin и CSRF, сохраняют изменения и аудит в PostgreSQL независимо от API_FIXTURES_ENABLED. Смена роли отзывает прежние сессии; последнего admin нельзя понизить (409/last_administrator). Некорректные roleId/UUID — 400/validation_failed; неизвестный пользователь роли — 404/user_not_found; неизвестная группа или участник — 404/not_found. Пустой userIds очищает состав, дубли объединяются; группа должна уже существовать. Роли: user, department_head, knowledge_admin, admin, auditor. Остальной CRUD групп пока остаётся фикстурой.
+Обе операции требуют admin и CSRF, сохраняют изменения и аудит в PostgreSQL независимо от API_FIXTURES_ENABLED. Смена роли отзывает прежние сессии; последнего admin нельзя понизить (409/last_administrator). Некорректные roleId/UUID — 400/validation_failed; неизвестный пользователь роли — 404/user_not_found; неизвестная группа или участник — 404/not_found. Пустой userIds очищает состав, дубли объединяются; группа должна уже существовать. Роли: user, department_head, knowledge_admin, admin, auditor. CRUD групп также выполняет реальную логику; новые параметры поиска описаны в разделе административных каталогов.
 
 ### Назначения доступа
 

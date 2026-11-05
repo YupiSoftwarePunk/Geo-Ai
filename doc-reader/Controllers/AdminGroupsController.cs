@@ -10,6 +10,7 @@ using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
 
 namespace doc_reader.Api.Controllers;
 
@@ -19,11 +20,12 @@ namespace doc_reader.Api.Controllers;
 public sealed class AdminGroupsController(IdentityCatalogService catalog, GroupMembershipService membership, ICurrentUser currentUser) : ControllerBase
 {
     [HttpGet]
-    [EndpointSummary("Получить страницу групп")]
+    [EndpointSummary("Получить страницу групп с поиском по имени")]
     [ProducesResponseType<IReadOnlyList<GroupResponse>>(200)]
-    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page,
+        [FromQuery, RegularExpression(@"\A[^\x00]*\z", ErrorMessage = "Недопустимый символ в строке поиска.")] string? search, CancellationToken token)
     {
-        var result = await catalog.ListGroupsAsync(currentUser.UserId, page, token); Response.SetPage(result); return Ok(result.Items);
+        var result = await catalog.ListGroupsAsync(currentUser.UserId, page, token, search); Response.SetPage(result); return Ok(result.Items);
     }
 
     [HttpPost]

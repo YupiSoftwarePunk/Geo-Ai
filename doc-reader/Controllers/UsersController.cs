@@ -10,6 +10,7 @@ using doc_reader.Application.Models;
 using doc_reader.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
 
 namespace doc_reader.Api.Controllers;
 
@@ -17,10 +18,11 @@ namespace doc_reader.Api.Controllers;
 public sealed class UsersController(AccountService accounts) : ControllerBase
 {
     [HttpGet]
-    [EndpointSummary("Получить страницу пользователей")]
-    public async Task<ActionResult<IReadOnlyList<UserResponse>>> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken cancellationToken)
+    [EndpointSummary("Получить страницу пользователей с поиском по логину")]
+    public async Task<ActionResult<IReadOnlyList<UserResponse>>> List([FromQuery(Name = "")] ListPageRequest page,
+        [FromQuery, RegularExpression(@"\A[^\x00]*\z", ErrorMessage = "Недопустимый символ в строке поиска.")] string? search, CancellationToken cancellationToken)
     {
-        var result = await accounts.ListAsync(page, cancellationToken);
+        var result = await accounts.ListAsync(page, cancellationToken, search);
         Response.SetPage(result);
         return Ok(result.Items);
     }

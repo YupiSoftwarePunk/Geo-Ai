@@ -94,10 +94,10 @@ public sealed class AccountService(IAccountStore store, IChatStore chats, IUserP
     }
     public Task LogoutAsync(CancellationToken token, string? requestId = null) =>
         store.RevokeSessionAsync(currentUser.SessionId, token, requestId, clock.GetUtcNow().UtcDateTime);
-    public async Task<PageResult<UserResponse>> ListAsync(ListPageRequest page, CancellationToken token)
+    public async Task<PageResult<UserResponse>> ListAsync(ListPageRequest page, CancellationToken token, string? search = null)
     {
         var limit = pagination.GetLimit(page.Limit);
-        var users = await store.ListAsync(page.Offset, limit + 1, token);
+        var users = await store.ListAsync(currentUser.UserId, page.Offset, limit + 1, string.IsNullOrWhiteSpace(search) ? null : search.Trim(), token);
         return PageResult.FromOffset(users.Select(ToResponse).ToArray(), limit, page.Offset);
     }
 

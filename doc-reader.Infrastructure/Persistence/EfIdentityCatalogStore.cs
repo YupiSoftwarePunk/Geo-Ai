@@ -10,10 +10,16 @@ namespace doc_reader.Infrastructure.Persistence;
 public sealed class EfIdentityCatalogStore(ChatDbContext database) : IIdentityCatalogStore
 {
     public Task<GroupResponse?> FindGroupAsync(Guid actorId, Guid groupId, CancellationToken token) => new EfGroupMembershipStore(database).FindGroupAsync(actorId, groupId, token);
-    public async Task<IReadOnlyList<GroupResponse>> ListGroupsAsync(Guid actorId, int offset, int limit, CancellationToken token) =>
-        await database.Groups.AsNoTracking().Where(group => database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin))
+    public async Task<IReadOnlyList<GroupResponse>> ListGroupsAsync(Guid actorId, int offset, int limit, CancellationToken token, string? search = null)
+    {
+        if (!await database.Users.AnyAsync(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin, token))
+            throw new ResourceAccessDeniedException();
+        var query = database.Groups.AsNoTracking().Where(group => database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin));
+        if (IdentitySearchPattern.Create(search) is { } pattern) query = query.Where(group => EF.Functions.ILike(group.Name, pattern, "\\"));
+        return await query
             .OrderBy(group => group.Id).Skip(offset).Take(limit).Select(group => new GroupResponse(group.Id, group.Name,
                 database.GroupMemberships.Where(member => member.GroupId == group.Id).OrderBy(member => member.UserId).Select(member => member.UserId).ToArray())).ToArrayAsync(token);
+    }
     public async Task<IReadOnlyList<RoleResponse>> ListRolesAsync(Guid actorId, int offset, int limit, CancellationToken token) =>
         await database.Roles.AsNoTracking().Where(role => database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin))
             .OrderBy(role => role.Id).Skip(offset).Take(limit).Select(role => new RoleResponse(role.Id, role.Name, role.Description)).ToArrayAsync(token);

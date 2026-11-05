@@ -6,6 +6,7 @@ using doc_reader.Application.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
+using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Infrastructure.Persistence;
 
@@ -38,7 +39,14 @@ public sealed class EfAccountStore(ChatDbContext database) : IAccountStore
         return user;
     }
     public async Task<AppUser?> FindByIdAsync(Guid id, CancellationToken token) => await database.Users.FindAsync([id], token);
-    public async Task<IReadOnlyList<AppUser>> ListAsync(int offset, int limit, CancellationToken token) => await database.Users.AsNoTracking().OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToListAsync(token);
+    public async Task<IReadOnlyList<AppUser>> ListAsync(Guid actorId, int offset, int limit, string? search, CancellationToken token)
+    {
+        if (!await database.Users.AnyAsync(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin, token))
+            throw new ResourceAccessDeniedException();
+        var query = database.Users.AsNoTracking().Where(user => database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin));
+        if (IdentitySearchPattern.Create(search) is { } pattern) query = query.Where(user => EF.Functions.ILike(user.Username, pattern, "\\"));
+        return await query.OrderBy(user => user.CreatedAtUtc).ThenBy(user => user.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+    }
     public async Task<bool> TryCreateAsync(AppUser user, CancellationToken token)
     {
         database.Users.Add(user);
