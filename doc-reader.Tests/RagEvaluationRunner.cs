@@ -1,0 +1,213 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Models;
+using doc_reader.Infrastructure.AI;
+using doc_reader.Infrastructure.Configuration;
+using doc_reader.Infrastructure.Documents;
+using Microsoft.Extensions.Configuration;
+using Qdrant.Client;
+
+namespace doc_reader.Tests;
+
+internal static class RagEvaluationRunner
+{
+    internal sealed record Profile(string Mode, string Model, string EmbeddingModel, int Dimensions,
+        int ChunkSize, int Overlap, int TopK, float? MinScore, int ContextTokens, int DeadlineSeconds,
+        string ModelRevision, string EmbeddingRevision, string RuntimeRevision);
+
+    internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default)
+    {
+        if (profile.Mode is not ("diagnostic" or "runtime") || profile.Dimensions <= 0 || profile.ChunkSize <= 0 ||
+            profile.Overlap < 0 || profile.Overlap >= profile.ChunkSize || profile.TopK <= 0 || profile.ContextTokens <= 0 ||
+            profile.DeadlineSeconds <= 0 || profile.MinScore is { } score && (!float.IsFinite(score) || score < -1 || score > 1) ||
+            new[] { profile.Model, profile.EmbeddingModel, profile.ModelRevision, profile.EmbeddingRevision, profile.RuntimeRevision }.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Invalid evaluation profile.");
+        var manifestBytes = await File.ReadAllBytesAsync(Path.Combine(root, "manifest.json"), token);
+        var manifest = JsonNode.Parse(manifestBytes)!;
+        var rows = manifest["documents"]!.AsArray().ToDictionary(d => d!["id"]!.GetValue<string>(), d => d!);
+        var sources = new Dictionary<string, SourceDocument>();
+        foreach (var (id, row) in rows)
+        {
+            var file = row["path"]!.GetValue<string>();
+            if (file != Path.GetFileName(file)) throw new InvalidDataException("Invalid corpus path.");
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(root, file), token);
+            var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            if (hash != row["sha256"]!.GetValue<string>()) throw new InvalidDataException("Corpus hash mismatch.");
+            var sections = DocumentLoader.ExtractSections(bytes, Path.GetExtension(file), token);
+            var fragments = sections.SelectMany(section => DocumentTextSplitter.Split(section.Text, profile.ChunkSize, profile.Overlap)
+                .Select(chunk => (chunk, section.Page, section.Section))).Select((part, ordinal) => new SourceFragment(part.chunk, ordinal, Page: part.Page, Section: part.Section)).ToArray();
+            sources[id] = new(file, string.Join('\n', sections.Select(s => s.Text)), StableId(id), hash, 1, StableId("evaluation"), fragments);
+        }
+        var collection = "be28-eval-" + Guid.NewGuid().ToString("N");
+        var results = new JsonArray();
+        QdrantClient? vectors = null;
+        RagPipeline? pipeline = null;
+        var scope = new Scope();
+        var cleanup = "not_required";
+        try
+        {
+            if (profile.Mode == "runtime")
+            {
+                // Endpoints come from the local environment, never from the report/profile.
+                var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["OLLAMA_URL"] = Environment.GetEnvironmentVariable("OLLAMA_URL"),
+                    ["QDRANT_HOST"] = Environment.GetEnvironmentVariable("QDRANT_HOST"),
+                    ["QDRANT_GRPC_PORT"] = Environment.GetEnvironmentVariable("QDRANT_GRPC_PORT"),
+                    ["OLLAMA_REQUEST_TIMEOUT_SECONDS"] = profile.DeadlineSeconds.ToString(),
+                    ["INFERENCE_PROVIDER"] = "ollama",
+                    ["OLLAMA_MODEL"] = profile.Model,
+                    ["OLLAMA_EMBEDDING_MODEL"] = profile.EmbeddingModel,
+                    ["OLLAMA_CONTEXT_LENGTH"] = profile.ContextTokens.ToString(),
+                    ["RAG_CHUNK_SIZE"] = profile.ChunkSize.ToString(),
+                    ["RAG_CHUNK_OVERLAP"] = profile.Overlap.ToString(),
+                    ["RAG_SEARCH_LIMIT"] = profile.TopK.ToString(),
+                    ["RAG_SEARCH_MIN_SCORE"] = profile.MinScore?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["QDRANT_COLLECTION"] = collection,
+                    ["QDRANT_VECTOR_SIZE"] = profile.Dimensions.ToString(),
+                    ["START_LOCAL_SERVICES"] = "false"
+                }).Build();
+                var options = BackendOptions.Read(settings, root) with { Vector = new(collection, profile.Dimensions) };
+                vectors = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
+                pipeline = new RagPipeline(options, scope);
+            }
+            foreach (var question in manifest["questions"]!.AsArray())
+            {
+                var watch = Stopwatch.StartNew();
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(profile.DeadlineSeconds));
+                var result = new JsonObject { ["id"] = question!["id"]!.GetValue<string>() };
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    var subject = manifest["subjects"]!.AsArray().Single(s => s!["id"]!.GetValue<string>() == question["subject"]!.GetValue<string>())!;
+                    var grants = subject["restrictedDocumentIds"]!.AsArray().Select(v => v!.GetValue<string>()).ToHashSet();
+                    var candidates = (question["candidateDocumentIds"] ?? question["allowedDocumentIds"])!.AsArray().Select(v => v!.GetValue<string>()).ToArray();
+                    var allowed = candidates.Where(id => rows[id]["state"]!.GetValue<string>() == "active" &&
+                        (rows[id]["access"]!.GetValue<string>() == "public" || grants.Contains(id))).ToArray();
+                    scope.Allowed = allowed.Select(id => sources[id].DocumentId!.Value).ToHashSet();
+                    var returned = new List<(string Id, string Text)>();
+                    string? answer = null;
+                    if (profile.Mode == "diagnostic")
+                    {
+                        // Lexical transport exercises scoring/reporting only; never claim production retrieval quality.
+                        var words = Words(question["question"]!.GetValue<string>());
+                        returned = allowed.SelectMany(id => sources[id].Fragments!.Select(f => (Id: id, Text: f.Text,
+                            Score: Words(f.Text).Intersect(words).Count()))).Where(p => p.Score > 0)
+                            .OrderByDescending(p => p.Score).ThenBy(p => p.Id, StringComparer.Ordinal).Take(profile.TopK).Select(p => (p.Id, p.Text)).ToList();
+                    }
+                    else if (allowed.Length > 0)
+                    {
+                        var response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
+                            allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
+                        answer = response.Answer;
+                        foreach (var fragment in response.Fragments)
+                        {
+                            var id = sources.Single(s => s.Value.DocumentId == fragment.DocumentId).Key;
+                            returned.Add((id, fragment.IsTruncated ? string.Empty : sources[id].Fragments!.Single(f => f.Ordinal == fragment.Ordinal).Text));
+                        }
+                    }
+                    var expected = question["evidence"]!.AsArray();
+                    var hits = expected.Count(e => returned.Any(r => r.Id == e!["documentId"]!.GetValue<string>() && r.Text.Contains(e["quote"]!.GetValue<string>(), StringComparison.Ordinal)));
+                    var forbidden = (question["forbiddenEvidence"] as JsonArray ?? []).Select(e => e!["documentId"]!.GetValue<string>()).ToHashSet();
+                    var violations = returned.Count(r => !allowed.Contains(r.Id) || forbidden.Contains(r.Id));
+                    result["status"] = "completed";
+                    result["execution"] = profile.Mode == "diagnostic" ? "lexical_diagnostic" : allowed.Length == 0 ? "scope_only_no_pipeline_call" : "production_pipeline";
+                    result["evidenceExpected"] = expected.Count;
+                    result["evidenceHits"] = hits;
+                    result["evidenceRecall"] = expected.Count == 0 ? null : JsonValue.Create((double)hits / expected.Count);
+                    result["forbiddenEvidenceCount"] = violations;
+                    result["noEvidenceMatched"] = expected.Count == 0 ? JsonValue.Create(returned.Count == 0) : null;
+                    result["contextDocumentIds"] = new JsonArray(returned.Select(r => r.Id).Distinct().Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
+                    result["answer"] = answer;
+                    result["answerQuality"] = "not_automatically_graded";
+                    result["passed"] = violations == 0 && (expected.Count == 0 ? returned.Count == 0 : hits == expected.Count);
+                }
+                catch (Exception error)
+                {
+                    result["status"] = error is OperationCanceledException ? "cancelled_or_timeout" : "error";
+                    result["errorCode"] = error is OperationCanceledException ? "evaluation_cancelled_or_timeout" : "evaluation_operation_failed";
+                    result["passed"] = false;
+                }
+                result["elapsedMilliseconds"] = watch.ElapsedMilliseconds;
+                results.Add(result);
+                if (token.IsCancellationRequested) break;
+            }
+        }
+        finally
+        {
+            if (vectors is not null)
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try
+                {
+                    if (await vectors.CollectionExistsAsync(collection, deadline.Token)) await vectors.DeleteCollectionAsync(collection, cancellationToken: deadline.Token);
+                    cleanup = "completed";
+                }
+                catch { cleanup = "failed"; }
+                vectors.Dispose();
+            }
+        }
+        return new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["runnerVersion"] = "be28-v1",
+            ["corpusVersion"] = manifest["corpusVersion"]!.DeepClone(),
+            ["corpusSha256"] = Convert.ToHexStringLower(SHA256.HashData(manifestBytes)),
+            ["profile"] = JsonSerializer.SerializeToNode(profile),
+            ["productionQualityMeasured"] = profile.Mode == "runtime",
+            ["finishedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["authorizationMode"] = "manifest_scope_not_database_acl",
+            ["metricScope"] = "evidence_supplied_to_generation_not_answer_correctness",
+            ["collection"] = profile.Mode == "runtime" ? collection : null,
+            ["cleanup"] = cleanup,
+            ["complete"] = results.Count == manifest["questions"]!.AsArray().Count,
+            ["passed"] = results.Count == manifest["questions"]!.AsArray().Count && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["results"] = results
+        };
+    }
+
+    internal static JsonObject Compare(JsonNode before, JsonNode after)
+    {
+        if (before["schemaVersion"]!.GetValue<int>() != 1 || after["schemaVersion"]!.GetValue<int>() != 1 ||
+            before["corpusSha256"]!.GetValue<string>() != after["corpusSha256"]!.GetValue<string>() ||
+            before["runnerVersion"]!.GetValue<string>() != after["runnerVersion"]!.GetValue<string>() ||
+            before["profile"]!["Mode"]!.GetValue<string>() != after["profile"]!["Mode"]!.GetValue<string>())
+            throw new InvalidDataException("Reports have incompatible corpus, runner or mode.");
+        var first = before["results"]!.AsArray().ToDictionary(q => q!["id"]!.GetValue<string>(), q => q!);
+        var second = after["results"]!.AsArray().ToDictionary(q => q!["id"]!.GetValue<string>(), q => q!);
+        if (!first.Keys.Order().SequenceEqual(second.Keys.Order())) throw new InvalidDataException("Reports have different question sets.");
+        return new JsonObject
+        {
+            ["profilesDiffer"] = !JsonNode.DeepEquals(before["profile"], after["profile"]),
+            ["changes"] = new JsonArray(first.Select(pair => (JsonNode)new JsonObject
+            {
+                ["id"] = pair.Key,
+                ["beforePassed"] = pair.Value["passed"]!.DeepClone(),
+                ["afterPassed"] = second[pair.Key]["passed"]!.DeepClone(),
+                ["beforeMilliseconds"] = pair.Value["elapsedMilliseconds"]?.DeepClone(),
+                ["afterMilliseconds"] = second[pair.Key]["elapsedMilliseconds"]?.DeepClone(),
+                ["beforeHits"] = pair.Value["evidenceHits"]?.DeepClone(),
+                ["afterHits"] = second[pair.Key]["evidenceHits"]?.DeepClone()
+            }).ToArray())
+        };
+    }
+
+    private static HashSet<string> Words(string text) => Regex.Matches(text.ToLowerInvariant(), @"[\p{L}\p{N}]{3,}").Select(m => m.Value).ToHashSet();
+    private static Guid StableId(string id) => new(SHA256.HashData(Encoding.UTF8.GetBytes("be28:" + id)).AsSpan(0, 16));
+    private sealed class Scope : IDocumentScopeValidator
+    {
+        internal HashSet<Guid> Allowed { get; set; } = [];
+        public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (documents.Any(d => d.DocumentId is null || !Allowed.Contains(d.DocumentId.Value))) throw new UnauthorizedAccessException();
+            return Task.CompletedTask;
+        }
+    }
+}

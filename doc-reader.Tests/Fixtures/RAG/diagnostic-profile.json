@@ -1,0 +1,15 @@
+{
+  "Mode": "diagnostic",
+  "Model": "not-used",
+  "EmbeddingModel": "not-used",
+  "Dimensions": 4,
+  "ChunkSize": 512,
+  "Overlap": 64,
+  "TopK": 5,
+  "MinScore": null,
+  "ContextTokens": 4096,
+  "DeadlineSeconds": 30,
+  "ModelRevision": "unverified",
+  "EmbeddingRevision": "unverified",
+  "RuntimeRevision": "unverified"
+}

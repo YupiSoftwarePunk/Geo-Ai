@@ -245,3 +245,90 @@ git diff --check
 TRX be28-scenarios.trx — в игнорируемом TestResults. PostgreSQL/Qdrant и модель
 для изменения фикстур не запускались. Шаг 4 готов к ревью; реальный поиск по
 этому корпусу и отчёт оценки остаются шагом 5.
+
+
+## Шаг 5: запуск оценки и сравнение отчётов
+
+Инструмент находится только в doc-reader.Tests (RagEvaluationRunner,
+RagEvaluationRunnerTests, scripts/evaluate-rag.ps1). Production-контракты/контроллеры
+не меняются. Вход — сохранённый корпус и JSON-профиль, выход — JSON-отчёт.
+
+```powershell
+pwsh -NoProfile -File doc-reader.Tests/scripts/evaluate-rag.ps1 `
+  -Profile doc-reader.Tests/Fixtures/RAG/diagnostic-profile.json `
+  -Report doc-reader.Tests/TestResults/rag-first.json
+# Повтор и сравнение (либо другой профиль с изменёнными ChunkSize/Overlap/TopK):
+pwsh -NoProfile -File doc-reader.Tests/scripts/evaluate-rag.ps1 `
+  -Profile doc-reader.Tests/Fixtures/RAG/diagnostic-profile.json `
+  -Report doc-reader.Tests/TestResults/rag-second.json `
+  -PreviousReport doc-reader.Tests/TestResults/rag-first.json
+```
+
+Mode=diagnostic использует простой лексический транспорт, production-извлечение
+и chunking. Это проверка инструмента, НЕ качества Ollama/Qdrant и не сравнение
+косинусного порога: MinScore/модель/размерность в этом режиме не исполняются.
+Обычный CI проверяет повторяемость метрик (кроме времени), изменение TopK,
+сопоставление по ID, отказ при другом корпусе и некорректном профиле.
+
+Mode=runtime требует -AllowRuntime и готовые локальные Ollama + Qdrant. Для него
+копируют профиль, задают настоящие Model, EmbeddingModel, Dimensions,
+ContextTokens, ChunkSize, Overlap, TopK, MinScore, DeadlineSeconds. Revision-поля
+заполняют подтверждёнными ревизиями либо честным unverified. Значения не являются
+SLA; выбранные параметры — часть отчёта. BackendOptions валидирует конфигурацию.
+Endpoint берётся только из OLLAMA_URL, QDRANT_HOST, QDRANT_GRPC_PORT; в отчёт адреса
+не пишутся. Остальные ambient-настройки не импортируются. Этот первый runtime
+режим рассчитан на Ollama без credentials; OpenAI embeddings/авторизованный runtime
+им не реализованы. Прямая замена provider на OpenAI не решает embeddings.
+
+Runtime вызывает production RagPipeline с настоящими embeddings и генерацией.
+Коллекция имеет уникальное имя be28-eval-*, рабочая коллекция не используется;
+удаление своей коллекции выполняется в finally с ограниченным ожиданием. Ошибка
+очистки видна в cleanup и делает запуск неуспешным. На вопрос действует заданный
+deadline; ошибка/тайм-аут записываются конечным статусом без текста исключения.
+До чтения входов отмена/ошибка профиля останавливают команду, отчёт может отсутствовать.
+
+Отчёт фиксирует версию runner/корпуса и SHA-256 manifest (в нём хэши всех файлов),
+профиль, неизвестные ревизии, времена, execution, статус каждого вопроса,
+evidenceExpected/evidenceHits/evidenceRecall, contextDocumentIds,
+forbiddenEvidenceCount, noEvidenceMatched и свободный answer только настоящего
+runtime. Не содержит credentials, заголовков и строк подключения. Ожидаемые ответы
+не используются для генерации ответа или выбора chunks. При неполном/неуспешном
+прогоне команда завершается ошибкой после записи доступного отчёта.
+
+Метрика относится к подтверждениям, поданным в генерацию, а не к точности свободного
+ответа и не к сырым ранжированным результатам Qdrant. Truncated fragment не считается
+подтверждённой полной цитатой. answerQuality всегда not_automatically_graded.
+Сравнение требует одинаковые корпус/runner/mode/набор вопросов; сохраняет оба
+значения hits/passed/времени и отмечает различие профилей. Численные пороги качества
+не назначены: passed означает только совпадение данных конкретного вопроса с эталоном.
+
+Граница авторизации: этот runner материализует права и актуальность из manifest
+в тестовый Scope; PostgreSQL ACL не поднимается. Закрытый случай без допустимых
+документов помечен scope_only_no_pipeline_call. Он проверяет сценарий инструмента,
+но не доказывает защиту реального HTTP/RAG; для этого остаются серверные
+PostgreSQL/объектные тесты и дальнейший сквозной прогон. productionQualityMeasured
+различает transport, не является сертификатом качества ответа или безопасности.
+
+Настоящий runtime в этом шаге НЕ запускался. Его эксплуатационная проверка,
+качество русских ответов и подключение реальных материалов остаются открытыми;
+диагностический отчёт не заменяет эти результаты. Временные отчёты — только
+TestResults, не коммитить их как подтверждение настоящей модели.
+
+
+Протокол шага 5, 05.11.2026: диагностическая команда создала отчёт по 12 вопросам;
+повторная команда создала отчёт и .comparison.json. Тесты подтверждают повторяемость
+метрик при одинаковом профиле и сравнение при смене TopK, несовместимый корпус
+отклоняется. 830/830 обычных тестов без пропусков, форматирование/анализаторы и
+git diff --check успешны.
+
+```powershell
+dotnet test doc-reader.Tests/doc-reader.Tests.csproj --no-restore --filter 'Category!=PostgreSQL' --logger 'trx;LogFileName=be28-evaluation-runner.trx' --verbosity quiet
+dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn
+```
+
+TRX и диагностические JSON находятся в игнорируемом TestResults. Рабочие сервисы
+не менялись, PostgreSQL/Qdrant и настоящая модель не запускались. Runtime-ветка
+скомпилирована, но не проверена реальным вызовом; её тайм-ауты и очистка коллекции
+пока не являются фактическим результатом приёмки. Следом — шаг 6: итоговая проверка
+воспроизводимости и протокол с отдельными статусами diagnostic/runtime. Закрывать
+BE-28 целиком по диагностическому прогону нельзя.
