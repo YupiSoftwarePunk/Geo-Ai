@@ -15,7 +15,7 @@ public interface IDocumentCatalogStore
     Task EnsureReadableAsync(Guid userId, IReadOnlyCollection<Guid> documentIds, CancellationToken token);
     Task<bool> IsSystemAdministratorAsync(Guid userId, CancellationToken token);
     Task RegisterAsync(Guid actorId, Document document, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token);
-    Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token);
+    Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null);
     Task SetEnabledAsync(Guid actorId, Guid documentId, bool enabled, string requestId, CancellationToken token);
     Task<Document> GetForAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token);
     Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token);

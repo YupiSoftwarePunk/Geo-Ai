@@ -71,12 +71,13 @@ public sealed class AgentConfigurationService(IAgentConfigurationStore store)
     }
 
     public Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (actorId == Guid.Empty || agentId == Guid.Empty || users is null || groups is null ||
             users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid agent assignment.");
-        return store.ReplaceAccessAsync(actorId, agentId, users.Distinct().Order().ToArray(), groups.Distinct().Order().ToArray(), requestId, token);
+        return store.ReplaceAccessAsync(actorId, agentId, users.Distinct().Order().ToArray(), groups.Distinct().Order().ToArray(), requestId, token, expectedAccess);
     }
 
     public Task<AgentVersion> SaveAsync(Guid actorId, Guid? agentId, SaveAgentRequest request, string requestId, CancellationToken token)

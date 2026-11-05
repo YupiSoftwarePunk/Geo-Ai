@@ -72,11 +72,12 @@ public sealed class AdminGroupsController(IdentityCatalogService catalog, GroupM
     [HttpPut("{groupId}/members")]
     [ApiExplorerSettings(GroupName = "v1")]
     [EndpointSummary("Заменить состав существующей группы")]
+    [ProducesResponseType<ApiErrorResponse>(409)]
     [ProducesResponseType<GroupResponse>(200)]
     [ProducesResponseType<ApiErrorResponse>(404)]
     public async Task<IActionResult> SetMembers([NotEmptyGuid] Guid groupId, SetGroupMembersRequest request, CancellationToken token)
     {
-        try { await membership.ReplaceMembersAsync(currentUser.UserId, groupId, request.UserIds, HttpContext.TraceIdentifier, token); }
+        try { await membership.ReplaceMembersAsync(currentUser.UserId, groupId, request.UserIds, HttpContext.TraceIdentifier, token, request.ExpectedUserIds); }
         catch (KeyNotFoundException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
         var group = await membership.FindGroupAsync(currentUser.UserId, groupId, token);
         return group is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(group);

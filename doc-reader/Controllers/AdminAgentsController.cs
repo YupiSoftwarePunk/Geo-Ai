@@ -24,7 +24,7 @@ public sealed class AdminAgentsController(AgentConfigurationService agents, ICur
     [ProducesResponseType<ApiErrorResponse>(409)]
     public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid agentId, SetResourceAccessRequest request, CancellationToken token)
     {
-        var version = await agents.ReplaceAccessAsync(currentUser.UserId, agentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token);
+        var version = await agents.ReplaceAccessAsync(currentUser.UserId, agentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token, request.ExpectedAccess?.ToState());
         return Ok(new AccessPolicy(version.UserIds, version.GroupIds));
     }
 

@@ -24,7 +24,7 @@ public sealed class AdminUsersController(UserRoleService roles, ICurrentUser cur
     [ProducesResponseType<ApiErrorResponse>(409)]
     public async Task<IActionResult> SetRole([NotEmptyGuid] Guid userId, SetUserRoleRequest request, CancellationToken token)
     {
-        var result = await roles.ChangeRoleAsync(currentUser.UserId, userId, request.RoleId, HttpContext.TraceIdentifier, token);
+        var result = await roles.ChangeRoleAsync(currentUser.UserId, userId, request.RoleId, HttpContext.TraceIdentifier, token, request.ExpectedRoleId);
         if (result == ChangeUserRoleResult.NotFound) return ApiErrors.ToResult(HttpContext, ApiErrors.UserNotFound);
         if (result == ChangeUserRoleResult.LastAdministrator)
             return ApiErrors.ToResult(HttpContext, new ApiErrors.Definition(409, "last_administrator", "Нельзя изменить роль последнего администратора."));

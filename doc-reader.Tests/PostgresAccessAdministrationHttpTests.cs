@@ -1,3 +1,5 @@
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Models;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -171,6 +173,181 @@ public sealed class PostgresAccessAdministrationHttpTests
             Assert.DoesNotContain("PRIVATE_PROVIDER_FAILURE", await failed.Content.ReadAsStringAsync());
         }
         await AssertOldGrantsAsync(fixture, resources);
+    }
+
+    [PostgreSqlFact]
+    public async Task ConditionalAclWritesRejectStaleClientsAndRetriesDoNotInvalidateState()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var resources = await fixture.SeedResourcesAsync();
+        await using var admin = await fixture.HostAsync();
+        await LoginAsync(admin, fixture.Admin);
+        var empty = new { userIds = Array.Empty<Guid>(), groupIds = Array.Empty<Guid>() };
+        var desired = new { userIds = new[] { fixture.Target.Id }, groupIds = new[] { fixture.Group.Id } };
+        foreach (var route in resources.Routes)
+        {
+            using var changed = await admin.SendAsync(HttpMethod.Put, route.Path,
+                JsonSerializer.Serialize(new { access = desired, expectedAccess = empty }));
+            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+            using var retry = await admin.SendAsync(HttpMethod.Put, route.Path,
+                JsonSerializer.Serialize(new { access = desired, expectedAccess = empty }));
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+            using var stale = await admin.SendAsync(HttpMethod.Put, route.Path,
+                JsonSerializer.Serialize(new { access = empty, expectedAccess = empty }));
+            await AssertErrorAsync(admin, stale, 409, "conflict");
+            foreach (var expected in new[]
+            {
+                """{"userIds":null,"groupIds":[]}""",
+                """{"userIds":[],"groupIds":["00000000-0000-0000-0000-000000000000"]}"""
+            })
+            {
+                using var invalid = await admin.SendAsync(HttpMethod.Put, route.Path,
+                    "{\"access\":" + JsonSerializer.Serialize(empty) + ",\"expectedAccess\":" + expected + "}");
+                await AssertErrorAsync(admin, invalid, 400, "validation_failed");
+            }
+            // Sets, rather than ordering or duplicate entries, determine the expected state.
+            using var clear = await admin.SendAsync(HttpMethod.Put, route.Path,
+                JsonSerializer.Serialize(new { access = empty, expectedAccess = new { userIds = new[] { fixture.Target.Id, fixture.Target.Id }, groupIds = new[] { fixture.Group.Id } } }));
+            Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
+        }
+        await using var check = fixture.Database.CreateContext();
+        Assert.Equal(8, await check.AuditEvents.CountAsync(entry => entry.Action.EndsWith(".access_replaced")));
+        Assert.Equal(3, await check.AgentVersions.CountAsync());
+        Assert.Equal(3, (await check.KnowledgeSources.SingleAsync()).ChangeVersion);
+        Assert.Equal(3, (await check.Documents.SingleAsync()).AccessVersion);
+    }
+
+    [PostgreSqlFact]
+    public async Task ConcurrentAclChangesWithCommonExpectedStateHaveExactlyOneWinner()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var resources = await fixture.SeedResourcesAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        foreach (var route in resources.Routes)
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<bool> ChangeAsync(Guid user)
+            {
+                await using var context = fixture.Database.CreateContext();
+                await gate.Task.WaitAsync(deadline.Token);
+                try
+                {
+                    await ReplaceAsync(context, user);
+                    return true;
+                }
+                catch (AccessStateConflictException) { return false; }
+            }
+            async Task ReplaceAsync(ChatDbContext context, Guid user)
+            {
+                var expected = new AccessAssignmentState([], []);
+                switch (route.Kind)
+                {
+                    case "agent": await new EfAgentConfigurationStore(context).ReplaceAccessAsync(fixture.Admin.Id, route.Id, [user], [], "race-acl", deadline.Token, expected); break;
+                    case "source": await new EfKnowledgeSourceStore(context).ReplaceAccessAsync(fixture.Admin.Id, route.Id, [user], [], "race-acl", deadline.Token, expected); break;
+                    case "document": await new EfDocumentCatalogStore(context).ReplaceAccessAsync(fixture.Admin.Id, route.Id, [user], [], "race-acl", deadline.Token, expected); break;
+                    case "audit": await new EfAuditStore(context).ReplaceAccessAsync(fixture.Admin.Id, route.Id, [user], [], "race-acl", deadline.Token, expected); break;
+                }
+            }
+            var first = ChangeAsync(fixture.Admin.Id);
+            var second = ChangeAsync(fixture.Target.Id);
+            gate.SetResult();
+            var results = await Task.WhenAll(first, second);
+            Assert.Single(results, success => success);
+            Assert.Single(results, success => !success);
+            await using var retry = fixture.Database.CreateContext();
+            await ReplaceAsync(retry, results[0] ? fixture.Admin.Id : fixture.Target.Id);
+        }
+        await using var check = fixture.Database.CreateContext();
+        Assert.Equal(4, await check.AuditEvents.CountAsync(entry => entry.RequestId == "race-acl"));
+        Assert.Equal(2, await check.AgentVersions.CountAsync());
+        Assert.Equal(2, (await check.KnowledgeSources.SingleAsync()).ChangeVersion);
+        Assert.Equal(2, (await check.Documents.SingleAsync()).AccessVersion);
+    }
+
+    [PostgreSqlFact]
+    public async Task ConditionalRoleAndMembershipWritesPreserveSessionsAndAuditOnConflictOrRetry()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using var admin = await fixture.HostAsync();
+        await LoginAsync(admin, fixture.Admin);
+        var rolePath = $"/api/admin/users/{fixture.Target.Id}/role";
+        using var changed = await admin.SendAsync(HttpMethod.Put, rolePath, """{"roleId":"knowledge_admin","expectedRoleId":"user"}""");
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        await using var target = await fixture.HostAsync();
+        await LoginAsync(target, fixture.Target);
+        using var retry = await admin.SendAsync(HttpMethod.Put, rolePath, """{"roleId":"knowledge_admin","expectedRoleId":"user"}""");
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        using var stale = await admin.SendAsync(HttpMethod.Put, rolePath, """{"roleId":"admin","expectedRoleId":"user"}""");
+        await AssertErrorAsync(admin, stale, 409, "conflict");
+        foreach (var expectedRole in new[] { "unknown", "" })
+        {
+            using var invalidRole = await admin.SendAsync(HttpMethod.Put, rolePath,
+                JsonSerializer.Serialize(new { roleId = "user", expectedRoleId = expectedRole }));
+            await AssertErrorAsync(admin, invalidRole, 400, "validation_failed");
+        }
+        using var stillLoggedIn = await target.SendAsync(HttpMethod.Get, "/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, stillLoggedIn.StatusCode);
+        using var bypass = await target.SendAsync(HttpMethod.Put, rolePath, """{"roleId":"admin","expectedRoleId":"knowledge_admin"}""");
+        await AssertErrorAsync(target, bypass, 403, "access_denied");
+        var membersPath = $"/api/admin/groups/{fixture.Group.Id}/members";
+        var memberChange = JsonSerializer.Serialize(new { userIds = new[] { fixture.Target.Id }, expectedUserIds = Array.Empty<Guid>() });
+        using var membersChanged = await admin.SendAsync(HttpMethod.Put, membersPath, memberChange);
+        Assert.Equal(HttpStatusCode.OK, membersChanged.StatusCode);
+        using var membersRetry = await admin.SendAsync(HttpMethod.Put, membersPath, memberChange);
+        Assert.Equal(HttpStatusCode.OK, membersRetry.StatusCode);
+        using var membersStale = await admin.SendAsync(HttpMethod.Put, membersPath, """{"userIds":[],"expectedUserIds":[]}""");
+        await AssertErrorAsync(admin, membersStale, 409, "conflict");
+        using var invalidMembers = await admin.SendAsync(HttpMethod.Put, membersPath, """{"userIds":[],"expectedUserIds":["00000000-0000-0000-0000-000000000000"]}""");
+        await AssertErrorAsync(admin, invalidMembers, 400, "validation_failed");
+        await using var check = fixture.Database.CreateContext();
+        Assert.Equal("knowledge_admin", (await check.Users.SingleAsync(user => user.Id == fixture.Target.Id)).Role);
+        Assert.True(await check.AuthSessions.AnyAsync(session => session.UserId == fixture.Target.Id));
+        Assert.Equal(fixture.Target.Id, (await check.GroupMemberships.SingleAsync()).UserId);
+        Assert.Equal(2, await check.AuditEvents.CountAsync(entry => entry.Action == "user.role_changed" || entry.Action == "group.members_replaced"));
+    }
+
+    [PostgreSqlFact]
+    public async Task ConcurrentRoleAndMembershipChangesCheckExpectedStateUnderWriteLock()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        foreach (var operation in new[] { "role", "members" })
+        {
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<bool> ChangeAsync(bool first)
+            {
+                await using var context = fixture.Database.CreateContext();
+                await gate.Task.WaitAsync(deadline.Token);
+                try
+                {
+                    if (operation == "role")
+                        await new EfUserRoleStore(context).ChangeRoleAsync(fixture.Admin.Id, fixture.Target.Id,
+                            first ? "auditor" : "department_head", "race-role", deadline.Token, "user");
+                    else
+                        await new EfGroupMembershipStore(context).ReplaceMembersAsync(fixture.Admin.Id, fixture.Group.Id,
+                            [first ? fixture.Admin.Id : fixture.Target.Id], "race-members", deadline.Token, []);
+                    return true;
+                }
+                catch (AccessStateConflictException) { return false; }
+            }
+            var first = ChangeAsync(true);
+            var second = ChangeAsync(false);
+            gate.SetResult();
+            var results = await Task.WhenAll(first, second);
+            Assert.Single(results, success => success);
+            Assert.Single(results, success => !success);
+            await using var retry = fixture.Database.CreateContext();
+            if (operation == "role")
+                Assert.Equal(doc_reader.Application.Models.ChangeUserRoleResult.Unchanged,
+                    await new EfUserRoleStore(retry).ChangeRoleAsync(fixture.Admin.Id, fixture.Target.Id,
+                        results[0] ? "auditor" : "department_head", "race-role", deadline.Token, "user"));
+            else
+                await new EfGroupMembershipStore(retry).ReplaceMembersAsync(fixture.Admin.Id, fixture.Group.Id,
+                    [results[0] ? fixture.Admin.Id : fixture.Target.Id], "race-members", deadline.Token, []);
+        }
+        await using var check = fixture.Database.CreateContext();
+        Assert.Equal(2, await check.AuditEvents.CountAsync());
+        Assert.Single(await check.GroupMemberships.ToArrayAsync());
     }
 
     private static async Task GrantAllAsync(Host host, Resources resources, Guid userId)

@@ -1,3 +1,4 @@
+using doc_reader.Application.Exceptions;
 using System.Text.Json;
 using doc_reader.Application.DTO.Administration;
 using doc_reader.Domain.Authorization;
@@ -15,10 +16,10 @@ public sealed class EfGroupMembershipStore(ChatDbContext database) : IGroupMembe
             database.GroupMemberships.Where(member => member.GroupId == group.Id).OrderBy(member => member.UserId).Select(member => member.UserId).ToArray()))
         .SingleOrDefaultAsync(token);
     public async Task<IReadOnlyList<Guid>> ReplaceMembersAsync(Guid actorId, Guid groupId, IReadOnlyCollection<Guid> userIds,
-        string requestId, CancellationToken token)
+        string requestId, CancellationToken token, IReadOnlyCollection<Guid>? expectedMembers = null)
     {
         if (actorId == Guid.Empty || groupId == Guid.Empty || userIds is null || userIds.Any(id => id == Guid.Empty) ||
-            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64 || expectedMembers?.Any(id => id == Guid.Empty) == true)
             throw new ArgumentException("Invalid group membership command.");
         var requested = userIds.Distinct().Order().ToArray();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
@@ -39,6 +40,8 @@ public sealed class EfGroupMembershipStore(ChatDbContext database) : IGroupMembe
         var removed = previous.Except(requested).Order().ToArray();
         if (added.Length != 0 || removed.Length != 0)
         {
+            if (expectedMembers is not null && !previous.ToHashSet().SetEquals(expectedMembers))
+                throw new AccessStateConflictException();
             await database.GroupMemberships.Where(member => member.GroupId == groupId && removed.Contains(member.UserId)).ExecuteDeleteAsync(token);
             foreach (var entry in database.ChangeTracker.Entries<GroupMembership>()
                          .Where(entry => entry.Entity.GroupId == groupId && removed.Contains(entry.Entity.UserId)).ToArray())

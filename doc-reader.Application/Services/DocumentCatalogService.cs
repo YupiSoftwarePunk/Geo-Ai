@@ -91,12 +91,13 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
     }
 
     public async Task<AccessPolicy> ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         await AuthorizeAsync(actorId, token);
         ValidateIds(users, groups);
         var access = new AccessPolicy(users.Distinct().Order().ToArray(), groups.Distinct().Order().ToArray());
-        await store.ReplaceAccessAsync(actorId, documentId, access.UserIds, access.GroupIds, requestId, token);
+        await store.ReplaceAccessAsync(actorId, documentId, access.UserIds, access.GroupIds, requestId, token, expectedAccess);
         return access;
     }
 

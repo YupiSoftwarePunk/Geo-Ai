@@ -47,5 +47,5 @@ public sealed class AuditEventsController(AuditService audit, ICurrentUser curre
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(409)]
     public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid eventId, SetAuditAccessRequest request, CancellationToken token) =>
-        Ok(await audit.ReplaceAccessAsync(currentUser.UserId, eventId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
+        Ok(await audit.ReplaceAccessAsync(currentUser.UserId, eventId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token, request.ExpectedAccess?.ToState()));
 }

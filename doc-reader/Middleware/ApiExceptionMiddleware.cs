@@ -1,3 +1,4 @@
+using doc_reader.Application.Exceptions;
 using doc_reader.Api.Errors;
 
 namespace doc_reader.Api.Middleware;
@@ -15,6 +16,7 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
             context.Response.Clear();
             var error = exception is doc_reader.Application.Exceptions.DocumentTooLargeException ? ApiErrors.DocumentTooLarge :
                 exception is KeyNotFoundException ? ApiErrors.NotFound :
+                exception is AccessStateConflictException ? ApiErrors.Conflict :
                 doc_reader.Infrastructure.Persistence.PersistenceErrors.IsReferenceConflict(exception) ? ApiErrors.Conflict :
                 exception is doc_reader.Application.Exceptions.ResourceAccessDeniedException ? ApiErrors.AccessDenied : exception is BadHttpRequestException badRequest
                 ? ApiErrors.ForStatus(badRequest.StatusCode) : ApiErrors.InternalError;

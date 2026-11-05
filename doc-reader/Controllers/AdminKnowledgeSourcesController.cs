@@ -26,7 +26,7 @@ public sealed class AdminKnowledgeSourcesController(KnowledgeSourceService sourc
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(409)]
     public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid sourceId, SetResourceAccessRequest request, CancellationToken token) =>
-        Ok(await sources.ReplaceAccessAsync(currentUser.UserId, sourceId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
+        Ok(await sources.ReplaceAccessAsync(currentUser.UserId, sourceId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token, request.ExpectedAccess?.ToState()));
 
     [HttpGet]
     [EndpointSummary("Получить страницу назначенных источников знаний")]

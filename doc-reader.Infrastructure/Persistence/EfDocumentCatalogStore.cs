@@ -146,8 +146,9 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         await transaction.CommitAsync(token);
     }
 
-    public async Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+    public async Task ReplaceAccessAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (actorId == Guid.Empty || documentId == Guid.Empty || users is null || groups is null ||
             users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid document assignment.");
@@ -156,6 +157,13 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         var document = await LockDocumentAsync(documentId, token);
         var oldUsers = await database.DocumentUserAccess.Where(access => access.DocumentId == documentId).Select(access => access.UserId).ToArrayAsync(token);
         var oldGroups = await database.DocumentGroupAccess.Where(access => access.DocumentId == documentId).Select(access => access.GroupId).ToArrayAsync(token);
+        if (new AccessAssignmentState(users.ToArray(), groups.ToArray()).Matches(oldUsers, oldGroups))
+        {
+            await transaction.CommitAsync(token);
+            return;
+        }
+        if (expectedAccess is not null && !expectedAccess.Matches(oldUsers, oldGroups))
+            throw new AccessStateConflictException();
         await database.DocumentUserAccess.Where(access => access.DocumentId == documentId).ExecuteDeleteAsync(token);
         await database.DocumentGroupAccess.Where(access => access.DocumentId == documentId).ExecuteDeleteAsync(token);
         foreach (var entry in database.ChangeTracker.Entries<DocumentUserAccess>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;

@@ -1,3 +1,4 @@
+using doc_reader.Application.Models;
 using System.Text.Json;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.Contracts;
@@ -61,8 +62,9 @@ public sealed class EfKnowledgeSourceStore(ChatDbContext database) : IKnowledgeS
     }
 
     public async Task ReplaceAccessAsync(Guid actorId, Guid sourceId, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (actorId == Guid.Empty || sourceId == Guid.Empty || users is null || groups is null ||
             users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid knowledge source assignment.");
@@ -72,6 +74,13 @@ public sealed class EfKnowledgeSourceStore(ChatDbContext database) : IKnowledgeS
             .AsNoTracking().SingleOrDefaultAsync(token) ?? throw new KeyNotFoundException("Knowledge source not found.");
         var oldUsers = await database.KnowledgeSourceUserAccess.Where(access => access.KnowledgeSourceId == sourceId).Select(access => access.UserId).ToArrayAsync(token);
         var oldGroups = await database.KnowledgeSourceGroupAccess.Where(access => access.KnowledgeSourceId == sourceId).Select(access => access.GroupId).ToArrayAsync(token);
+        if (new AccessAssignmentState(users.ToArray(), groups.ToArray()).Matches(oldUsers, oldGroups))
+        {
+            await transaction.CommitAsync(token);
+            return;
+        }
+        if (expectedAccess is not null && !expectedAccess.Matches(oldUsers, oldGroups))
+            throw new AccessStateConflictException();
         await database.KnowledgeSourceUserAccess.Where(access => access.KnowledgeSourceId == sourceId).ExecuteDeleteAsync(token);
         await database.KnowledgeSourceGroupAccess.Where(access => access.KnowledgeSourceId == sourceId).ExecuteDeleteAsync(token);
         foreach (var entry in database.ChangeTracker.Entries<KnowledgeSourceUserAccess>().Where(entry => entry.Entity.KnowledgeSourceId == sourceId).ToArray()) entry.State = EntityState.Detached;

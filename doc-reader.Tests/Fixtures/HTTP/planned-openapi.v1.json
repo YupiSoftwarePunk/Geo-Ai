@@ -6035,6 +6035,39 @@
                 }
               }
             }
+          },
+          "expectedAccess": {
+            "required": [
+              "userIds",
+              "groupIds"
+            ],
+            "type": "object",
+            "properties": {
+              "userIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "not": {
+                    "enum": [
+                      "00000000-0000-0000-0000-000000000000"
+                    ]
+                  },
+                  "format": "uuid"
+                }
+              },
+              "groupIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "not": {
+                    "enum": [
+                      "00000000-0000-0000-0000-000000000000"
+                    ]
+                  },
+                  "format": "uuid"
+                }
+              }
+            }
           }
         }
       },
@@ -6058,6 +6091,14 @@
           "roleId": {
             "pattern": "^(user|department_head|knowledge_admin|admin|auditor)(?![\\s\\S])",
             "type": "string"
+          },
+          "expectedRoleId": {
+            "minLength": 1,
+            "pattern": "^(user|department_head|knowledge_admin|admin|auditor)(?![\\s\\S])",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -29,13 +29,14 @@ public sealed class KnowledgeSourceService(IKnowledgeSourceStore store)
         new(source.Users.Select(access => access.UserId).Order().ToArray(), source.Groups.Select(access => access.GroupId).Order().ToArray()));
 
     public async Task<AccessPolicy> ReplaceAccessAsync(Guid actorId, Guid sourceId, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (actorId == Guid.Empty || sourceId == Guid.Empty || users is null || groups is null ||
             users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid knowledge source assignment.");
         var access = new AccessPolicy(users.Distinct().Order().ToArray(), groups.Distinct().Order().ToArray());
-        await store.ReplaceAccessAsync(actorId, sourceId, access.UserIds, access.GroupIds, requestId, token);
+        await store.ReplaceAccessAsync(actorId, sourceId, access.UserIds, access.GroupIds, requestId, token, expectedAccess);
         return access;
     }
 

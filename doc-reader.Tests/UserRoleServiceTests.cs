@@ -15,13 +15,14 @@ public sealed class UserRoleServiceTests
     [InlineData("uppercase-role")]
     [InlineData("blank-request")]
     [InlineData("long-request")]
+    [InlineData("expected-role")]
     public async Task InvalidCommandNeverReachesStore(string invalid)
     {
         var store = new RecordingStore();
         await Assert.ThrowsAsync<ArgumentException>(() => new UserRoleService(store).ChangeRoleAsync(
             invalid == "actor" ? Guid.Empty : Guid.NewGuid(), invalid == "user" ? Guid.Empty : Guid.NewGuid(),
             invalid == "unknown-role" ? "owner" : invalid == "null-role" ? null! : invalid == "uppercase-role" ? "ADMIN" : "user",
-            invalid == "blank-request" ? " " : invalid == "long-request" ? new string('x', 65) : "test", default));
+            invalid == "blank-request" ? " " : invalid == "long-request" ? new string('x', 65) : "test", default, invalid == "expected-role" ? "owner" : null));
         Assert.Equal(0, store.Calls);
     }
 
@@ -46,7 +47,7 @@ public sealed class UserRoleServiceTests
         public int Calls { get; private set; }
         public ChangeUserRoleResult Result { get; init; }
         public (Guid, Guid, string, string, CancellationToken) Command { get; private set; }
-        public Task<ChangeUserRoleResult> ChangeRoleAsync(Guid actorId, Guid userId, string role, string requestId, CancellationToken token)
+        public Task<ChangeUserRoleResult> ChangeRoleAsync(Guid actorId, Guid userId, string role, string requestId, CancellationToken token, string? expectedRole = null)
         {
             Calls++; Command = (actorId, userId, role, requestId, token);
             return Task.FromResult(Result);

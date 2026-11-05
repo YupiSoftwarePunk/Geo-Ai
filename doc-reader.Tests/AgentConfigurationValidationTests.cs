@@ -1,3 +1,4 @@
+using doc_reader.Application.Models;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Agents;
 using doc_reader.Application.Services;
@@ -52,7 +53,7 @@ public sealed class AgentConfigurationValidationTests
     private sealed class RecordingStore : IAgentConfigurationStore
     {
         public Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
-            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token) => throw new NotSupportedException();
+            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null) => throw new NotSupportedException();
         public Task<IReadOnlyList<AgentVersion>> ListForAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
         public Task<AgentVersion?> FindForAdministrationAsync(Guid actorId, Guid agentId, Guid? versionId, CancellationToken token) => throw new NotSupportedException();
         public Task<IReadOnlyList<AgentVersion>?> ListVersionsAsync(Guid actorId, Guid agentId, int offset, int limit, CancellationToken token) => throw new NotSupportedException();

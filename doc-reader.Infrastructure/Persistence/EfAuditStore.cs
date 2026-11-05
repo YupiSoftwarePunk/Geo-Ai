@@ -1,3 +1,4 @@
+using doc_reader.Application.Models;
 using System.Text.Json;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.Contracts;
@@ -36,8 +37,9 @@ public sealed class EfAuditStore(ChatDbContext database) : IAuditStore
             .OrderByDescending(entry => entry.OccurredAtUtc).ThenBy(entry => entry.Id).Skip(offset).Take(limit).ToArrayAsync(token);
     }
 
-    public async Task ReplaceAccessAsync(Guid actorId, Guid eventId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+    public async Task ReplaceAccessAsync(Guid actorId, Guid eventId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid audit assignment.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
@@ -46,6 +48,13 @@ public sealed class EfAuditStore(ChatDbContext database) : IAuditStore
             throw new KeyNotFoundException("Audit event not found.");
         var oldUsers = await database.AuditUserAccess.Where(access => access.AuditEventId == eventId).Select(access => access.UserId).ToArrayAsync(token);
         var oldGroups = await database.AuditGroupAccess.Where(access => access.AuditEventId == eventId).Select(access => access.GroupId).ToArrayAsync(token);
+        if (new AccessAssignmentState(users.ToArray(), groups.ToArray()).Matches(oldUsers, oldGroups))
+        {
+            await transaction.CommitAsync(token);
+            return;
+        }
+        if (expectedAccess is not null && !expectedAccess.Matches(oldUsers, oldGroups))
+            throw new AccessStateConflictException();
         await database.AuditUserAccess.Where(access => access.AuditEventId == eventId).ExecuteDeleteAsync(token);
         await database.AuditGroupAccess.Where(access => access.AuditEventId == eventId).ExecuteDeleteAsync(token);
         foreach (var entry in database.ChangeTracker.Entries<AuditUserAccess>().Where(entry => entry.Entity.AuditEventId == eventId).ToArray()) entry.State = EntityState.Detached;

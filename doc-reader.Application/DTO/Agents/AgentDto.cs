@@ -1,3 +1,4 @@
+using doc_reader.Application.Models;
 using doc_reader.Application.DTO.Serialization;
 using System.Text.Json.Serialization;
 using System.ComponentModel.DataAnnotations;
@@ -31,9 +32,15 @@ public sealed record AgentModelSettings(
 
 public sealed record AccessPolicy(
     [Required, NonEmptyGuids] IReadOnlyList<Guid> UserIds,
-    [Required, NonEmptyGuids] IReadOnlyList<Guid> GroupIds);
+    [Required, NonEmptyGuids] IReadOnlyList<Guid> GroupIds)
+{
+    public AccessAssignmentState ToState() => new(UserIds, GroupIds);
+}
 
-public sealed record SetResourceAccessRequest([Required] AccessPolicy Access);
+public sealed record SetResourceAccessRequest([Required] AccessPolicy Access)
+{
+    public AccessPolicy? ExpectedAccess { get; init; }
+}
 
 public sealed record AgentConfigurationResponse(
     Guid Id,

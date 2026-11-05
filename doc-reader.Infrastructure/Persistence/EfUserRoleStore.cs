@@ -1,3 +1,4 @@
+using doc_reader.Application.Exceptions;
 using System.Text.Json;
 using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.Contracts;
@@ -13,10 +14,10 @@ public sealed class EfUserRoleStore(ChatDbContext database) : IUserRoleStore
     public Task<UserResponse?> FindUserAsync(Guid actorId, Guid userId, CancellationToken token) => database.Users.AsNoTracking()
         .Where(user => user.Id == userId && (actorId == userId || database.Users.Any(actor => actor.Id == actorId && actor.Role == SystemRoles.SystemAdmin)))
         .Select(user => new UserResponse(user.Id, user.Username, user.Role, user.CreatedAtUtc)).SingleOrDefaultAsync(token);
-    public async Task<ChangeUserRoleResult> ChangeRoleAsync(Guid actorId, Guid userId, string role, string requestId, CancellationToken token)
+    public async Task<ChangeUserRoleResult> ChangeRoleAsync(Guid actorId, Guid userId, string role, string requestId, CancellationToken token, string? expectedRole = null)
     {
         if (actorId == Guid.Empty || userId == Guid.Empty || !SystemRoles.IsKnown(role) ||
-            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64 || expectedRole is not null && !SystemRoles.IsKnown(expectedRole))
             throw new ArgumentException("Invalid user role command.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         // Same lock and order as account deletion; also excludes concurrent session creation.
@@ -25,6 +26,7 @@ public sealed class EfUserRoleStore(ChatDbContext database) : IUserRoleStore
         var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == userId, token);
         if (user is null) return ChangeUserRoleResult.NotFound;
         if (user.Role == role) return ChangeUserRoleResult.Unchanged;
+        if (expectedRole is not null && user.Role != expectedRole) throw new AccessStateConflictException();
         if (user.Role == SystemRoles.SystemAdmin &&
             !await database.Users.AnyAsync(item => item.Id != userId && item.Role == SystemRoles.SystemAdmin, token))
             return ChangeUserRoleResult.LastAdministrator;

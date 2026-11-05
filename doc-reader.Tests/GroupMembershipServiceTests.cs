@@ -13,13 +13,14 @@ public sealed class GroupMembershipServiceTests
     [InlineData("empty-id")]
     [InlineData("blank-request")]
     [InlineData("long-request")]
+    [InlineData("expected-empty-id")]
     public async Task InvalidCommandDoesNotReachPersistence(string invalid)
     {
         var store = new RecordingStore();
         await Assert.ThrowsAsync<ArgumentException>(() => new GroupMembershipService(store).ReplaceMembersAsync(
             invalid == "actor" ? Guid.Empty : Guid.NewGuid(), invalid == "group" ? Guid.Empty : Guid.NewGuid(),
             invalid == "null-members" ? null! : invalid == "empty-id" ? [Guid.Empty] : [],
-            invalid == "blank-request" ? " " : invalid == "long-request" ? new string('x', 65) : "test", default));
+            invalid == "blank-request" ? " " : invalid == "long-request" ? new string('x', 65) : "test", default, invalid == "expected-empty-id" ? [Guid.Empty] : null));
         Assert.Equal(0, store.Calls);
     }
 
@@ -47,7 +48,7 @@ public sealed class GroupMembershipServiceTests
         public string? RequestId { get; private set; }
         public CancellationToken Token { get; private set; }
         public Task<IReadOnlyList<Guid>> ReplaceMembersAsync(Guid actorId, Guid groupId, IReadOnlyCollection<Guid> userIds,
-            string requestId, CancellationToken token)
+            string requestId, CancellationToken token, IReadOnlyCollection<Guid>? expectedMembers = null)
         {
             Calls++; Actor = actorId; Group = groupId; RequestId = requestId; Token = token;
             return Task.FromResult<IReadOnlyList<Guid>>(userIds.ToArray());

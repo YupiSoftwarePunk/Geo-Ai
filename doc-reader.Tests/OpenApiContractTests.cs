@@ -16,6 +16,34 @@ namespace doc_reader.Tests;
 public sealed class OpenApiContractTests
 {
     [Fact]
+    public async Task Conditional_administration_schemas_accept_optional_null_and_reject_invalid_expected_state()
+    {
+        await using var host = await TestHost.StartAsync();
+        var document = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/v1.json"))!;
+        var cases = new[]
+        {
+            ("/api/admin/users/{userId}/role", """{"roleId":"user"}""", "expectedRoleId", (JsonNode?)JsonValue.Create("unknown")),
+            ("/api/admin/groups/{groupId}/members", """{"userIds":[]}""", "expectedUserIds", JsonNode.Parse("""["00000000-0000-0000-0000-000000000000"]""")),
+            ("/api/admin/agents/{agentId}/access", """{"access":{"userIds":[],"groupIds":[]}}""", "expectedAccess", JsonNode.Parse("""{"userIds":null,"groupIds":[]}""")),
+            ("/api/admin/knowledge-sources/{sourceId}/access", """{"access":{"userIds":[],"groupIds":[]}}""", "expectedAccess", JsonNode.Parse("""{"userIds":null,"groupIds":[]}""")),
+            ("/api/admin/documents/{documentId}/access", """{"access":{"userIds":[],"groupIds":[]}}""", "expectedAccess", JsonNode.Parse("""{"userIds":null,"groupIds":[]}""")),
+            ("/api/admin/audit-events/{eventId}/access", """{"access":{"userIds":[],"groupIds":[]}}""", "expectedAccess", JsonNode.Parse("""{"userIds":null,"groupIds":[]}"""))
+        };
+        foreach (var (path, json, property, invalid) in cases)
+        {
+            var operation = document["paths"]![path]!["put"]!;
+            Assert.NotNull(operation["responses"]!["409"]);
+            var schema = BuildSchema(document, operation["requestBody"]!["content"]!["application/json"]!["schema"]!);
+            var body = JsonNode.Parse(json)!;
+            AssertValid(schema, body);
+            body[property] = null;
+            AssertValid(schema, body);
+            body[property] = invalid;
+            Assert.False(IsValid(schema, body), path);
+        }
+    }
+
+    [Fact]
     public async Task Department_scope_schema_rejects_ambiguous_shared_department_lists()
     {
         await using var host = await TestHost.StartAsync();

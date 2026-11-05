@@ -22,13 +22,14 @@ public sealed class AuditService(IAuditStore store)
     }
     private static AuditEventResponse ToResponse(AuditEvent entry) => new(entry.Id, entry.ActorUserId, entry.Action, entry.EntityType, entry.EntityId, new(entry.OccurredAtUtc), entry.RequestId);
     public async Task<AccessPolicy> ReplaceAccessAsync(Guid actorId, Guid eventId, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (actorId == Guid.Empty || eventId == Guid.Empty || users is null || groups is null ||
             users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid audit assignment.");
         var access = new AccessPolicy(users.Distinct().Order().ToArray(), groups.Distinct().Order().ToArray());
-        await store.ReplaceAccessAsync(actorId, eventId, access.UserIds, access.GroupIds, requestId, token);
+        await store.ReplaceAccessAsync(actorId, eventId, access.UserIds, access.GroupIds, requestId, token, expectedAccess);
         return access;
     }
 }

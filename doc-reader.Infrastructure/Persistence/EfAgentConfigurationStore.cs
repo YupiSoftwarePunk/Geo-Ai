@@ -1,3 +1,4 @@
+using doc_reader.Application.Models;
 using System.Text.Json;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.Contracts;
@@ -80,8 +81,9 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
     }
 
     public async Task<AgentVersion> ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+        IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
+        expectedAccess?.Validate();
         if (actorId == Guid.Empty || agentId == Guid.Empty || users is null || groups is null ||
             users.Concat(groups).Any(id => id == Guid.Empty) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid agent assignment.");
@@ -93,6 +95,13 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
             .Where(version => version.AgentId == agentId).OrderByDescending(version => version.Number).FirstAsync(token);
         var oldUsers = await database.AgentUserAccess.Where(access => access.AgentId == agentId).Select(access => access.UserId).ToArrayAsync(token);
         var oldGroups = await database.AgentGroupAccess.Where(access => access.AgentId == agentId).Select(access => access.GroupId).ToArrayAsync(token);
+        if (new AccessAssignmentState(users.ToArray(), groups.ToArray()).Matches(oldUsers, oldGroups))
+        {
+            await transaction.CommitAsync(token);
+            return latest;
+        }
+        if (expectedAccess is not null && !expectedAccess.Matches(oldUsers, oldGroups))
+            throw new AccessStateConflictException();
         var configuration = new AgentVersion
         {
             Name = latest.Name,

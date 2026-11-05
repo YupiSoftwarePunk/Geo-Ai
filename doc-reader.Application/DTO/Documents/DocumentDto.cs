@@ -29,5 +29,8 @@ public sealed record RegisterDocumentRequest(
     [System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
 
 public sealed record SetDocumentEnabledRequest([property: System.Text.Json.Serialization.JsonRequired] bool IsEnabled);
-public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
+public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotations.Required] AccessPolicy Access)
+{
+    public AccessPolicy? ExpectedAccess { get; init; }
+}
 public sealed record SetDocumentSourcesRequest([System.ComponentModel.DataAnnotations.Required, doc_reader.Application.DTO.Validation.NonEmptyGuids] IReadOnlyList<Guid> KnowledgeSourceIds);

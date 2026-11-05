@@ -95,7 +95,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(409)]
     public async Task<IActionResult> SetAccess([NotEmptyGuid] Guid documentId, SetDocumentAccessRequest request, CancellationToken token) =>
-        Ok(await documents.ReplaceAccessAsync(currentUser.UserId, documentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token));
+        Ok(await documents.ReplaceAccessAsync(currentUser.UserId, documentId, request.Access.UserIds, request.Access.GroupIds, HttpContext.TraceIdentifier, token, request.ExpectedAccess?.ToState()));
 
     [HttpPut("{documentId}/sources")]
     [ApiExplorerSettings(GroupName = "v1")]

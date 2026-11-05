@@ -1,3 +1,4 @@
+using doc_reader.Application.Models;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
 using doc_reader.Domain.Entities;
@@ -27,6 +28,27 @@ public sealed class AccessAssignmentServiceTests
             if (operation == "agent") await new AgentConfigurationService(store).ReplaceAccessAsync(actor, resource, users!, groups!, request, default);
             else await new KnowledgeSourceService(store).ReplaceAccessAsync(actor, resource, users!, groups!, request, default);
         });
+        Assert.Equal(0, store.Calls);
+    }
+
+    [Theory]
+    [InlineData("agent")]
+    [InlineData("source")]
+    public async Task InvalidExpectedAssignmentNeverReachesStore(string operation)
+    {
+        var store = new RecordingStore();
+        foreach (var expected in new[]
+        {
+            new AccessAssignmentState(null!, []), new AccessAssignmentState([], null!),
+            new AccessAssignmentState([Guid.Empty], []), new AccessAssignmentState([], [Guid.Empty])
+        })
+        {
+            await Assert.ThrowsAsync<ArgumentException>(async () =>
+            {
+                if (operation == "agent") await new AgentConfigurationService(store).ReplaceAccessAsync(Guid.NewGuid(), Guid.NewGuid(), [], [], "test", default, expected);
+                else await new KnowledgeSourceService(store).ReplaceAccessAsync(Guid.NewGuid(), Guid.NewGuid(), [], [], "test", default, expected);
+            });
+        }
         Assert.Equal(0, store.Calls);
     }
 
@@ -94,10 +116,10 @@ public sealed class AccessAssignmentServiceTests
         private void Record(Guid actor, Guid resource, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string request, CancellationToken token)
         { Calls++; Users = users; Groups = groups; Context = (actor, resource, request, token); }
         Task<AgentVersion> IAgentConfigurationStore.ReplaceAccessAsync(Guid actorId, Guid agentId, IReadOnlyCollection<Guid> users,
-            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess)
         { Record(actorId, agentId, users, groups, requestId, token); return Task.FromResult(new AgentVersion()); }
         Task IKnowledgeSourceStore.ReplaceAccessAsync(Guid actorId, Guid sourceId, IReadOnlyCollection<Guid> users,
-            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token)
+            IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess)
         { Record(actorId, sourceId, users, groups, requestId, token); return Task.CompletedTask; }
         public Task<KnowledgeSource> UpdateAsync(Guid actorId, Guid sourceId, string name, string description, bool enabled, string requestId, CancellationToken token)
         { Calls++; return Task.FromResult(new KnowledgeSource { Name = name, Description = description, IsEnabled = enabled }); }
