@@ -581,3 +581,14 @@ POST `/query`, `/api/chats/{chatId}/messages` и `/api/agent-chats/{chatId}/mess
 историю. Отмена клиентом не подменяется timeout. Прочие сбои сохраняют прежние
 `chat_generation_failed`/`query_failed`. Условия кодов, состояния и фикстуры —
 в [контракте ошибок](../../doc-reader.Application/DTO/Errors/README.md).
+
+
+## BE-10: повторная регистрация исходника
+
+POST /api/admin/documents не заменяет существующую запись. Для выбранного заново
+файла по зарегистрированному пути тот же ContentHash даёт 409/document_already_registered,
+другой — 409/document_version_changed. Используйте refresh существующего documentId
+для применения новой редакции. Устаревший sourceFileId после замены файла даёт
+прежний 409/source_file_changed. UUID, владелец и ACL не меняются повторным POST.
+ContentHash описывает байты, ExtractionKey — извлечение, AccessVersion — инвалидацию
+доступа; ни один из них не является объявленным номером бизнес-версии.

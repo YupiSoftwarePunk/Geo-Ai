@@ -131,6 +131,10 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await AuthorizeWriterAsync(actorId, token);
+        // Serialize registration with concurrent inserts/refreshes before classifying a duplicate path.
+        await database.Database.ExecuteSqlRawAsync("LOCK TABLE documents IN SHARE ROW EXCLUSIVE MODE", token);
+        var existing = await database.Documents.AsNoTracking().SingleOrDefaultAsync(row => row.RelativePath == document.RelativePath, token);
+        if (existing is not null) throw new DocumentRegistrationConflictException(existing.ContentHash != document.ContentHash);
         document.Users = users.Distinct().Select(id => new DocumentUserAccess { UserId = id }).ToList();
         document.Groups = groups.Distinct().Select(id => new DocumentGroupAccess { GroupId = id }).ToList();
         AssignFragmentIds(document);

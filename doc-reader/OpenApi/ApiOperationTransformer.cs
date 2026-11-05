@@ -83,7 +83,9 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
         foreach (var status in errors)
             operation.Responses[status.ToString(CultureInfo.InvariantCulture)] = new OpenApiResponse
             {
-                Description = ErrorDescription(status),
+                Description = status == 409 && action.ControllerName == "AdminDocuments" && action.ActionName == "Register"
+                    ? "document_already_registered / document_version_changed / source_file_changed / document_reference_conflict"
+                    : ErrorDescription(status),
                 Content = new Dictionary<string, OpenApiMediaType>
                 {
                     ["application/problem+json"] = new() { Schema = new OpenApiSchemaReference(nameof(ApiErrorResponse), document) }

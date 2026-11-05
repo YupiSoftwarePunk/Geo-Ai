@@ -14,6 +14,7 @@ public static class ApiErrors
     public static readonly Definition DocumentTooLarge = new(413, "document_too_large", "Документ превышает настроенный размер.");
     public static readonly Definition InvalidSourceFile = new(400, "invalid_source_file", "Выберите файл из серверного каталога. Неверный идентификатор файла.");
     public static readonly Definition SourceFileChanged = new(409, "source_file_changed", "Файл изменился после выбора. Обновите каталог и выберите его снова.");
+    public static readonly Definition DocumentVersionChanged = new(409, "document_version_changed", "Этот путь уже зарегистрирован с другим содержимым. Обновите существующий документ через refresh.");
     public static readonly Definition DocumentAlreadyRegistered = new(409, "document_already_registered", "Этот путь файла уже зарегистрирован. Используйте существующий документ.");
     public static readonly Definition DocumentReferenceConflict = new(409, "document_reference_conflict", "Пользователь, группа или источник недоступны. Проверьте назначения регистрации.");
     public static readonly Definition InvalidIdempotencyKey = new(400, "invalid_idempotency_key", "Idempotency-Key должен содержать один непустой UUID в формате D.");

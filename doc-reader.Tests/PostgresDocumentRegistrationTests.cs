@@ -120,6 +120,45 @@ public sealed class PostgresDocumentRegistrationTests
         Assert.Single(await db.Documents.ToArrayAsync()); Assert.Single(await db.AuditEvents.Where(entry => entry.EntityType == "document").ToArrayAsync());
     }
 
+    [PostgreSqlFact]
+    public async Task ChangedContentRequiresRefreshAndCannotReplaceIdentityOrAssignments()
+    {
+        await using var fixture = await Fixture.Start();
+        var original = await fixture.Pick("versioned.txt", "original content");
+        using var created = await fixture.Host.SendAsync(HttpMethod.Post, "/api/admin/documents", JsonSerializer.Serialize(new
+        {
+            sourceFileId = original.SourceFileId,
+            knowledgeSourceIds = new[] { fixture.Source.Id },
+            access = new { userIds = new[] { fixture.Reader.Id }, groupIds = new[] { fixture.Group.Id } }
+        }));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<DocumentAdministrationResponse>())!.Document.Id;
+        var updated = await fixture.Pick("versioned.txt", "new content with a different length");
+        using var conflict = await fixture.Post(updated.SourceFileId);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Contains("document_version_changed", await conflict.Content.ReadAsStringAsync());
+        Assert.DoesNotContain(fixture.Root, await conflict.Content.ReadAsStringAsync());
+        await using var db = fixture.Database.CreateContext();
+        var before = await db.Documents.SingleAsync();
+        Assert.Equal(id, before.Id);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("original content"))), before.ContentHash);
+        Assert.Single(await db.AuditEvents.Where(e => e.Action == "document.registered").ToArrayAsync());
+        var reader = new DocumentContentReader(fixture.Host.Services.GetRequiredService<BackendOptions>());
+        var snapshot = await reader.ReadAsync("versioned.txt", default);
+        await new EfDocumentCatalogStore(db).RefreshAsync(fixture.Admin.Id, id, snapshot, "version-refresh", default);
+        var refreshed = await db.Documents.AsNoTracking().SingleAsync();
+        Assert.Equal(id, refreshed.Id); Assert.Equal(fixture.Admin.Id, refreshed.OwnerId);
+        Assert.Equal(snapshot.ContentHash, refreshed.ContentHash);
+        Assert.Equal(2, refreshed.AccessVersion);
+        Assert.Equal(fixture.Reader.Id, (await db.DocumentUserAccess.SingleAsync()).UserId);
+        Assert.Equal(fixture.Group.Id, (await db.DocumentGroupAccess.SingleAsync()).GroupId);
+        Assert.Equal(fixture.Source.Id, (await db.DocumentKnowledgeSources.SingleAsync()).KnowledgeSourceId);
+        Assert.All(await db.DocumentFragments.ToArrayAsync(), f => Assert.Equal(snapshot.ContentHash, f.ContentHash));
+        using var repeated = await fixture.Post(updated.SourceFileId);
+        Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
+        Assert.Contains("document_already_registered", await repeated.Content.ReadAsStringAsync());
+    }
+
     private sealed class Fixture(Database database, AppUser admin, AppUser reader, AppGroup group, KnowledgeSource source, Host host) : IAsyncDisposable
     {
         internal Database Database => database;

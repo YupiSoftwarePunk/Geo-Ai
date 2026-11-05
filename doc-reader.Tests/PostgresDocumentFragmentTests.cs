@@ -62,8 +62,8 @@ public sealed class PostgresDocumentFragmentTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var document = await fixture.RegisterAsync("first.txt", [fixture.SourceId]);
-        var duplicate = await Assert.ThrowsAsync<DbUpdateException>(() => fixture.RegisterAsync("first.txt", []));
-        Assert.Equal(PostgresErrorCodes.UniqueViolation, Assert.IsType<PostgresException>(duplicate.InnerException).SqlState);
+        var duplicate = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentRegistrationConflictException>(() => fixture.RegisterAsync("first.txt", []));
+        Assert.False(duplicate.ContentChanged);
         var unknown = await Assert.ThrowsAsync<DbUpdateException>(() => fixture.RegisterAsync("copy.txt", [Guid.NewGuid()]));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(unknown.InnerException).SqlState);
         await Assert.ThrowsAsync<DbUpdateException>(() => fixture.EditAsync(service => service.ReplaceSourcesAsync(fixture.Admin.Id, document.Id, [Guid.NewGuid()], "bad-source", default)));

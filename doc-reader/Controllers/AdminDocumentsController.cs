@@ -53,6 +53,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         catch (doc_reader.Application.Exceptions.DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.SourceFileChanged); }
         catch (doc_reader.Application.Exceptions.DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
         catch (doc_reader.Application.Exceptions.NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
+        catch (DocumentRegistrationConflictException error) { return ApiErrors.ToResult(HttpContext, error.ContentChanged ? ApiErrors.DocumentVersionChanged : ApiErrors.DocumentAlreadyRegistered); }
         catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
         catch (Exception error) when (doc_reader.Infrastructure.Persistence.PersistenceErrors.IsDocumentAlreadyRegistered(error))
         { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentAlreadyRegistered); }
