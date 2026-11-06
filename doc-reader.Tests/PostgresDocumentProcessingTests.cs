@@ -137,7 +137,7 @@ public sealed class PostgresDocumentProcessingTests
     }
 
     [PostgreSqlFact]
-    public async Task FailedPhysicalDeletionDoesNotReportSuccessAndCanBeRetried()
+    public async Task FailedIndexDeletionDoesNotReportSuccessAndCanBeRetried()
     {
         await using var f = await Fixture.Start(); using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
         await f.Process(); var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>(); index.FailRemove = true;
@@ -150,6 +150,58 @@ public sealed class PostgresDocumentProcessingTests
         }
         index.FailRemove = false; using var retry = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
         Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode); Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task DisableRemoveIndexAndEnableHaveDistinctEffectsWithoutDeletingSource()
+    {
+        await using var f = await Fixture.Start();
+        var original = await File.ReadAllBytesAsync(f.Path);
+        using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await f.Process();
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+        Guid owner; Guid id;
+        await using (var db = f.Database.CreateContext())
+        {
+            var document = await db.Documents.SingleAsync(); owner = document.OwnerId; id = document.Id;
+            Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+        }
+        using var disabled = await f.Host.SendAsync(HttpMethod.Put, f.Route + "/enabled", """{"isEnabled":false}""");
+        Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection)); // Disabling is logical; vectors need not be physically removed.
+        await using (var db = f.Database.CreateContext())
+        {
+            var store = new EfDocumentCatalogStore(db);
+            Assert.Empty(await store.ReadableAsync(owner, default));
+            Assert.Null(await new DocumentDownloadService(store, new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+        }
+        using var removed = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+        Assert.Equal(original, await File.ReadAllBytesAsync(f.Path));
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.False((await db.Documents.SingleAsync()).IsEnabled);
+            Assert.Single(await db.DocumentFragments.ToArrayAsync());
+            Assert.Single(await db.DocumentUserAccess.ToArrayAsync());
+            Assert.Single(await db.DocumentKnowledgeSources.ToArrayAsync());
+        }
+        using var enabled = await f.Host.SendAsync(HttpMethod.Put, f.Route + "/enabled", """{"isEnabled":true}""");
+        Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection)); // Enabling alone does not run indexing.
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Equal(owner, (await db.Documents.SingleAsync()).OwnerId);
+            Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+        }
+        using var reindex = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
+        await f.Process();
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+        Assert.Equal(original, await File.ReadAllBytesAsync(f.Path));
+        await using var check = f.Database.CreateContext();
+        Assert.Single(await check.AuditEvents.Where(e => e.Action == "document.disabled").ToArrayAsync());
+        Assert.Single(await check.AuditEvents.Where(e => e.Action == "document.enabled").ToArrayAsync());
+        Assert.Single(await check.AuditEvents.Where(e => e.Action == "document.index_removed").ToArrayAsync());
     }
 
     private sealed class Fixture(Database database, Host host, AppUser admin, KnowledgeSource source, Guid documentId, QdrantClient vectors, string collection, ModelHandler model) : IAsyncDisposable
