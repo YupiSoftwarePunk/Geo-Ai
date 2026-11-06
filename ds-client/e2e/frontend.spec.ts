@@ -23,7 +23,8 @@ test('fixture_success_uses_backend_and_preserves_string_ids', async ({ page }) =
   await expect(page.getByRole('article')).toHaveCount(3);
   // Leave model context to the backend; hidden UI defaults must not break its DTO validation.
   expect(messageBodies).toEqual([{ prompt: 'Проверка ответа', useDocuments: false }]);
-  expect(requests.every(url => new URL(url).origin === 'http://127.0.0.1:5175')).toBe(true);
+  const frontendOrigin = new URL(page.url()).origin;
+  expect(requests.every(url => new URL(url).origin === frontendOrigin)).toBe(true);
   expect(ids.length).toBeGreaterThan(3);
   expect(ids.every(id => /^[A-Za-z0-9_.-]{1,64}$/.test(id))).toBe(true);
   expect(new Set(ids).size).toBe(ids.length);
@@ -68,8 +69,63 @@ test('user_cannot_open_admin_page_or_request_admin_data', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Ваш диалог' })).toBeVisible();
   await page.goto('/admin/accounts');
   await expect(page.getByText('Доступ разрешён только администратору.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveText('Доступ разрешён только администратору.');
+  await expect(page.getByRole('table', { name: 'Список аккаунтов' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Аккаунты', exact: true })).toHaveCount(0);
   expect(adminRequests).toEqual([]);
+});
+
+test('auditor_cannot_open_chat_or_request_chat_data', async ({ page }) => {
+  const chatRequests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/backend/api/chats')) chatRequests.push(request.url()); });
+  await page.route('**/backend/api/auth/me', route => route.fulfill({ json: { ...body('auth.me'), role: 'auditor' } }));
+  await page.goto('/chat');
+  await expect(page.getByRole('alert')).toHaveText('У вашей роли нет доступа к чату.');
+  await expect(page.getByRole('button', { name: 'Чат', exact: true })).toHaveCount(0);
+  expect(chatRequests).toEqual([]);
+});
+
+test('returning_to_admin_rechecks_role_before_mounting_account_list', async ({ page }) => {
+  let accountListRequests = 0;
+  await page.route('**/backend/api/users', route => {
+    accountListRequests++;
+    return route.fulfill({ json: [{ ...body('auth.me'), username: 'private-admin-row' }] });
+  });
+  await page.goto('/admin/accounts');
+  const privateRow = page.getByRole('rowheader', { name: 'private-admin-row (вы)' });
+  await expect(privateRow).toBeVisible();
+  await page.getByRole('button', { name: 'Руководство', exact: true }).click();
+  await expect(privateRow).toHaveCount(0);
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/backend/api/auth/me', async route => {
+    await gate;
+    await route.fulfill({ json: { ...body('auth.me'), role: 'user' } });
+  });
+  await page.goBack();
+  try {
+    await expect(page).toHaveURL('/admin/accounts');
+    await expect(page.getByRole('status')).toHaveText('Проверка входа…');
+    await expect(privateRow).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('alert')).toHaveText('Доступ разрешён только администратору.');
+  await expect(page.getByRole('button', { name: 'Аккаунты', exact: true })).toHaveCount(0);
+  expect(accountListRequests).toBe(1);
+});
+
+test('resuming_admin_with_revoked_session_removes_account_list', async ({ page }) => {
+  await page.goto('/admin/accounts');
+  await expect(page.getByRole('table', { name: 'Список аккаунтов' })).toBeVisible();
+  await page.route('**/backend/api/auth/me', route =>
+    route.fulfill({ status: 401, json: body('auth.session-ended') }));
+  await page.locator('html').evaluate(root => root.ownerDocument.dispatchEvent(new Event('visibilitychange')));
+  await expect(page).toHaveURL('/login');
+  await expect(page.getByRole('status')).toContainText('Сессия завершена.');
+  await expect(page.getByRole('table', { name: 'Список аккаунтов' })).toHaveCount(0);
 });
 
 test('empty_chat_and_unknown_route_have_russian_states', async ({ page }) => {

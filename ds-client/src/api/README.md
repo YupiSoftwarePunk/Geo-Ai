@@ -51,6 +51,19 @@ buffering the whole answer. Leaving the chat session cancels the request.
 Interrupted sends are never automatically retried. Without a callback, the API
 retains the existing complete-JSON behavior.
 
+The chat UI limits generation (including chat creation) to two minutes and
+history requests to 15 seconds. “Остановить запрос” aborts the active HTTP
+request; it does not promise to undo messages already saved by the server.
+Cancellation, timeout and generation failure retain the draft and reconcile
+history using a fresh signal. If reconciliation fails, sending stays blocked
+until “Повторить” successfully reloads history. That button only reads history;
+the user explicitly resends the retained draft after reviewing saved messages.
+Successful replies remain visible if the subsequent history read fails.
+“Новый диалог” clears the current conversation view and creates a chat on the
+next send. Scrolling follows new text only while near the bottom; prepending
+older messages preserves the visible position. Completed answers can be copied
+using the existing message action.
+
 The development server proxies `/backend` to `http://localhost:5080`.
 For production, configure the same reverse proxy. `VITE_API_BASE_URL` accepts
 only a same-origin path (default `/backend`). Absolute URLs and other `VITE_*`
@@ -83,5 +96,47 @@ unified `400 validation_failed` response.
 Collection endpoints now accept `offset`/`limit`; history accepts
 `beforeMessageId`/`limit`. Array response bodies are retained. Pagination metadata
 is in `X-Page-Limit`, `X-Has-More`, `X-Next-Offset` or `X-Next-Cursor` headers.
-Existing list screens currently show the default first page; page navigation for
-those screens remains a separate frontend task.
+The resizable left history panel uses `chatsApi.listPage({ offset, limit }, signal)` and
+the server's `X-Has-More`/`X-Next-Offset` headers for next/previous navigation.
+It opens ordinary `/api/chats` conversations, resets the previous message view
+on switching, and cancels its outstanding requests. Reopening the active chat
+preserves the draft and reading position. Opening another chat clears the draft;
+the panel warns about that before selection. Drag the divider or focus it and use
+Left/Right (20px steps), Home (minimum), or End (maximum). Its width is retained
+while switching chats and navigating between app pages. History is permanent and
+has no close control; both history and chat remain visible on narrow screens.
+Width is bounded to 220–480px on desktop, with a 120px minimum in narrow workspaces,
+while reserving room for the conversation. The chat-style “Новый диалог” row opens
+an empty draft without a POST. The first send creates the chat; completing the
+request refreshes the first history page and synchronizes the saved title.
+Each saved chat has an ellipsis button that opens its rename/delete menu; Escape
+or an outside click dismisses it. The list refreshes after sends; switching/deletion is disabled
+while a send is active, and composing is blocked during deletion confirmation.
+
+Deletion requires explicit confirmation and only removes a row after HTTP
+success. A failed delete keeps the chat and allows an explicit retry. Deleting
+the active conversation clears its messages/title and starts a new empty view;
+deleting an inactive one preserves the active conversation. Empty later pages
+return to the preceding page. A missing/inaccessible conversation disables
+sending and offers history selection or a new chat. Admin history remains a
+separate existing screen.
+
+Rename uses `chatsApi.rename(chatId, { title }, signal)`, which calls the implemented
+`PATCH /api/chats/{chatId}` and returns `ChatDetailResponse`. The menu opens a
+prefilled form with a required, nonblank title of at most 200 characters. Cancel
+does not send a request. The browser does not retry PATCH automatically and
+prevents duplicate saves while a request is pending. A failed rename retains the
+old title and edited input with the common error/request ID and explicit retry.
+On success, the server's normalized title updates the list and active header
+without remounting the conversation or clearing its draft. Since rename updates
+`updatedAtUtc`, the list reloads its first page in server order. If that read fails,
+the successfully saved title remains visible and history can be refreshed.
+The frontend snapshot is refreshed from the existing backend HTTP contract test's
+export, including the matching `chats.rename` fixture; generated DTOs are updated
+using `npm run api:generate`.
+
+The referenced
+Word specification and its retention wording are absent from the repository.
+The confirmation therefore states only removal from history, lack of UI restore,
+and that deleting history does not establish backup erasure. Exact retention
+terms still require confirmation before full FE-05 acceptance.

@@ -59,6 +59,7 @@ export function fixtureBackend(): Plugin {
           id = 'auth.logout';
           res.setHeader('Set-Cookie', 'frontend-fixture=login; Path=/; HttpOnly; SameSite=Strict');
         }
+        else if (path === '/api/agents' && method === 'GET') id = 'agents.empty';
         else if (path === '/api/users' && method === 'GET') id = 'users.page-first';
         else if (path === '/api/chats') id = method === 'POST' ? 'chats.create' : mode === 'empty' ? 'chats.page-empty' : 'chats.page-first';
         else if (/^\/api\/chats\/[^/]+\/messages$/.test(path)) {
