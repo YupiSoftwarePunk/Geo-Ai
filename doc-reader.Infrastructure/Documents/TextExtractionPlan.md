@@ -286,3 +286,46 @@ EF в production. Проверки старых защит отката явно
 Шаг 4 готов к ревью. Следующий шаг — диагностика пустых/повреждённых файлов по
 цепочке регистрации/refresh/worker/HTTP и отсутствие ложного успешного статуса.
 BE-11 целиком пока не закрыта.
+
+## Шаги 5–6: диагностика и приёмка
+
+Регистрация и refresh не сохраняют пустой результат и не ставят его в очередь;
+повреждённая кодировка/файл и превышение лимита результата возвращают безопасный
+400/document_extraction_failed, пустой документ — 400/no_readable_documents.
+Недоступное хранилище по-прежнему возвращает 503/service_unavailable. Сообщения
+не содержат пути NAS, содержимое файла или stack trace. Ошибка регистрации и
+refresh возникает до изменения метаданных и постановки задания.
+
+Worker повторно проверяет непустой текст и наличие фрагментов перед индексом;
+пустой результат завершает задание failed/no_readable_text. Ошибка извлечения
+завершает его failed/extraction_failed. Предупреждения о координатах и остальные
+предупреждения извлечения сопоставляются с MissingLocationMetadata и
+ExtractionWarning; при успешной записи получается succeeded_with_warnings.
+Если после постановки изменились байты или ExtractionKey, результат —
+document_changed; ошибка или отмена не превращаются в успешную индексацию.
+
+Проверки модели извлечения и доступных обработчиков описаны в шагах 2–4.
+Структура таблиц DOCX/XLSX остаётся в тексте, а неизвестные координаты не
+выдумываются. Для некоторых форматов выдаётся MissingLocationMetadata. Лимиты
+символов/сегментов применяются после извлечения, поэтому сами по себе не
+ограничивают пиковое потребление памяти парсером. Реальный NAS и тест модели
+в приёмку этих шагов не включены.
+
+Протокол приёмки, 06.11.2026:
+
+| Пункт BE-11 | Проверка и результат |
+|---|---|
+| TXT/MD и русские символы | TextDocumentExtractorTests: UTF-8, Unicode BOM, явная Windows-1251, русский текст, иерархия Markdown и кодовые блоки |
+| Сегменты, источник, координаты, предупреждения и ошибки | DocumentExtractionContractTests и DocumentExtractionIntegrationTests; PostgreSQL-проверки сохранения метаданных и совместимости старых строк |
+| Единый контракт обработчиков | DocumentExtractionIntegrationTests: TXT/MD/PDF/DOCX/CSV/XLSX через DocumentContentReader; прочие расширения проходят через тот же диспетчер. Неизвестные координаты остаются пустыми |
+| Пустой/нечитаемый файл не индексируется успешно | PostgresDocumentProcessingTests: пустой и повреждённый файл отклоняются при refresh без нового задания; отдельная проверка пустого snapshot в worker даёт failed/no_readable_text без индекса |
+| Выбор обработчика, лимиты и диагностика | DocumentExtractionIntegrationTests проверяет настройки и превышение лимитов; DocumentRegistrationHttpTests и PostgresDocumentProcessingTests проверяют безопасные HTTP-ответы; предупреждения worker дают succeeded_with_warnings |
+
+Фактический прогон: `dotnet test doc-reader.Tests/doc-reader.Tests.csproj --no-restore --filter 'Category!=PostgreSQL' --logger 'trx;LogFileName=be11-final.trx' --verbosity quiet` — 890/890 успешно, без пропусков.
+`pwsh -NoProfile -File doc-reader.Tests/scripts/smoke-database.ps1 -Configuration Debug` — 196/196 успешно, без пропусков; PostgreSQL и Qdrant временные, модель синтетическая.
+`dotnet format doc-reader.slnx --no-restore --verify-no-changes --severity warn --verbosity quiet` — успешно.
+
+Рабочие контейнеры не пересобирались и рабочая БД не изменялась. BE-11 готова
+к ревью по перечисленным сценариям; ограничения координат таблиц и ресурсов
+парсера сохраняются. Для уже зарегистрированных документов после обновления
+по-прежнему необходим refresh и переиндексация из-за нового ExtractionKey.

@@ -326,7 +326,7 @@ mtime сверяются с выбором. Документ, фрагменты
 поисковый индекс: задание не создаётся, status/lastJobId пока null.
 
 Ошибки: 400/validation_failed — тело; 400/invalid_source_file — ссылка;
-400/no_readable_documents — нет текста; 409/source_file_changed — обновить
+400/no_readable_documents — нет текста; 400/document_extraction_failed — повреждённый файл, неподдерживаемая кодировка или превышение лимита извлечения; 409/source_file_changed — обновить
 выбор; 409/document_already_registered — путь уже зарегистрирован;
 409/document_reference_conflict — неизвестный пользователь/группа/источник;
 503/service_unavailable — файл недоступен/не читается. Нет сессии — 401,
@@ -451,6 +451,10 @@ Worker стартует вместе с API после инициализаци�
 перед обработкой, пакетами embeddings/записью и завершением. Обрабатываются
 сохранённые фрагменты; изменение файла требует нового refresh. Отказ runtime,
 отзыв прав и смена документа завершают задачу failed без сырых ошибок/credentials.
+Предупреждения извлечения отражаются в succeeded_with_warnings; ошибка извлечения
+завершает задание с extraction_failed, пустой результат — с no_readable_text.
+Refresh повреждённого файла возвращает 400/document_extraction_failed и не ставит
+новую задачу, пустого — 400/no_readable_documents.
 Просроченные processing-задачи после сбоя становятся failed/processing_failed
 при следующем sweep; автоматического повторного вызова модели нет. Новая попытка —
 через согласованный retry. Транспорт embeddings сейчас Ollama; OpenAI-chat сам

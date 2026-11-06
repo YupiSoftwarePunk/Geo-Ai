@@ -24,6 +24,88 @@ namespace doc_reader.Tests;
 public sealed class PostgresDocumentProcessingTests
 {
     [PostgreSqlFact]
+    public async Task EmptyAndInvalidFilesReturnSafeErrorsWithoutReplacingSavedSnapshotOrQueuingJobs()
+    {
+        await using var f = await Fixture.Start();
+        string hash; Guid[] ids;
+        await using (var db = f.Database.CreateContext())
+        {
+            hash = (await db.Documents.SingleAsync()).ContentHash;
+            ids = await db.DocumentFragments.Select(fragment => fragment.Id).ToArrayAsync();
+        }
+        await File.WriteAllTextAsync(f.Path, " \n\t");
+        using (var empty = await f.Refresh())
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+            Assert.Contains("no_readable_documents", await empty.Content.ReadAsStringAsync());
+        }
+        await File.WriteAllBytesAsync(f.Path, [0xc3, 0x28]);
+        using (var invalid = await f.Refresh())
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            var body = await invalid.Content.ReadAsStringAsync();
+            Assert.Contains("document_extraction_failed", body);
+            Assert.DoesNotContain(f.Path, body);
+            Assert.DoesNotContain("stackTrace", body, StringComparison.OrdinalIgnoreCase);
+        }
+        await using var check = f.Database.CreateContext();
+        Assert.Equal(hash, (await check.Documents.SingleAsync()).ContentHash);
+        Assert.Equal(ids, await check.DocumentFragments.Select(fragment => fragment.Id).ToArrayAsync());
+        Assert.Empty(await check.ProcessingJobs.ToArrayAsync());
+        Assert.False(await f.Vectors.CollectionExistsAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task WorkerReportsExtractionWarningsAndIndexesOnlyAfterValidSnapshot()
+    {
+        await using var f = await Fixture.Start();
+        using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
+            new WarningReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>(),
+            provider.GetRequiredService<IInferenceExecutor>());
+        Assert.True(await service.ProcessNextAsync(default));
+        await using var db = f.Database.CreateContext(); var job = await db.ProcessingJobs.SingleAsync();
+        Assert.Equal(ProcessingJobState.SucceededWithWarnings, job.Status);
+        Assert.Equal(new[] { "ExtractionWarning", "MissingLocationMetadata" }, job.Warnings);
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    private sealed class WarningReader(IDocumentContentReader inner) : IDocumentContentReader
+    {
+        public async Task<doc_reader.Application.Models.DocumentContentSnapshot> ReadAsync(string path, CancellationToken token)
+        {
+            var snapshot = await inner.ReadAsync(path, token);
+            return snapshot with { Extraction = snapshot.Extraction! with { Warnings = [new("LegacyEncodingUsed", null), new("MissingLocationMetadata", 0)] } };
+        }
+    }
+
+    [PostgreSqlFact]
+    public async Task EmptySnapshotCannotProduceSuccessfulJobOrIndex()
+    {
+        await using var f = await Fixture.Start();
+        using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope(); var provider = scope.ServiceProvider;
+        var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
+            new EmptyReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>(),
+            provider.GetRequiredService<IInferenceExecutor>());
+        Assert.True(await service.ProcessNextAsync(default));
+        await using var db = f.Database.CreateContext(); var job = await db.ProcessingJobs.SingleAsync();
+        Assert.Equal(ProcessingJobState.Failed, job.Status);
+        Assert.Equal(ProcessingFailure.NoReadableText, job.Failure);
+        Assert.False(await f.Vectors.CollectionExistsAsync(f.Collection));
+    }
+
+    private sealed class EmptyReader(IDocumentContentReader inner) : IDocumentContentReader
+    {
+        public async Task<doc_reader.Application.Models.DocumentContentSnapshot> ReadAsync(string path, CancellationToken token) =>
+            (await inner.ReadAsync(path, token)) with { Text = "", Fragments = [] };
+    }
+
+    [PostgreSqlFact]
     public async Task WorkerReadsStoredFragmentCoordinatesAndPersistsThemInQdrant()
     {
         await using var f = await Fixture.Start();

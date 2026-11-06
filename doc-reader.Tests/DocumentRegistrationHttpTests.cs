@@ -10,6 +10,29 @@ namespace doc_reader.Tests;
 
 public sealed class DocumentRegistrationHttpTests
 {
+    [Fact]
+    public async Task InvalidEncodingReturnsSafeExtractionErrorInsteadOfStorageFailure()
+    {
+        var selected = new DocumentFileSelection("file.txt", 2, DateTime.UtcNow);
+        await using var host = await Host.StartAsync(configureServices: services =>
+        {
+            services.AddSingleton<IDocumentCatalogStore>(new Administrator());
+            services.AddSingleton<IDocumentFileCatalog>(new Selection(selected));
+            services.AddSingleton<IDocumentContentReader>(new InvalidReader());
+        });
+        await host.LoginAsync("admin");
+        using var response = await host.SendAsync(HttpMethod.Post, "/api/admin/documents", """{"sourceFileId":"selected","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}""");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("document_extraction_failed", body);
+        Assert.DoesNotContain("file.txt", body);
+    }
+
+    private sealed class InvalidReader : IDocumentContentReader
+    {
+        public Task<DocumentContentSnapshot> ReadAsync(string path, CancellationToken token) => throw new doc_reader.Application.Exceptions.DocumentExtractionException(
+            new(new("id", "file.txt", "text/plain", new string('a', 64)), "v1", [], errors: [new(ExtractionErrorCode.InvalidEncoding)]));
+    }
     [Theory]
     [InlineData("user")]
     [InlineData("department_head")]
