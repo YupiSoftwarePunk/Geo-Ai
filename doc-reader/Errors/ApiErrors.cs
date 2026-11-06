@@ -12,6 +12,7 @@ public static class ApiErrors
 
     public static readonly Definition InvalidRequest = new(400, "invalid_request", "Некорректный запрос.");
     public static readonly Definition DocumentTooLarge = new(413, "document_too_large", "Документ превышает настроенный размер.");
+    public static readonly Definition DocumentExtractionFailed = new(400, "document_extraction_failed", "Не удалось извлечь текст документа. Проверьте формат, кодировку и ограничения.");
     public static readonly Definition InvalidSourceFile = new(400, "invalid_source_file", "Выберите файл из серверного каталога. Неверный идентификатор файла.");
     public static readonly Definition SourceFileChanged = new(409, "source_file_changed", "Файл изменился после выбора. Обновите каталог и выберите его снова.");
     public static readonly Definition DocumentVersionChanged = new(409, "document_version_changed", "Этот путь уже зарегистрирован с другим содержимым. Обновите существующий документ через refresh.");

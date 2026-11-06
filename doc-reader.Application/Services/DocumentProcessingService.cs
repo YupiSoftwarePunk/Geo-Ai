@@ -14,7 +14,7 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
             if (!entry.Document.IsEnabled) throw new ResourceAccessDeniedException();
             doc_reader.Application.Models.DocumentContentSnapshot content;
             try { content = await reader.ReadAsync(entry.Document.RelativePath, cancellation); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { throw new DocumentFileUnavailableException(); }
+            catch (Exception error) when (error is not DocumentExtractionException && error is (IOException or UnauthorizedAccessException or InvalidOperationException)) { throw new DocumentFileUnavailableException(); }
             if (string.IsNullOrWhiteSpace(content.Text)) throw new NoReadableDocumentsException("No readable text.");
             return ProcessingJobService.ToResponse(await store.RefreshAsync(actorId, documentId, sourceId, entry.Document.AccessVersion, content, requestId, cancellation));
         }, token);
@@ -36,11 +36,16 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         if (claim.DeadlineAtUtc.HasValue) deadline.CancelAfter(TimeSpan.FromTicks(Math.Max(0, (claim.DeadlineAtUtc.Value - DateTime.UtcNow).Ticks)));
         token = deadline.Token;
         ProcessingFailure? failure = null; int? count = null;
+        var warnings = new List<ProcessingWarning>();
         try
         {
             var document = await store.ReadWorkAsync(claim, token);
             var snapshot = await reader.ReadAsync(document.Source, token);
             if (snapshot.ContentHash != claim.ContentHash || snapshot.ExtractionKey != claim.ExtractionKey) throw new DocumentFileChangedException();
+            if (string.IsNullOrWhiteSpace(snapshot.Text) || snapshot.Fragments.Count == 0)
+                throw new NoReadableDocumentsException("No readable text.");
+            foreach (var warning in snapshot.Extraction?.Warnings ?? [])
+                warnings.Add(warning.Code == "MissingLocationMetadata" ? ProcessingWarning.MissingLocationMetadata : ProcessingWarning.ExtractionWarning);
             document = document with { Text = snapshot.Text };
             count = await index.IndexAsync(document, ct => store.ValidateWorkAsync(claim, ct), token);
             await store.ValidateWorkAsync(claim, token);
@@ -48,12 +53,13 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         catch (ResourceAccessDeniedException) { failure = ProcessingFailure.AccessRevoked; }
         catch (DocumentFileChangedException) { failure = ProcessingFailure.DocumentChanged; }
         catch (DocumentIndexException error) { failure = error.Failure; }
+        catch (NoReadableDocumentsException) { failure = ProcessingFailure.NoReadableText; }
         catch (InvalidOperationException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (DocumentFileUnavailableException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (DocumentTooLargeException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (Exception) { failure = ProcessingFailure.ProcessingFailed; }
         // Also finish cancellation/shutdown; a crashed process is recovered by the expiry sweep.
-        await jobs.CompleteAsync(claim, failure, [], count, claim.ContentHash, claim.ExtractionKey, CancellationToken.None);
+        await jobs.CompleteAsync(claim, failure, failure.HasValue ? [] : warnings.Distinct().ToArray(), count, claim.ContentHash, claim.ExtractionKey, CancellationToken.None);
         return true;
     }
 }

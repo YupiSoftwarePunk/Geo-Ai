@@ -73,7 +73,7 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         relativePath = relativePath.Replace('\\', '/');
         DocumentContentSnapshot content;
         try { content = await reader.ReadAsync(relativePath, token); }
-        catch (Exception error) when (selection is not null && error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception error) when (selection is not null && error is not DocumentExtractionException && error is (IOException or UnauthorizedAccessException or InvalidOperationException))
         { throw new DocumentFileUnavailableException(); }
         if (selection is not null && (content.SizeBytes != selection.SizeBytes || content.ModifiedAtUtc != selection.ModifiedAtUtc))
             throw new DocumentFileChangedException();
