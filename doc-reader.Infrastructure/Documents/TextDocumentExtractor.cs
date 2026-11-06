@@ -1,0 +1,69 @@
+using System.Text;
+using doc_reader.Application.Contracts;
+using doc_reader.Application.Models;
+
+namespace doc_reader.Infrastructure.Documents;
+
+public enum TextFileEncoding { Utf8, Windows1251 }
+
+// Encoding is explicit for BOM-less legacy files. A Unicode BOM always takes precedence.
+public sealed class TextDocumentExtractor : IDocumentTextExtractor
+{
+    private readonly TextFileEncoding encoding;
+    public string Version => encoding == TextFileEncoding.Utf8 ? "text-v1:utf8" : "text-v1:windows1251";
+
+    public TextDocumentExtractor(TextFileEncoding encoding = TextFileEncoding.Utf8)
+    {
+        if (!Enum.IsDefined(encoding)) throw new ArgumentOutOfRangeException(nameof(encoding));
+        this.encoding = encoding;
+    }
+
+    public bool Supports(string extension) => extension.Equals(".txt", StringComparison.OrdinalIgnoreCase) ||
+        extension.Equals(".md", StringComparison.OrdinalIgnoreCase);
+
+    public Task<DocumentExtractionResult> ExtractAsync(ExtractionSource source, ReadOnlyMemory<byte> content, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        token.ThrowIfCancellationRequested();
+        if (!Supports(Path.GetExtension(source.FileName))) return Task.FromResult(Failure(source, ExtractionErrorCode.UnsupportedFormat));
+        string text;
+        bool legacy;
+        try
+        {
+            text = Decode(content.Span, out legacy);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Task.FromResult(Failure(source, ExtractionErrorCode.InvalidEncoding));
+        }
+        token.ThrowIfCancellationRequested();
+        // NUL is not readable TXT/MD content (and commonly indicates BOM-less UTF-16 or binary input).
+        if (text.Contains('\0')) return Task.FromResult(Failure(source, ExtractionErrorCode.CorruptFile));
+        text = text.ReplaceLineEndings("\n");
+        IReadOnlyList<ExtractionSegment> segments = Path.GetExtension(source.FileName).Equals(".md", StringComparison.OrdinalIgnoreCase)
+            ? MarkdownTextSegments.Extract(text, token)
+            : string.IsNullOrWhiteSpace(text) ? [] : [new(0, text)];
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(new DocumentExtractionResult(source, Version, segments,
+            legacy ? [new(ExtractionWarningCode.LegacyEncodingUsed)] : []));
+    }
+
+    private DocumentExtractionResult Failure(ExtractionSource source, ExtractionErrorCode code) =>
+        new(source, Version, [], errors: [new(code)]);
+
+    private string Decode(ReadOnlySpan<byte> bytes, out bool legacy)
+    {
+        legacy = false;
+        // UTF-32 LE must be checked before its UTF-16 LE prefix.
+        if (bytes.StartsWith(new byte[] { 0xff, 0xfe, 0, 0 })) return new UTF32Encoding(false, false, true).GetString(bytes[4..]);
+        if (bytes.StartsWith(new byte[] { 0, 0, 0xfe, 0xff })) return new UTF32Encoding(true, false, true).GetString(bytes[4..]);
+        if (bytes.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) return new UTF8Encoding(false, true).GetString(bytes[3..]);
+        if (bytes.StartsWith(new byte[] { 0xff, 0xfe })) return new UnicodeEncoding(false, false, true).GetString(bytes[2..]);
+        if (bytes.StartsWith(new byte[] { 0xfe, 0xff })) return new UnicodeEncoding(true, false, true).GetString(bytes[2..]);
+        if (encoding == TextFileEncoding.Utf8) return new UTF8Encoding(false, true).GetString(bytes);
+        legacy = true;
+        // Obtain a strict code page instance without changing global Encoding defaults.
+        return CodePagesEncodingProvider.Instance.GetEncoding(1251, EncoderFallback.ExceptionFallback,
+            DecoderFallback.ExceptionFallback)!.GetString(bytes);
+    }
+}
