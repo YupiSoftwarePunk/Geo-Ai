@@ -71,6 +71,9 @@ public sealed class DocumentDownloadTests
 
     [Theory]
     [InlineData("../outside.txt")]
+    [InlineData(".. /outside.txt")]
+    [InlineData("folder./outside.txt")]
+    [InlineData("folder /outside.txt")]
     [InlineData("/outside.txt")]
     [InlineData("C:/outside.txt")]
     [InlineData("folder\\outside.txt")]

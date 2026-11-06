@@ -17,7 +17,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
             var path = ResolvePath(options.Storage.DocumentRoot, relativePath);
             // Extraction and hashing consume the same immutable byte snapshot.
             var modified = File.GetLastWriteTimeUtc(path);
-            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token);
+            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token, () => DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath));
             if (modified != File.GetLastWriteTimeUtc(path)) throw new InvalidOperationException("The document changed during reading.");
             var extension = Path.GetExtension(path).ToLowerInvariant();
             var sections = DocumentLoader.ExtractSections(bytes, extension, token);
@@ -58,7 +58,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
     internal static string ResolvePath(string root, string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath) || relativePath.Contains('\\') ||
-            relativePath.Contains(':') || relativePath.Split('/').Any(part => part is "" or "." or "..") ||
+            relativePath.Contains(':') || relativePath.Split('/').Any(part => part is "" or "." or ".." || part.EndsWith('.') || part.EndsWith(' ') || part.Any(char.IsControl)) ||
             !DocumentLoader.GetSupportedExtensions().Contains(Path.GetExtension(relativePath), StringComparer.OrdinalIgnoreCase))
             throw new ResourceAccessDeniedException();
         var directory = Path.GetFullPath(root);

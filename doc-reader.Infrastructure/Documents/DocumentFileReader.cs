@@ -15,7 +15,7 @@ public sealed class DocumentFileReader(BackendOptions options, IRuntimeSettings?
         {
             var path = DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath);
             // Snapshot bytes without text extraction; only the registered content hash may be delivered.
-            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token);
+            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token, () => DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath));
             DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath);
             return new(bytes, Convert.ToHexStringLower(SHA256.HashData(bytes)), Path.GetFileName(path));
         }
