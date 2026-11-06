@@ -54,7 +54,7 @@ public sealed class PostgresDocumentFragmentTests
         Assert.Equal("REPLACED_TEXT", current.Text); Assert.DoesNotContain(current.Id, ids);
         Assert.Equal(1, await check.DocumentKnowledgeSources.CountAsync());
         Assert.All(await check.AuditEvents.ToArrayAsync(), entry => Assert.DoesNotContain("REPLACED_TEXT", entry.Changes ?? ""));
-        Assert.Equal(13, (await check.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(14, (await check.Database.GetAppliedMigrationsAsync()).Count());
     }
 
     [PostgreSqlFact]
@@ -131,9 +131,13 @@ public sealed class PostgresDocumentFragmentTests
         await check.Database.MigrateAsync();
         Assert.Equal("first.txt", (await check.Documents.SingleAsync()).FileName);
         Assert.NotEmpty(await check.DocumentFragments.ToArrayAsync());
+        // Exercise this older migration's own data-loss guard, after explicitly discarding only new test metadata.
+        await check.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.Extraction, (DocumentExtractionMetadata?)null));
+        await check.DocumentFragments.ExecuteUpdateAsync(update => update.SetProperty(fragment => fragment.Origin, (DocumentFragmentOrigin?)null));
         var error = await Assert.ThrowsAsync<PostgresException>(() => check.GetService<IMigrator>().MigrateAsync(Previous));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(8, (await check.Database.GetAppliedMigrationsAsync()).Count());
+        await check.Database.MigrateAsync(); // Query today's model only after restoring its nullable columns.
         Assert.NotEmpty(await check.DocumentFragments.ToArrayAsync());
     }
 

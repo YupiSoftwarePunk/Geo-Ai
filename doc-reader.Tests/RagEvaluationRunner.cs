@@ -31,6 +31,12 @@ internal static class RagEvaluationRunner
         var manifest = JsonNode.Parse(manifestBytes)!;
         var rows = manifest["documents"]!.AsArray().ToDictionary(d => d!["id"]!.GetValue<string>(), d => d!);
         var sources = new Dictionary<string, SourceDocument>();
+        var extractionOptions = BackendOptions.Read(new ConfigurationBuilder().Build(), root) with
+        {
+            Storage = new(root, root),
+            Rag = new(profile.ChunkSize, profile.Overlap, 1, profile.TopK, 1)
+        };
+        var contentReader = new DocumentContentReader(extractionOptions);
         foreach (var (id, row) in rows)
         {
             var file = row["path"]!.GetValue<string>();
@@ -38,10 +44,11 @@ internal static class RagEvaluationRunner
             var bytes = await File.ReadAllBytesAsync(Path.Combine(root, file), token);
             var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             if (hash != row["sha256"]!.GetValue<string>()) throw new InvalidDataException("Corpus hash mismatch.");
-            var sections = DocumentLoader.ExtractSections(bytes, Path.GetExtension(file), token);
-            var fragments = sections.SelectMany(section => DocumentTextSplitter.Split(section.Text, profile.ChunkSize, profile.Overlap)
-                .Select(chunk => (chunk, section.Page, section.Section))).Select((part, ordinal) => new SourceFragment(part.chunk, ordinal, Page: part.Page, Section: part.Section)).ToArray();
-            sources[id] = new(file, string.Join('\n', sections.Select(s => s.Text)), StableId(id), hash, 1, StableId("evaluation"), fragments);
+            var snapshot = await contentReader.ReadAsync(file, token);
+            if (snapshot.ContentHash != hash) throw new InvalidDataException("Corpus changed during reading.");
+            var fragments = snapshot.Fragments.Select((part, ordinal) => new SourceFragment(part.Text, ordinal,
+                Page: part.Page, Section: part.Section, Origin: part.Origin)).ToArray();
+            sources[id] = new(file, snapshot.Text, StableId(id), hash, 1, StableId("evaluation"), fragments, snapshot.ExtractionKey);
         }
         var collection = "be28-eval-" + Guid.NewGuid().ToString("N");
         var results = new JsonArray();

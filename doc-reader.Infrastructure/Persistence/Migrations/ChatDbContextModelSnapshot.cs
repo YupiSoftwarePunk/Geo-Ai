@@ -619,6 +619,9 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Extraction")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("ExtractionKey")
                         .HasColumnType("text");
 
@@ -654,6 +657,8 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("documents", null, t =>
                         {
                             t.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_documents_extraction_metadata", "\"Extraction\" IS NULL OR jsonb_typeof(\"Extraction\") = 'object'");
 
                             t.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
 
@@ -700,6 +705,9 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<int>("Ordinal")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Origin")
+                        .HasColumnType("jsonb");
+
                     b.Property<int?>("Page")
                         .HasColumnType("integer");
 
@@ -720,6 +728,8 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_document_fragments_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
 
                             t.HasCheckConstraint("CK_document_fragments_ordinal", "\"Ordinal\" >= 0");
+
+                            t.HasCheckConstraint("CK_document_fragments_origin", "\"Origin\" IS NULL OR jsonb_typeof(\"Origin\") = 'object'");
 
                             t.HasCheckConstraint("CK_document_fragments_page", "\"Page\" IS NULL OR \"Page\" > 0");
 

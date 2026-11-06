@@ -66,7 +66,7 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         var fragments = await database.DocumentFragments.AsNoTracking().Where(fragment => fragment.DocumentId == document.Id &&
             fragment.ContentHash == claim.ContentHash && fragment.ExtractionKey == claim.ExtractionKey)
             .OrderBy(fragment => fragment.Ordinal)
-            .Select(fragment => new SourceFragment(fragment.Text, fragment.Ordinal, fragment.Id, fragment.Page, fragment.Section)).ToArrayAsync(token);
+            .Select(fragment => new SourceFragment(fragment.Text, fragment.Ordinal, fragment.Id, fragment.Page, fragment.Section, fragment.Origin)).ToArrayAsync(token);
         if (fragments.Length == 0) throw new DocumentFileChangedException();
         await ValidateWorkAsync(claim, token);
         return new(document.RelativePath, string.Join(Environment.NewLine, fragments.Select(fragment => fragment.Text)), document.Id, document.ContentHash,

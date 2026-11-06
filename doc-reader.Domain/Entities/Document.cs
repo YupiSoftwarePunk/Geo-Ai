@@ -11,6 +11,7 @@ public sealed class Document
     public long? SizeBytes { get; set; }
     public DateTime? ModifiedAtUtc { get; set; }
     public string? ExtractionKey { get; set; }
+    public DocumentExtractionMetadata? Extraction { get; set; }
     public bool IsEnabled { get; set; } = true;
     public long AccessVersion { get; set; } = 1;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -40,6 +41,7 @@ public sealed class DocumentFragment
     public string ExtractionKey { get; set; } = "";
     public int? Page { get; set; }
     public string? Section { get; set; }
+    public DocumentFragmentOrigin? Origin { get; set; }
 }
 
 public sealed class DocumentUserAccess

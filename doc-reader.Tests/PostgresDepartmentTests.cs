@@ -216,7 +216,7 @@ public sealed class PostgresDepartmentTests
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         Assert.Equal(usersBefore, await context.Users.AsNoTracking().OrderBy(user => user.Id).Select(user => new { user.Id, user.PasswordHash, user.Role }).ToArrayAsync());
-        Assert.Equal(13, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(14, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Empty(await context.Departments.ToArrayAsync());
         Assert.Empty(await context.UserDepartments.ToArrayAsync());
         Assert.Empty(await context.DepartmentSharedDocuments.ToArrayAsync());
@@ -301,8 +301,8 @@ public sealed class PostgresDepartmentTests
                     KnowledgeSources = [new DocumentKnowledgeSource { KnowledgeSourceId = fixture.Source.Id }],
                     Fragments = [new DocumentFragment { Id = Guid.NewGuid(), Ordinal = 0, Text = "DEPARTMENT_TEXT", ContentHash = new string('a', 64), ExtractionKey = new string('b', 64) }]
                 };
-                context.Documents.Add(fixture.Document);
-                await context.SaveChangesAsync();
+                if (previousSchema) await LegacyDocuments.InsertAsync(context, fixture.Document);
+                else { context.Documents.Add(fixture.Document); await context.SaveChangesAsync(); }
                 if (!previousSchema)
                 {
                     fixture.First = await fixture.Service(context).CreateAsync(fixture.Admin.Id, "A", "seed-department-a", default);

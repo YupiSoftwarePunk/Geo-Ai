@@ -64,7 +64,7 @@ public sealed class PostgresAgentConfigurationTests
         Assert.Equal("EXISTING_MESSAGE", message.Content);
         Assert.Equal("existing.txt", (await database.Documents.SingleAsync()).RelativePath);
         Assert.Equal("EXISTING_HASH", (await database.Users.SingleAsync(user => user.Id == fixture.Reader.Id)).PasswordHash);
-        Assert.Equal(13, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(14, (await database.Database.GetAppliedMigrationsAsync()).Count());
         var audit = await database.AuditEvents.Where(entry => entry.EntityType == "agent").OrderBy(entry => entry.OccurredAtUtc).ToArrayAsync();
         Assert.Equal(2, audit.Length);
         Assert.All(audit, entry => Assert.Equal(fixture.Admin.Id, entry.ActorUserId));

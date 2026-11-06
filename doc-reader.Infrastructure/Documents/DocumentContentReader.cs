@@ -4,10 +4,12 @@ using doc_reader.Application.Models;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Exceptions;
 using doc_reader.Infrastructure.Configuration;
+using doc_reader.Domain.Entities;
+using System.Text.Json;
 
 namespace doc_reader.Infrastructure.Documents;
 
-public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettings? settings = null) : IDocumentContentReader
+public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettings? settings = null, IDocumentTextExtractor? extractor = null) : IDocumentContentReader
 {
     public async Task<DocumentContentSnapshot> ReadAsync(string relativePath, CancellationToken token)
     {
@@ -20,20 +22,37 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
             var bytes = await DocumentFileBytes.ReadAsync(path, settings, token, () => DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath));
             if (modified != File.GetLastWriteTimeUtc(path)) throw new InvalidOperationException("The document changed during reading.");
             var extension = Path.GetExtension(path).ToLowerInvariant();
-            var sections = DocumentLoader.ExtractSections(bytes, extension, token);
-            var text = string.Join(Environment.NewLine, sections.Select(section => section.Text));
             var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            var source = new ExtractionSource(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(relativePath))),
+                Path.GetFileName(path), MediaType(extension), hash);
+            var extraction = await (extractor ?? new DocumentTextExtractor(options.Extraction)).ExtractAsync(source, bytes, token);
+            if (!extraction.CanIndex && extraction.Outcome != ExtractionOutcome.Empty) throw new DocumentExtractionException(extraction);
+            var text = string.Join("\n", extraction.Segments.Select(segment => segment.Text));
             var extractionKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-                hash + "\0catalog-fragments-v1\0" + options.Rag.ChunkSize + "\0" + options.Rag.Overlap + "\0" + text)));
-            var fragments = sections.SelectMany(section => DocumentTextSplitter.Split(section.Text, options.Rag.ChunkSize, options.Rag.Overlap)
-                .Select(chunk => new DocumentFragmentSnapshot(chunk, section.Page, section.Section))).ToArray();
-            return new(text, hash, Path.GetFileName(path), MediaType(extension), bytes.LongLength, modified, extractionKey, fragments);
+                hash + "\0catalog-fragments-v2\0" + extraction.ExtractorVersion + "\0" + options.Rag.ChunkSize.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                "\0" + options.Rag.Overlap.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0" +
+                JsonSerializer.Serialize(extraction.Segments))));
+            var fragments = new List<DocumentFragmentSnapshot>();
+            foreach (var segment in extraction.Segments)
+            {
+                token.ThrowIfCancellationRequested();
+                var table = segment.Table;
+                var origin = new DocumentFragmentOrigin(segment.Ordinal, segment.Kind.ToString(), segment.SectionPath.ToArray(), segment.HeadingLevel,
+                    table is null ? null : new(table.TableId, table.Sheet, table.StartRow, table.EndRow, table.StartColumn, table.EndColumn));
+                fragments.AddRange(DocumentTextSplitter.Split(segment.Text, options.Rag.ChunkSize, options.Rag.Overlap, token)
+                    .Select(chunk => new DocumentFragmentSnapshot(chunk, segment.Page,
+                        segment.SectionPath.Count == 0 ? null : string.Join(" / ", segment.SectionPath), origin)));
+            }
+            var metadata = new DocumentExtractionMetadata(extraction.ExtractorVersion, extraction.Outcome.ToString(),
+                extraction.Warnings.Select(warning => new DocumentExtractionDiagnostic(warning.Code.ToString(), warning.SegmentOrdinal)).ToArray(),
+                extraction.Errors.Select(error => new DocumentExtractionDiagnostic(error.Code.ToString(), error.SegmentOrdinal)).ToArray());
+            return new(text, hash, source.FileName, source.MediaType, bytes.LongLength, modified, extractionKey, fragments, metadata);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             throw new DocumentFileUnavailableException();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException)
+        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException && exception is not DocumentExtractionException)
         {
             throw new InvalidOperationException("The registered document could not be read. Check the document storage and format.");
         }

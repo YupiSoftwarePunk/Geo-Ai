@@ -36,6 +36,9 @@ API чата использует SendChatMessageRequest из Application/DTO/Ch
 | EMBEDDING_DIMENSIONS | 768 | Положительное целое, размерность создаваемой коллекции |
 | EMBEDDING_BATCH_SIZE | 24 | Положительное целое, batch embedding |
 | RAG_CHUNK_SIZE | 500 | Положительное целое, символов на фрагмент |
+| DOCUMENT_TEXT_ENCODING | utf8 | utf8/windows1251 для TXT/MD и остальных простых текстовых форматов; Unicode BOM имеет приоритет |
+| DOCUMENT_EXTRACTION_MAX_CHARACTERS | пусто | Необязательное положительное целое: суммарные UTF-16 code units текста сегментов; превышение отклоняет результат целиком |
+| DOCUMENT_EXTRACTION_MAX_SEGMENTS | пусто | Необязательное положительное целое: логические сегменты до chunking; превышение отклоняет результат целиком |
 | RAG_CHUNK_OVERLAP | 50 | Целое ≥ 0, строго меньше RAG_CHUNK_SIZE |
 | RAG_SEARCH_LIMIT | 5 | Положительное целое, число результатов поиска |
 | RAG_SEARCH_MIN_SCORE | Не задан | Необязательный конечный cosine score от -1 до 1, десятичная точка. Пустое значение отключает порог; значение подбирается на корпусе/embedding-модели, не является SLA |

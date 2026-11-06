@@ -26,6 +26,12 @@ public sealed class TextDocumentExtractor : IDocumentTextExtractor
         ArgumentNullException.ThrowIfNull(source);
         token.ThrowIfCancellationRequested();
         if (!Supports(Path.GetExtension(source.FileName))) return Task.FromResult(Failure(source, ExtractionErrorCode.UnsupportedFormat));
+        return ExtractTextAsync(source, content, token, Path.GetExtension(source.FileName).Equals(".md", StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal Task<DocumentExtractionResult> ExtractTextAsync(ExtractionSource source, ReadOnlyMemory<byte> content, CancellationToken token, bool markdown = false)
+    {
+        token.ThrowIfCancellationRequested();
         string text;
         bool legacy;
         try
@@ -40,7 +46,7 @@ public sealed class TextDocumentExtractor : IDocumentTextExtractor
         // NUL is not readable TXT/MD content (and commonly indicates BOM-less UTF-16 or binary input).
         if (text.Contains('\0')) return Task.FromResult(Failure(source, ExtractionErrorCode.CorruptFile));
         text = text.ReplaceLineEndings("\n");
-        IReadOnlyList<ExtractionSegment> segments = Path.GetExtension(source.FileName).Equals(".md", StringComparison.OrdinalIgnoreCase)
+        IReadOnlyList<ExtractionSegment> segments = markdown
             ? MarkdownTextSegments.Extract(text, token)
             : string.IsNullOrWhiteSpace(text) ? [] : [new(0, text)];
         token.ThrowIfCancellationRequested();

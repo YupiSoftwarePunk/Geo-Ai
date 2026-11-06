@@ -22,10 +22,10 @@ internal static class SourceDocumentReader
             var stored = await catalog.ReadFragmentsAsync(userId, row.Id, token);
             if (stored.Count == 0) throw new ResourceAccessDeniedException();
             fragments = stored.Select(fragment => new SourceFragment(fragment.Text, fragment.Ordinal,
-                fragment.Id, fragment.Page, fragment.Section)).ToArray();
+                fragment.Id, fragment.Page, fragment.Section, fragment.Origin)).ToArray();
         }
         else fragments = content.Fragments.Select((fragment, ordinal) =>
-            new SourceFragment(fragment.Text, ordinal, Page: fragment.Page, Section: fragment.Section)).ToArray();
+            new SourceFragment(fragment.Text, ordinal, Page: fragment.Page, Section: fragment.Section, Origin: fragment.Origin)).ToArray();
         return new(row.RelativePath, content.Text, row.Id, content.ContentHash, row.AccessVersion, userId,
             fragments, row.ExtractionKey, row.ModifiedAtUtc);
     }

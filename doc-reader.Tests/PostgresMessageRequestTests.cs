@@ -41,8 +41,8 @@ public sealed class PostgresMessageRequestTests
         await using (var db = isolated.CreateContext())
         {
             await db.GetService<IMigrator>().MigrateAsync(Previous);
-            db.Users.AddRange(reader, admin); db.Chats.Add(legacy); db.Documents.Add(document);
-            db.DocumentUserAccess.Add(new() { DocumentId = document.Id, UserId = reader.Id });
+            db.Users.AddRange(reader, admin); db.Chats.Add(legacy);
+            document.Users.Add(new() { DocumentId = document.Id, UserId = reader.Id });
             var legacyMessage = new ChatMessage
             {
                 Id = 9007199254740993,
@@ -54,6 +54,7 @@ public sealed class PostgresMessageRequestTests
                 CreatedAtUtc = DateTime.UtcNow
             };
             await db.SaveChangesAsync();
+            await LegacyDocuments.InsertAsync(db, document);
             await LegacyChatMessages.InsertAsync(db, [legacyMessage]);
             if (agent)
             {

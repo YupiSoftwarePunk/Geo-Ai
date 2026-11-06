@@ -2,7 +2,7 @@ namespace doc_reader.Infrastructure.Documents;
 
 internal static class DocumentTextSplitter
 {
-    public static List<string> Split(string text, int size, int overlap)
+    public static List<string> Split(string text, int size, int overlap, CancellationToken token = default)
     {
         if (size <= 0 || overlap < 0 || overlap >= size) throw new ArgumentException("Invalid fragmentation settings.");
         var result = new List<string>();
@@ -10,7 +10,10 @@ internal static class DocumentTextSplitter
         var start = 0;
         while (start < text.Length)
         {
+            token.ThrowIfCancellationRequested();
             var end = (int)Math.Min((long)start + size, text.Length);
+            // Keep a supplementary Unicode character intact even with a one-code-unit chunk size.
+            if (end < text.Length && char.IsHighSurrogate(text[end - 1]) && char.IsLowSurrogate(text[end])) end++;
             if (end < text.Length)
             {
                 var whitespace = end - 1;
@@ -20,7 +23,10 @@ internal static class DocumentTextSplitter
             var fragment = text[start..end].Trim();
             if (fragment.Length > 0) result.Add(fragment);
             if (end == text.Length) break;
-            start = Math.Max(start + 1, end - overlap);
+            var next = Math.Max(start + 1, end - overlap);
+            if (next < text.Length && char.IsLowSurrogate(text[next]) && char.IsHighSurrogate(text[next - 1]))
+                next = next - 1 > start ? next - 1 : next + 1;
+            start = next;
         }
         return result;
     }

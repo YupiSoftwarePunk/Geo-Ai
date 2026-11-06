@@ -76,6 +76,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
     public InferenceOptions Inference { get; init; } = InferenceOptions.Native;
+    public DocumentExtractionOptions Extraction { get; init; } = new();
     public InferenceRequestLimits InferenceRequests { get; init; } = InferenceRequestLimits.Default;
     public TimeSpan DocumentWorkerPollInterval { get; init; } = TimeSpan.FromSeconds(1);
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
@@ -146,6 +147,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
         {
             Inference = inference,
+            Extraction = DocumentExtractionOptions.Read(configuration),
             InferenceRequests = InferenceRequestLimits.Read(configuration),
             DocumentWorkerPollInterval = TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "DOCUMENT_WORKER_POLL_SECONDS", 1, 1, int.MaxValue / 1000)),
             Pagination = PaginationConfiguration.Read(configuration),

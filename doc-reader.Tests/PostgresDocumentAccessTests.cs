@@ -194,11 +194,15 @@ public sealed class PostgresDocumentAccessTests
         Assert.Single(await database.Documents.ToArrayAsync());
         Assert.Single(await database.DocumentUserAccess.ToArrayAsync());
         Assert.Single(await database.AuditEvents.ToArrayAsync());
+        // Exercise the older ACL migration's guard, not BE-11's independent metadata guard.
+        await database.Documents.ExecuteUpdateAsync(update => update.SetProperty(row => row.Extraction, (DocumentExtractionMetadata?)null));
+        await database.DocumentFragments.ExecuteUpdateAsync(update => update.SetProperty(row => row.Origin, (DocumentFragmentOrigin?)null));
         var error = await Assert.ThrowsAsync<PostgresException>(() => database.GetService<IMigrator>()
             .MigrateAsync("20261027105519_SpecificationRolesAndAccess"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
-        Assert.Equal(document.Id, (await database.Documents.AsNoTracking().SingleAsync()).Id);
         Assert.Equal(10, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        await database.Database.MigrateAsync();
+        Assert.Equal(document.Id, (await database.Documents.AsNoTracking().SingleAsync()).Id);
         var accounts = new AccountService(new EfAccountStore(database), new EfChatStore(database), new UserPasswordHasher(),
             new CurrentUser(fixture.Admin.Id), PaginationOptions.Default, fixture.Library(database, fixture.Admin.Id), SessionLifetimeOptions.Default, TimeProvider.System, doc_reader.Application.Options.LoginProtectionOptions.Default);
         Assert.Equal(DeleteAccountResult.OwnedDocuments, await accounts.DeleteAsync(fixture.Owner.Id, "account-delete", default));

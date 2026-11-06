@@ -6,6 +6,11 @@ namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
 {
+    private static Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<T?> JsonMetadataComparer<T>() where T : class => new(
+        (left, right) => System.Text.Json.JsonSerializer.Serialize(left, (System.Text.Json.JsonSerializerOptions?)null) == System.Text.Json.JsonSerializer.Serialize(right, (System.Text.Json.JsonSerializerOptions?)null),
+        value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null).GetHashCode(),
+        value => System.Text.Json.JsonSerializer.Deserialize<T>(System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null), (System.Text.Json.JsonSerializerOptions?)null));
+
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<UserDepartment> UserDepartments => Set<UserDepartment>();
     public DbSet<AgentDepartment> AgentDepartments => Set<AgentDepartment>();
@@ -159,12 +164,18 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
                 table.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
                 table.HasCheckConstraint("CK_documents_size", "\"SizeBytes\" IS NULL OR \"SizeBytes\" >= 0");
                 table.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+                table.HasCheckConstraint("CK_documents_extraction_metadata", "\"Extraction\" IS NULL OR jsonb_typeof(\"Extraction\") = 'object'");
             });
             entity.HasKey(document => document.Id);
             entity.Property(document => document.RelativePath).HasColumnType("text").IsRequired();
             entity.HasIndex(document => document.RelativePath).IsUnique();
             entity.Property(document => document.ContentHash).HasMaxLength(64).IsRequired();
             entity.Property(document => document.AccessVersion).IsConcurrencyToken();
+            entity.Property(document => document.Extraction)
+                .HasConversion(value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
+                    value => System.Text.Json.JsonSerializer.Deserialize<DocumentExtractionMetadata>(value, (System.Text.Json.JsonSerializerOptions?)null))
+                .HasColumnType("jsonb")
+                .Metadata.SetValueComparer(JsonMetadataComparer<DocumentExtractionMetadata>());
             entity.HasMany(document => document.Fragments).WithOne().HasForeignKey(fragment => fragment.DocumentId).OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(document => document.KnowledgeSources).WithOne().HasForeignKey(source => source.DocumentId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<AppUser>().WithMany().HasForeignKey(document => document.OwnerId).OnDelete(DeleteBehavior.Restrict);
@@ -185,12 +196,18 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
                 table.HasCheckConstraint("CK_document_fragments_page", "\"Page\" IS NULL OR \"Page\" > 0");
                 table.HasCheckConstraint("CK_document_fragments_text", "btrim(\"Text\") <> ''");
                 table.HasCheckConstraint("CK_document_fragments_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
+                table.HasCheckConstraint("CK_document_fragments_origin", "\"Origin\" IS NULL OR jsonb_typeof(\"Origin\") = 'object'");
             });
             entity.HasKey(fragment => fragment.Id);
             entity.HasIndex(fragment => new { fragment.DocumentId, fragment.Ordinal }).IsUnique();
             entity.Property(fragment => fragment.Text).HasColumnType("text").IsRequired();
             entity.Property(fragment => fragment.ContentHash).HasMaxLength(64).IsRequired();
             entity.Property(fragment => fragment.ExtractionKey).HasMaxLength(64).IsRequired();
+            entity.Property(fragment => fragment.Origin)
+                .HasConversion(value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
+                    value => System.Text.Json.JsonSerializer.Deserialize<DocumentFragmentOrigin>(value, (System.Text.Json.JsonSerializerOptions?)null))
+                .HasColumnType("jsonb")
+                .Metadata.SetValueComparer(JsonMetadataComparer<DocumentFragmentOrigin>());
         });
         modelBuilder.Entity<DocumentKnowledgeSource>(entity =>
         {

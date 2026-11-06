@@ -221,7 +221,7 @@ public sealed class PostgresProcessingJobTests
                     Groups = [new KnowledgeSourceGroupAccess { GroupId = fixture.Group.Id }]
                 });
                 var hash = new string('a', 64); var key = new string('b', 64);
-                context.Documents.Add(new Document
+                var document = new Document
                 {
                     Id = fixture.DocumentId,
                     OwnerId = fixture.Owner.Id,
@@ -234,9 +234,11 @@ public sealed class PostgresProcessingJobTests
                     ExtractionKey = key,
                     KnowledgeSources = [new DocumentKnowledgeSource { KnowledgeSourceId = fixture.SourceId }],
                     Fragments = [new DocumentFragment { Id = Guid.NewGuid(), Ordinal = 0, Text = "PRIVATE_FRAGMENT", ContentHash = hash, ExtractionKey = key }]
-                });
+                };
                 context.AuditEvents.Add(new AuditEvent { Id = fixture.EventId, ActorUserId = fixture.Admin.Id, Action = "test.setup", EntityType = "document", EntityId = fixture.DocumentId.ToString(), Changes = "{}" });
+                if (migration is null) context.Documents.Add(document);
                 await context.SaveChangesAsync();
+                if (migration is not null) await LegacyDocuments.InsertAsync(context, document);
                 return fixture;
             }
             catch { await fixture.DisposeAsync(); throw; }
