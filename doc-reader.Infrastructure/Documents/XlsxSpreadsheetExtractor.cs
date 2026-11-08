@@ -127,10 +127,15 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
                         return Failure(source, SpreadsheetDiagnosticCode.InvalidStructure);
                     if (column > options.MaxColumns) return Failure(source, SpreadsheetDiagnosticCode.LimitExceeded);
                     previousColumn = column;
-                    if (!TryCell(cell, column, strings, out var value)) return Failure(source, SpreadsheetDiagnosticCode.InvalidStructure);
+                    if (!TryCell(cell, column, strings, out var value, out var unsupportedFormula)) return Failure(source, SpreadsheetDiagnosticCode.InvalidStructure);
                     cells.Add(value!);
                     if (value!.Formula is not null)
                         diagnostics.Add(new(SpreadsheetDiagnosticCode.FormulaNotEvaluated, SpreadsheetDiagnosticSeverity.Warning, tableId, previousRow, column));
+                    if (unsupportedFormula)
+                    {
+                        diagnostics.Add(new(SpreadsheetDiagnosticCode.FormulaNotEvaluated, SpreadsheetDiagnosticSeverity.Warning, tableId, previousRow, column));
+                        diagnostics.Add(new(SpreadsheetDiagnosticCode.UnsupportedFeature, SpreadsheetDiagnosticSeverity.Warning, tableId, previousRow, column));
+                    }
                     if (value.Kind == SpreadsheetValueKind.Error || value.Formula?.CachedKind == SpreadsheetValueKind.Error ||
                         value.Kind == SpreadsheetValueKind.Boolean && value.RawValue is not ("0" or "1"))
                         diagnostics.Add(new(SpreadsheetDiagnosticCode.UnexpectedValueType, SpreadsheetDiagnosticSeverity.Warning, tableId, previousRow, column));
@@ -173,9 +178,10 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
         return new SpreadsheetExtractionResult(source, Version, tables, diagnostics);
     }
 
-    private static bool TryCell(S.Cell cell, int column, string[] strings, out SpreadsheetCell? result)
+    private static bool TryCell(S.Cell cell, int column, string[] strings, out SpreadsheetCell? result, out bool unsupportedFormula)
     {
         result = null;
+        unsupportedFormula = false;
         var raw = cell.CellValue?.Text;
         var type = cell.DataType?.Value;
         var kind = SpreadsheetValueKind.Blank;
@@ -199,7 +205,13 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
         }
         if (cell.CellFormula is { } formula)
         {
-            if (string.IsNullOrWhiteSpace(formula.Text)) return false;
+            if (string.IsNullOrWhiteSpace(formula.Text))
+            {
+                // Shared/unsupported formulas may contain no expression here. Do not treat their cache as a value.
+                unsupportedFormula = true;
+                result = new SpreadsheetCell(column, SpreadsheetCellPresence.Present, SpreadsheetValueKind.Unknown, "");
+                return true;
+            }
             result = new SpreadsheetCell(column, SpreadsheetCellPresence.Present, SpreadsheetValueKind.Unknown,
                 formula: new SpreadsheetFormula(formula.Text, raw is not null, raw is null ? null : kind, raw));
         }

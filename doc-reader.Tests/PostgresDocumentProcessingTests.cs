@@ -25,6 +25,36 @@ namespace doc_reader.Tests;
 public sealed class PostgresDocumentProcessingTests
 {
     [PostgreSqlFact]
+    public Task StructuredCsvFlowsThroughWorkerAndQdrant() => StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant("input.csv", "ПР-03", "2.65");
+
+    [PostgreSqlFact]
+    public Task StructuredXlsxFlowsThroughWorkerAndQdrant() => StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant("input.xlsx", "ЛБ-09", "17");
+
+    private static async Task StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant(string file, string identifier, string value)
+    {
+        await using var f = await Fixture.Start(spreadsheet: true);
+        var path = System.IO.Path.Combine(f.Options.Storage.DocumentRoot, file);
+        if (file.EndsWith(".csv", StringComparison.Ordinal)) await File.WriteAllTextAsync(path, "Проба;Плотность\nПР-03;2.65");
+        else File.Copy(System.IO.Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG", "laboratory.xlsx"), path);
+        await using (var db = f.Database.CreateContext())
+            await db.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.RelativePath, file));
+        using var response = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            var document = await db.Documents.SingleAsync();
+            Assert.NotNull(document.SpreadsheetData);
+            Assert.Contains(value, document.SpreadsheetData);
+            var fragments = await db.DocumentFragments.ToArrayAsync();
+            Assert.Contains(fragments, fragment => fragment.Text.Contains(identifier) && fragment.Text.Contains(value) &&
+                fragment.Origin!.Table!.StartRow == 2);
+            Assert.Equal(ProcessingJobState.Succeeded, (await db.ProcessingJobs.SingleAsync()).Status);
+        }
+        Assert.True(await f.Vectors.CountAsync(f.Collection) > 0);
+    }
+
+    [PostgreSqlFact]
     public async Task OcrWarningReachesHttpWorkerAndPersistedMetadataWithoutIndexingImageOnly()
     {
         await using var f = await Fixture.Start();
@@ -368,7 +398,7 @@ public sealed class PostgresDocumentProcessingTests
         internal BackendOptions Options => host.Services.GetRequiredService<BackendOptions>();
         internal string Path => System.IO.Path.Combine(Options.Storage.DocumentRoot, "input.txt");
         internal string Route => "/api/admin/documents/" + documentId;
-        internal static async Task<Fixture> Start()
+        internal static async Task<Fixture> Start(bool spreadsheet = false)
         {
             var database = await Database.CreateAsync();
             var vectors = new QdrantClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")!));
@@ -385,6 +415,11 @@ public sealed class PostgresDocumentProcessingTests
                     services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
                     services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
                     services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
+                    if (spreadsheet) services.AddSingleton<IDocumentTextExtractor>(new DocumentTextExtractor(spreadsheets: [
+                        new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 1000000, MaxRows = 1000,
+                            MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
+                        new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000,
+                            MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 })]));
                     services.AddSingleton<IDocumentIndex>(provider => new IndexProxy(new RagPipeline(provider.GetRequiredService<BackendOptions>() with { Vector = new(collection, 4) }, model, vectors)));
                 });
                 await File.WriteAllTextAsync(System.IO.Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, "input.txt"), "ORIGINAL");

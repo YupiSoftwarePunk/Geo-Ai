@@ -92,15 +92,16 @@ public sealed class ExtractedSpreadsheetTable
 {
     public string Id { get; }
     public string? SheetName { get; }
+    public char? Delimiter { get; }
     public IReadOnlyList<SpreadsheetRow> Rows { get; }
     public IReadOnlyList<SpreadsheetColumn> Columns { get; }
 
-    public ExtractedSpreadsheetTable(string id, string? sheetName, IEnumerable<SpreadsheetRow> rows, IEnumerable<SpreadsheetColumn>? columns = null)
+    public ExtractedSpreadsheetTable(string id, string? sheetName, IEnumerable<SpreadsheetRow> rows, IEnumerable<SpreadsheetColumn>? columns = null, char? delimiter = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var rowList = rows.ToArray(); var columnList = columns?.ToArray() ?? [];
         if (string.IsNullOrWhiteSpace(id) || id is "." or ".." || id.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_' or '.')) ||
-            sheetName is not null && string.IsNullOrWhiteSpace(sheetName) ||
+            sheetName is not null && string.IsNullOrWhiteSpace(sheetName) || delimiter is not (null or ',' or ';' or '\t') ||
             rowList.Any(row => row is null) || columnList.Any(column => column is null) ||
             rowList.Zip(rowList.Skip(1), (left, right) => left.Number >= right.Number).Any(invalid => invalid) ||
             columnList.Zip(columnList.Skip(1), (left, right) => left.Number >= right.Number).Any(invalid => invalid))
@@ -113,7 +114,7 @@ public sealed class ExtractedSpreadsheetTable
             if (!HasSourceCell(column.HeaderRow) || !HasSourceCell(column.UnitSourceRow))
                 throw new ArgumentException("Spreadsheet column metadata must reference a present source cell.");
         }
-        Id = id; SheetName = sheetName; Rows = Array.AsReadOnly(rowList); Columns = Array.AsReadOnly(columnList);
+        Id = id; SheetName = sheetName; Delimiter = delimiter; Rows = Array.AsReadOnly(rowList); Columns = Array.AsReadOnly(columnList);
     }
 }
 

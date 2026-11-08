@@ -81,6 +81,27 @@ public sealed class XlsxSpreadsheetExtractorTests
     }
 
     [Fact]
+    public async Task SharedFormulaWithoutExpressionDoesNotExposeCachedValue()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Workbook());
+        stream.Position = 0;
+        using (var document = SpreadsheetDocument.Open(stream, true))
+        {
+            var cell = document.WorkbookPart!.WorksheetParts.First().Worksheet!.Descendants<S.Cell>()
+                .Single(item => item.CellReference?.Value == "C3");
+            cell.CellFormula = new S.CellFormula { FormulaType = S.CellFormulaValues.Shared, SharedIndex = 0 };
+        }
+        var result = await Extract(stream.ToArray());
+        Assert.False(result.HasErrors);
+        var value = result.Tables[0].Rows[1].Cells[1];
+        Assert.Equal(SpreadsheetValueKind.Unknown, value.Kind);
+        Assert.Equal("", value.RawValue);
+        Assert.Contains(result.Diagnostics, item => item.Code == SpreadsheetDiagnosticCode.UnsupportedFeature && item.Row == 3 && item.Column == 3);
+        Assert.Contains(result.Diagnostics, item => item.Code == SpreadsheetDiagnosticCode.FormulaNotEvaluated && item.Row == 3 && item.Column == 3);
+    }
+
+    [Fact]
     public async Task ExternalRelationshipIsReportedWithoutRequestOrAddressInDiagnostics()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);

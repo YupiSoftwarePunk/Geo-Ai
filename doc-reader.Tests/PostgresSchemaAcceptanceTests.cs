@@ -26,7 +26,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await using var database = isolated.CreateContext();
         Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
         await ApplyPublishedSqlTwiceAsync(database);
-        Assert.Equal(15, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(16, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         await VerifyAsync(database, await CaptureAsync(database));
     }
@@ -190,7 +190,7 @@ public sealed class PostgresSchemaAcceptanceTests
             new ChatMessageRequest { ChatId = bound.Id, Key = Guid.NewGuid(), BodyHash = key, Status = MessageRequestStatus.Failed, Failure = MessageRequestFailure.DeadlineExceeded, CreatedAtUtc = Stamp });
         await database.SaveChangesAsync();
         await new EfSystemAdministrationStore(database).SaveAsync(admin.Id, new SaveSystemSettingsRequest(1048576, 600, 2), "acceptance-settings", default);
-        Assert.Equal(15, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(16, (await database.Database.GetAppliedMigrationsAsync()).Count());
         return await CaptureAsync(database);
     }
 
@@ -273,7 +273,7 @@ public sealed class PostgresSchemaAcceptanceTests
             var projection = legacyShape ? table switch
             {
                 "chat_messages" => "to_jsonb(stored_row) - 'SourceFragments'",
-                "documents" => "to_jsonb(stored_row) - 'Extraction'",
+                "documents" => "to_jsonb(stored_row) - 'Extraction' - 'SpreadsheetData'",
                 "document_fragments" => "to_jsonb(stored_row) - 'Origin'",
                 _ => "to_jsonb(stored_row)"
             } : "to_jsonb(stored_row)";

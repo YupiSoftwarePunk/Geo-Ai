@@ -50,25 +50,28 @@ public sealed class CsvSpreadsheetExtractor : ISpreadsheetExtractor
         if (text.Contains('\0') || string.IsNullOrWhiteSpace(text)) return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.InvalidStructure));
 
         List<List<Field>> rows;
+        char selectedDelimiter;
         if (options.Delimiter is char delimiter)
         {
+            selectedDelimiter = delimiter;
             var status = Parse(text, delimiter, token, out rows);
             if (status is not null) return Task.FromResult(Failure(source, status.Value));
         }
         else
         {
-            var candidates = new List<List<List<Field>>>();
+            var candidates = new List<(char Delimiter, List<List<Field>> Rows)>();
             var limitHit = false;
             foreach (var candidate in Delimiters)
             {
                 var status = Parse(text, candidate, token, out var parsed);
                 limitHit |= status == SpreadsheetDiagnosticCode.LimitExceeded;
                 if (status is null && parsed.Count > 0 && parsed[0].Count > 1 && parsed.All(row => row.Count == parsed[0].Count))
-                    candidates.Add(parsed);
+                    candidates.Add((candidate, parsed));
             }
             if (limitHit) return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.LimitExceeded));
             if (candidates.Count != 1) return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.AmbiguousDelimiter));
-            rows = candidates[0];
+            selectedDelimiter = candidates[0].Delimiter;
+            rows = candidates[0].Rows;
         }
 
         if (rows.Count == 0 || options.HeaderRow > rows.Count) return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.InvalidStructure));
@@ -93,7 +96,7 @@ public sealed class CsvSpreadsheetExtractor : ISpreadsheetExtractor
                     diagnostics.Add(new(SpreadsheetDiagnosticCode.AmbiguousHeader, SpreadsheetDiagnosticSeverity.Warning, TableId, headerNumber, cell.Column));
             }
         }
-        var table = new ExtractedSpreadsheetTable(TableId, null, tableRows, columns);
+        var table = new ExtractedSpreadsheetTable(TableId, null, tableRows, columns, selectedDelimiter);
         return Task.FromResult(new SpreadsheetExtractionResult(source, Version, [table], diagnostics));
     }
 

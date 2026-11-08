@@ -9,14 +9,23 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
 {
     private readonly TextDocumentExtractor text;
     private readonly DocumentExtractionOptions options;
+    private readonly IReadOnlyList<ISpreadsheetExtractor> spreadsheets;
     public string Version => "document-v2:" + text.Version;
 
-    public DocumentTextExtractor(DocumentExtractionOptions? options = null)
+    public DocumentTextExtractor(DocumentExtractionOptions? options = null, IEnumerable<ISpreadsheetExtractor>? spreadsheets = null)
     {
         this.options = options ?? new();
         if (this.options.MaxCharacters is <= 0 || this.options.MaxSegments is <= 0)
             throw new ArgumentException("Extraction limits must be positive when configured.");
         text = new(this.options.TextEncoding);
+        this.spreadsheets = (spreadsheets ?? ConfiguredSpreadsheets(this.options)).ToArray();
+        if (this.spreadsheets.Any(item => item is null)) throw new ArgumentException("Invalid spreadsheet extractor.", nameof(spreadsheets));
+    }
+
+    private static IEnumerable<ISpreadsheetExtractor> ConfiguredSpreadsheets(DocumentExtractionOptions options)
+    {
+        if (options.Csv is not null) yield return new CsvSpreadsheetExtractor(options.Csv);
+        if (options.Xlsx is not null) yield return new XlsxSpreadsheetExtractor(options.Xlsx);
     }
 
     public bool Supports(string extension) => DocumentLoader.GetSupportedExtensions().Contains(extension, StringComparer.OrdinalIgnoreCase);
@@ -27,7 +36,10 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         var extension = Path.GetExtension(source.FileName).ToLowerInvariant();
         DocumentExtractionResult result;
         if (!Supports(extension)) return new(source, Version, [], errors: [new(ExtractionErrorCode.UnsupportedFormat)]);
-        if (text.Supports(extension)) result = await text.ExtractAsync(source, content, token);
+        var matching = spreadsheets.Where(item => item.Supports(extension)).ToArray();
+        if (matching.Length > 1) throw new InvalidOperationException("Ambiguous spreadsheet extractor configuration.");
+        if (matching.Length == 1) result = await new SpreadsheetDocumentExtractor(matching[0]).ExtractAsync(source, content, token);
+        else if (text.Supports(extension)) result = await text.ExtractAsync(source, content, token);
         else if (extension == ".pdf")
         {
             try { result = PdfDocumentExtractor.Extract(source, content, token); }

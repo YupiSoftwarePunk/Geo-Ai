@@ -39,6 +39,7 @@ public sealed class PostgresSystemAdministrationTests
             var failure = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync("20261102122212_ChatMessageIdempotency"));
             Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
             Assert.Equal(4, (await db.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes);
+            await db.Database.MigrateAsync();
         }
         using var clear = await f.Save(null, null, null); Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
         using var download = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download"); Assert.Equal(HttpStatusCode.OK, download.StatusCode);

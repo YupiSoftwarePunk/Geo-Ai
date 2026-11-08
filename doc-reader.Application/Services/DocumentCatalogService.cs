@@ -25,6 +25,20 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         return entry is null ? null : ToResponse(entry);
     }
 
+    // Server-side table analysis must use the same live document ACL as document reads.
+    public async Task<System.Text.Json.JsonElement?> ReadSpreadsheetAsync(Guid userId, Guid documentId, CancellationToken token)
+    {
+        var entry = await store.FindReadableAsync(userId, documentId, token);
+        if (entry is null) throw new ResourceAccessDeniedException();
+        if (entry.Document.SpreadsheetData is null) return null;
+        using var data = System.Text.Json.JsonDocument.Parse(entry.Document.SpreadsheetData);
+        var result = data.RootElement.Clone();
+        var document = entry.Document;
+        await store.ValidateAsync(userId, [new(document.RelativePath, "", document.Id, document.ContentHash,
+            document.AccessVersion, userId, ExtractionKey: document.ExtractionKey, RequireExtractionKey: true)], token);
+        return result;
+    }
+
     public async Task<PageResult<DocumentAdministrationResponse>> ListAdministrationAsync(Guid actorId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
     {
         var limit = pagination.GetLimit(page.Limit);
