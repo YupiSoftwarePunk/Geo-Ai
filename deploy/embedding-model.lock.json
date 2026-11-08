@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "recordedOn": "2026-11-08",
+  "status": "runtime-profile-awaiting-host-validation",
+  "model": {
+    "repository": "Qwen/Qwen3-Embedding-0.6B",
+    "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+    "source": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/tree/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+    "license": "Apache-2.0",
+    "licenseEvidence": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/blob/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/README.md",
+    "architecture": "Qwen3ForCausalLM",
+    "dimensions": 1024,
+    "pooling": "last-token",
+    "normalize": true,
+    "artifactDtype": "bfloat16",
+    "quantization": "none",
+    "maxPositionEmbeddings": 32768,
+    "weightBytes": 1191586416,
+    "files": [
+      {
+        "path": ".gitattributes",
+        "sizeBytes": 1570,
+        "gitBlobSha1": "52373fe24473b1aa44333d318f578ae6bf04b49b"
+      },
+      {
+        "path": "1_Pooling/config.json",
+        "sizeBytes": 313,
+        "gitBlobSha1": "b6291baabbc39f9792d6759883a47d7d5bd0fbcf"
+      },
+      {
+        "path": "README.md",
+        "sizeBytes": 17237,
+        "gitBlobSha1": "00a82ea60dfb1d8aed899c16e2b4f12673cd2f79"
+      },
+      {
+        "path": "config.json",
+        "sizeBytes": 727,
+        "gitBlobSha1": "cef2749ee93607b8f9a58ec72f4f6bfaf874e71d"
+      },
+      {
+        "path": "config_sentence_transformers.json",
+        "sizeBytes": 215,
+        "gitBlobSha1": "76aef3ade63553ebb698fe3c2a3264040ed093f8"
+      },
+      {
+        "path": "generation_config.json",
+        "sizeBytes": 117,
+        "gitBlobSha1": "d46f1983345269c582611bbedb3ca0a13f8e5f7b"
+      },
+      {
+        "path": "merges.txt",
+        "sizeBytes": 1671853,
+        "gitBlobSha1": "31349551d90c7606f325fe0f11bbb8bd5fa0d7c7"
+      },
+      {
+        "path": "model.safetensors",
+        "sizeBytes": 1191586416,
+        "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"
+      },
+      {
+        "path": "modules.json",
+        "sizeBytes": 349,
+        "gitBlobSha1": "952a9b81c0bfd99800fabf352f69c7ccd46c5e43"
+      },
+      {
+        "path": "tokenizer.json",
+        "sizeBytes": 11423705,
+        "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "sizeBytes": 9706,
+        "gitBlobSha1": "7345216a0785dc7086e8c245b2a9d3896ce2b756"
+      },
+      {
+        "path": "vocab.json",
+        "sizeBytes": 2776833,
+        "gitBlobSha1": "4783fe10ac3adce15ac8f358ef5462739852c569"
+      }
+    ]
+  },
+  "runtimeCandidate": {
+    "repository": "ghcr.io/huggingface/text-embeddings-inference",
+    "version": "v1.9.4",
+    "release": "https://github.com/huggingface/text-embeddings-inference/releases/tag/v1.9.4",
+    "releasePublishedAt": "2026-09-15T09:28:03Z",
+    "platform": "linux/amd64",
+    "device": "cpu",
+    "dtype": "float32",
+    "imageDigest": "sha256:8419f533857b503ebf6ec292a95d4f1cf9c0464ac8b8abeef39518cf110e5726",
+    "indexDigest": "sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d",
+    "sourceRevision": "e80ef225ed0e6cb1717ce632a6a84b6cf211bb67"
+  },
+  "gateway": {
+    "repository": "python",
+    "version": "3.12.12-slim-bookworm",
+    "platform": "linux/amd64",
+    "imageDigest": "sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301"
+  },
+  "validation": {
+    "repositoryMetadataChecked": true,
+    "modelAndPoolingConfigurationRead": true,
+    "weightFilesDownloaded": false,
+    "snapshotHashesVerified": false,
+    "imageManifestChecked": true,
+    "runtimeExecutionChecked": false,
+    "coexistenceChecked": false
+  }
+}
