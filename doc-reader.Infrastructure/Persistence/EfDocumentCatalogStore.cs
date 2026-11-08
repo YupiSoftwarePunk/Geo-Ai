@@ -120,7 +120,8 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         var ids = documents.Select(document => document.DocumentId ?? Guid.Empty).Distinct().ToArray();
         var current = await Allowed(userId).Where(document => ids.Contains(document.Id)).ToDictionaryAsync(document => document.Id, token);
         if (documents.Any(document => document.RequestedByUserId != userId || document.DocumentId is null ||
-            !current.TryGetValue(document.DocumentId.Value, out var row) || row.RelativePath != document.Source || row.ContentHash != document.ContentHash || row.AccessVersion != document.AccessVersion))
+            !current.TryGetValue(document.DocumentId.Value, out var row) || row.RelativePath != document.Source || row.ContentHash != document.ContentHash || row.AccessVersion != document.AccessVersion ||
+            document.RequireExtractionKey && row.ExtractionKey != document.ExtractionKey))
             throw new ResourceAccessDeniedException();
     }
 

@@ -6,14 +6,16 @@ namespace doc_reader.Application.Services;
 
 public sealed class DocumentDownloadService(IDocumentCatalogStore store, IDocumentFileReader files)
 {
-    public async Task<DocumentFileSnapshot?> DownloadAsync(Guid userId, Guid documentId, CancellationToken token)
+    public async Task<DocumentFileSnapshot?> DownloadAsync(Guid userId, Guid documentId, CancellationToken token, DocumentVersion? expectedVersion = null)
     {
         try
         {
             var entry = await store.FindReadableAsync(userId, documentId, token);
             if (entry is null) return null;
             var document = entry.Document;
-            SourceDocument[] scope = [new(document.RelativePath, "", document.Id, document.ContentHash, document.AccessVersion, userId)];
+            if (expectedVersion is not null && (document.ContentHash != expectedVersion.ContentHash || document.ExtractionKey != expectedVersion.ExtractionKey)) return null;
+            SourceDocument[] scope = [new(document.RelativePath, "", document.Id, document.ContentHash, document.AccessVersion, userId,
+                ExtractionKey: expectedVersion?.ExtractionKey, RequireExtractionKey: expectedVersion is not null)];
             await store.ValidateAsync(userId, scope, token);
             var file = await files.ReadAsync(document.RelativePath, token);
             if (file is null || file.ContentHash != document.ContentHash) return null;

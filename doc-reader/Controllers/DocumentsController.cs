@@ -11,6 +11,7 @@ using doc_reader.Application.DTO.Errors;
 using doc_reader.Api.Errors;
 using doc_reader.Api.Pagination;
 using doc_reader.Application.Exceptions;
+using doc_reader.Application.Models;
 
 namespace doc_reader.Api.Controllers;
 
@@ -42,14 +43,23 @@ public sealed class DocumentsController(DocumentCatalogService documents, Docume
     [HttpGet("{documentId}/download")]
     [EndpointSummary("Скачать доступный зарегистрированный документ")]
     [ProducesResponseType<byte[]>(200, "application/octet-stream")]
+    [ProducesResponseType<ApiErrorResponse>(400)]
     [ProducesResponseType<ApiErrorResponse>(413)]
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(503)]
-    public async Task<IActionResult> Download([NotEmptyGuid] Guid documentId, CancellationToken token)
+    public async Task<IActionResult> Download([NotEmptyGuid] Guid documentId, [FromQuery] string? contentHash, [FromQuery] string? extractionKey, CancellationToken token)
     {
         try
         {
-            var file = await downloads.DownloadAsync(currentUser.UserId, documentId, token);
+            DocumentVersion? expected = null;
+            if (Request.Query.ContainsKey("contentHash") || Request.Query.ContainsKey("extractionKey"))
+            {
+                static bool IsHash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+                if (Request.Query["contentHash"].Count != 1 || Request.Query["extractionKey"].Count != 1 || !IsHash(contentHash) ||
+                    !(IsHash(extractionKey) || extractionKey == "none")) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidRequest);
+                expected = new(contentHash!.ToLowerInvariant(), extractionKey == "none" ? null : extractionKey!.ToLowerInvariant());
+            }
+            var file = await downloads.DownloadAsync(currentUser.UserId, documentId, token, expected);
             if (file is null) return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound);
             Response.Headers["X-Content-Type-Options"] = "nosniff";
             return File(file.Content, "application/octet-stream", file.FileName, enableRangeProcessing: false);

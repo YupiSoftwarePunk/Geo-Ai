@@ -96,6 +96,35 @@ public sealed class PostgresDocumentDownloadTests
             Assert.False(response.Headers.Contains("X-API-Implementation"));
             Assert.Equal(host.RequestId, response.Headers.GetValues("X-Request-ID").Single());
         }
+        // A saved citation is valid only for both the file and extraction version.
+        var citation = Url(direct.Id) + "?contentHash=" + hash + "&extractionKey=none";
+        using (var valid = await host.SendAsync(HttpMethod.Get, citation))
+        { Assert.Equal(HttpStatusCode.OK, valid.StatusCode); Assert.Equal(bytes, await valid.Content.ReadAsByteArrayAsync()); }
+        using (var malformed = await host.SendAsync(HttpMethod.Get, Url(direct.Id) + "?contentHash=" + hash))
+            Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+        using (var duplicate = await host.SendAsync(HttpMethod.Get, citation + "&extractionKey=none"))
+            Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        await using (var database = isolated.CreateContext())
+            await database.Documents.Where(row => row.Id == direct.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.ExtractionKey, new string('b', 64)));
+        var beforeStale = files.Calls;
+        using (var stale = await host.SendAsync(HttpMethod.Get, citation)) Assert.Equal(HttpStatusCode.NotFound, stale.StatusCode);
+        Assert.Equal(beforeStale, files.Calls);
+        var currentCitation = Url(direct.Id) + "?contentHash=" + hash + "&extractionKey=" + new string('b', 64);
+        using (var current = await host.SendAsync(HttpMethod.Get, currentCitation))
+        { Assert.Equal(HttpStatusCode.OK, current.StatusCode); Assert.Equal(bytes, await current.Content.ReadAsByteArrayAsync()); }
+        using (var wrongHash = await host.SendAsync(HttpMethod.Get, Url(direct.Id) + "?contentHash=" + new string('c', 64) + "&extractionKey=" + new string('b', 64)))
+            Assert.Equal(HttpStatusCode.NotFound, wrongHash.StatusCode);
+        await using (var database = isolated.CreateContext())
+            await database.Documents.Where(row => row.Id == direct.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.ExtractionKey, (string?)null));
+        files.AfterRead = async () =>
+        {
+            await using var database = isolated.CreateContext();
+            await database.Documents.Where(row => row.Id == direct.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.ExtractionKey, new string('b', 64)));
+        };
+        using (var raced = await host.SendAsync(HttpMethod.Get, citation)) Assert.Equal(HttpStatusCode.NotFound, raced.StatusCode);
+        files.AfterRead = null;
+        await using (var database = isolated.CreateContext())
+            await database.Documents.Where(row => row.Id == direct.Id).ExecuteUpdateAsync(update => update.SetProperty(row => row.ExtractionKey, (string?)null));
         await File.WriteAllTextAsync(Path.Combine(root, direct.RelativePath), "PRIVATE_REPLACED_CONTENT");
         await DeniedAsync(host, direct.Id, 404);
         await File.WriteAllBytesAsync(Path.Combine(root, direct.RelativePath), bytes);

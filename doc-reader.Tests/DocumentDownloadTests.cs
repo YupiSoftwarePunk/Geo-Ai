@@ -48,6 +48,19 @@ public sealed class DocumentDownloadTests
     }
 
     [Fact]
+    public async Task CitationVersionIsCheckedBeforeAndAfterFileReadIncludingLegacyNullKey()
+    {
+        var store = new Store();
+        var files = new Files { Snapshot = new([1, 2], store.Row.ContentHash, "file.pdf"), AfterRead = () => store.Row.ExtractionKey = "changed" };
+        var service = new DocumentDownloadService(store, files);
+        Assert.Null(await service.DownloadAsync(Guid.NewGuid(), store.Row.Id, default, new("other", null)));
+        Assert.Equal(0, files.Calls);
+        Assert.Null(await service.DownloadAsync(Guid.NewGuid(), store.Row.Id, default, new(store.Row.ContentHash, null)));
+        Assert.Equal(1, files.Calls);
+        Assert.Equal(2, store.Validations);
+    }
+
+    [Fact]
     public async Task ReaderReturnsOriginalBinaryBytesAndMissingFilesWithoutExtraction()
     {
         var root = Path.Combine(Path.GetTempPath(), "geo-ai-download-" + Guid.NewGuid().ToString("N"));
@@ -135,7 +148,8 @@ public sealed class DocumentDownloadTests
         {
             Validations++;
             Assert.All(documents, document => { Assert.Equal(userId, document.RequestedByUserId); Assert.Equal(Row.AccessVersion, document.AccessVersion); });
-            return Revoked ? throw new ResourceAccessDeniedException() : Task.CompletedTask;
+            return Revoked || documents.Any(document => document.RequireExtractionKey && document.ExtractionKey != Row.ExtractionKey)
+                ? throw new ResourceAccessDeniedException() : Task.CompletedTask;
         }
     }
 

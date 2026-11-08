@@ -125,7 +125,11 @@ public sealed class PostgresAgentMessageTests
             Assert.Equal(HttpStatusCode.OK, rag.StatusCode);
             var row = (await rag.Content.ReadFromJsonAsync<ChatMessageResponse>())!;
             Assert.Equal(allowed.Id, Assert.Single(row.DocumentLinks).DocumentId);
-            Assert.Equal($"/api/documents/{allowed.Id}/download", row.DocumentLinks[0].DownloadUrl);
+            var link = row.DocumentLinks[0]; var fragment = Assert.Single(link.Fragments);
+            Assert.Equal($"/api/documents/{allowed.Id}/download?contentHash={fragment.ContentHash}&extractionKey={fragment.ExtractionKey ?? "none"}", link.DownloadUrl);
+            using var download = await host.SendAsync(HttpMethod.Get, link.DownloadUrl);
+            Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+            Assert.Equal("PINNED_ALLOWED_TEXT", await download.Content.ReadAsStringAsync());
         }
         Assert.Contains("PINNED_ALLOWED_TEXT", model.Prompts.Last()); Assert.DoesNotContain("OUTSIDE_PINNED_SCOPE", model.Prompts.Last());
         var beforeRevocation = model.GenerationCalls;

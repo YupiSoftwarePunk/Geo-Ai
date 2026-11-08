@@ -84,7 +84,12 @@ public sealed class DocumentProvenanceResponseTests
         Assert.Equal(row.Fragments.Single().Id, fragment.GetProperty("fragmentId").GetGuid());
         Assert.Equal(3, fragment.GetProperty("page").GetInt32());
         Assert.Equal(JsonValueKind.Null, fragment.GetProperty("section").ValueKind);
-        Assert.Equal($"/api/documents/{row.Id}/download", link.GetProperty("downloadUrl").GetString());
+        var url = link.GetProperty("downloadUrl").GetString()!;
+        var uri = new Uri("http://localhost" + url);
+        Assert.Equal($"/api/documents/{row.Id}/download", uri.AbsolutePath);
+        var parameters = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+        Assert.Equal(row.ContentHash, parameters["contentHash"].ToString());
+        Assert.Equal(row.ExtractionKey, parameters["extractionKey"].ToString());
         Assert.DoesNotContain("PRIVATE_FOLDER", text);
         if (channel == "query") return;
         var messages = channel == "agent" ? agent.Messages : host.State.Messages;

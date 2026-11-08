@@ -3,6 +3,7 @@ using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Documents;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace doc_reader.Api.Filters;
 
@@ -26,10 +27,19 @@ public sealed class DocumentLinksFilter(LinkGenerator routes) : IResultFilter
         message with { DocumentLinks = Links(routes, context, message.DocumentLinks) };
 
     private static IReadOnlyList<DocumentLinkResponse> Links(LinkGenerator routes, HttpContext context, IReadOnlyList<DocumentLinkResponse> links) =>
-        links.Select(link => link with
+        links.Select(link =>
         {
-            DownloadUrl = routes.GetPathByAction(context, nameof(DocumentsController.Download), "Documents", new { documentId = link.DocumentId })
-                ?? throw new InvalidOperationException("The document download route is not registered.")
+            var path = routes.GetPathByAction(context, nameof(DocumentsController.Download), "Documents", new { documentId = link.DocumentId })
+                ?? throw new InvalidOperationException("The document download route is not registered.");
+            if (link.Fragments.Count == 0) return link with { DownloadUrl = path };
+            var version = link.Fragments[0];
+            if (link.Fragments.Any(fragment => fragment.ContentHash != version.ContentHash || fragment.ExtractionKey != version.ExtractionKey))
+                throw new InvalidOperationException("Document citations have inconsistent versions.");
+            return link with
+            {
+                DownloadUrl = QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
+                { ["contentHash"] = version.ContentHash, ["extractionKey"] = version.ExtractionKey ?? "none" })
+            };
         }).ToArray();
     public void OnResultExecuted(ResultExecutedContext context) { }
 }
