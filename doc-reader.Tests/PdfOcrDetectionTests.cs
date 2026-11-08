@@ -60,11 +60,43 @@ public sealed class PdfOcrDetectionTests
     }
 
     [Fact]
+    public async Task SyntheticScannedTextImageIsFlaggedWithoutInventingExtractedText()
+    {
+        var builder = new PdfDocumentBuilder();
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG", "ocr-scanned-synthetic.jpg"));
+        builder.AddPage(640, 160).AddJpeg(bytes, new PdfRectangle(0, 0, 640, 160));
+        var result = await Extract(builder.Build());
+        Assert.Equal(ExtractionOutcome.Empty, result.Outcome);
+        Assert.Empty(result.Segments);
+        Assert.Equal(ExtractionWarningCode.PossibleOcrRequired, Assert.Single(result.Warnings).Code);
+        Assert.False(result.CanIndex);
+    }
+
+    [Fact]
     public async Task CorruptFileAndCancellationAreNotMisclassifiedAsScan()
     {
         var result = await Extract([1, 2, 3]);
         Assert.Equal(ExtractionErrorCode.CorruptFile, Assert.Single(result.Errors).Code); Assert.Empty(result.Warnings);
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Extract(BuildPdf(true, false), cancellation.Token));
+    }
+
+    [Fact]
+    public async Task LongPdfPreservesPhysicalPagesAcrossManyEmptyPages()
+    {
+        // Fixture size is a test scenario, not a deployment limit or SLA.
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        for (var number = 1; number <= 120; number++)
+        {
+            var page = builder.AddPage(200, 200);
+            if (number is 1 or 60 or 120) page.AddText("PAGE_" + number, 12, new PdfPoint(20, 100), font);
+        }
+        var result = await Extract(builder.Build());
+        Assert.Equal(ExtractionOutcome.Succeeded, result.Outcome);
+        Assert.Empty(result.Warnings);
+        Assert.Equal(new int?[] { 1, 60, 120 }, result.Segments.Select(segment => segment.Page));
+        Assert.Equal(new[] { 0, 1, 2 }, result.Segments.Select(segment => segment.Ordinal));
+        Assert.Contains("PAGE_120", result.Segments[^1].Text);
     }
 }
