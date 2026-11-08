@@ -52,8 +52,9 @@ public sealed class DocumentProvenanceResponseTests
     [InlineData("agent")]
     public async Task HttpReturnsIncludedCoordinatesAndChatHistoryPreservesThem(string channel)
     {
-        var snapshot = new DocumentContentSnapshot("evidence", new string('a', 64), "a.pdf", "application/pdf", 8,
-            DateTime.UtcNow, new string('b', 64), [new("evidence", 3, "Геология")]);
+        using var pdf = new PdfFixture();
+        var snapshot = await pdf.ReadAsync();
+        Assert.Equal(3, Assert.Single(snapshot.Fragments).Page);
         var row = new Document { RelativePath = "PRIVATE_FOLDER/a.pdf" }; snapshot.ApplyTo(row);
         var catalog = new Catalog(row);
         using var model = new ConversationContextTests.Model();
@@ -82,7 +83,7 @@ public sealed class DocumentProvenanceResponseTests
         var fragment = Assert.Single(link.GetProperty("fragments").EnumerateArray());
         Assert.Equal(row.Fragments.Single().Id, fragment.GetProperty("fragmentId").GetGuid());
         Assert.Equal(3, fragment.GetProperty("page").GetInt32());
-        Assert.Equal("Геология", fragment.GetProperty("section").GetString());
+        Assert.Equal(JsonValueKind.Null, fragment.GetProperty("section").ValueKind);
         Assert.Equal($"/api/documents/{row.Id}/download", link.GetProperty("downloadUrl").GetString());
         Assert.DoesNotContain("PRIVATE_FOLDER", text);
         if (channel == "query") return;
@@ -96,6 +97,7 @@ public sealed class DocumentProvenanceResponseTests
         var savedFragment = saved.RootElement.EnumerateArray().Single(message => message.GetProperty("role").GetString() == "assistant")
             .GetProperty("documentLinks")[0].GetProperty("fragments")[0];
         Assert.Equal(fragment.GetProperty("chunkId").GetGuid(), savedFragment.GetProperty("chunkId").GetGuid());
+        Assert.Equal(3, savedFragment.GetProperty("page").GetInt32());
         row.ContentHash = new string('c', 64);
         using var changed = await host.SendAsync(HttpMethod.Get, $"/api/chats/{chatId}/messages");
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
@@ -104,6 +106,26 @@ public sealed class DocumentProvenanceResponseTests
         catalog.Revoked = true;
         using var denied = await host.SendAsync(HttpMethod.Get, $"/api/chats/{chatId}/messages");
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
+    private sealed class PdfFixture : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("geo-ai-pdf-citation-");
+
+        public async Task<DocumentContentSnapshot> ReadAsync()
+        {
+            var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+            var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+            builder.AddPage(200, 200);
+            builder.AddPage(200, 200);
+            builder.AddPage(200, 200).AddText("evidence", 12, new UglyToad.PdfPig.Core.PdfPoint(20, 100), font);
+            await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "a.pdf"), builder.Build());
+            var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory.FullName) with
+            { Storage = new(directory.FullName, directory.FullName) };
+            return await new DocumentContentReader(options).ReadAsync("a.pdf", default);
+        }
+
+        public void Dispose() => directory.Delete(recursive: true);
     }
 
     internal static DocumentFragmentReference Reference(Guid id) => new(id, Guid.NewGuid(), Guid.NewGuid(), 0, 3, "Раздел",

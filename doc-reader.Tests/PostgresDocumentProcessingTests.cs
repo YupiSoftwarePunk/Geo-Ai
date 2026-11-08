@@ -24,6 +24,30 @@ namespace doc_reader.Tests;
 public sealed class PostgresDocumentProcessingTests
 {
     [PostgreSqlFact]
+    public async Task PdfAfterBlankPagesKeepsPhysicalPageInDatabaseAndVectorPayload()
+    {
+        await using var f = await Fixture.Start();
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+        builder.AddPage(200, 200); builder.AddPage(200, 200);
+        builder.AddPage(200, 200).AddText("THIRD_PAGE_EVIDENCE", 12, new UglyToad.PdfPig.Core.PdfPoint(20, 100), font);
+        await File.WriteAllBytesAsync(System.IO.Path.Combine(f.Options.Storage.DocumentRoot, "input.pdf"), builder.Build());
+        await using (var db = f.Database.CreateContext())
+            await db.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.RelativePath, "input.pdf"));
+        using var refresh = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            var fragment = await db.DocumentFragments.SingleAsync();
+            Assert.Equal(3, fragment.Page);
+            Assert.Contains("THIRD_PAGE_EVIDENCE", fragment.Text);
+            Assert.Equal(ProcessingJobState.Succeeded, (await db.ProcessingJobs.SingleAsync()).Status);
+        }
+        var point = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true));
+        Assert.Equal(3, point.Payload["page"].IntegerValue);
+    }
+
+    [PostgreSqlFact]
     public async Task EmptyAndInvalidFilesReturnSafeErrorsWithoutReplacingSavedSnapshotOrQueuingJobs()
     {
         await using var f = await Fixture.Start();
