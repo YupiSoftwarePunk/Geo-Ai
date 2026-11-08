@@ -57,7 +57,7 @@ public sealed class TextDocumentExtractor : IDocumentTextExtractor
     private DocumentExtractionResult Failure(ExtractionSource source, ExtractionErrorCode code) =>
         new(source, Version, [], errors: [new(code)]);
 
-    private string Decode(ReadOnlySpan<byte> bytes, out bool legacy)
+    internal string Decode(ReadOnlySpan<byte> bytes, out bool legacy)
     {
         legacy = false;
         // UTF-32 LE must be checked before its UTF-16 LE prefix.

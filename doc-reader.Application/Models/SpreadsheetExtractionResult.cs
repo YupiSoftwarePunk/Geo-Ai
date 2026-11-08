@@ -8,7 +8,7 @@ public enum SpreadsheetDiagnosticCode
 {
     AmbiguousDelimiter, InvalidEncoding, InvalidStructure, AmbiguousHeader, AmbiguousUnit,
     UnsupportedUnit, UnverifiedUnit, FormulaNotEvaluated, ExternalReference, MacroContent, UnexpectedValueType,
-    UnsupportedFeature, LimitExceeded
+    UnsupportedFeature, LimitExceeded, LegacyEncodingUsed
 }
 
 // A cached value is evidence from the file, never a value calculated or verified by the server.
