@@ -18,6 +18,7 @@ public sealed record XlsxExtractionOptions
     public required int MaxColumns { get; init; }
     public required int MaxCells { get; init; }
     public int? HeaderRow { get; init; }
+    public int? UnitRow { get; init; }
 }
 
 // Isolated structured extraction. Limits are supplied by the caller, not an inferred policy.
@@ -30,11 +31,11 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
         ArgumentNullException.ThrowIfNull(options);
         if (options.MaxBytes <= 0 || options.MaxUncompressedBytes <= 0 || options.MaxArchiveEntries <= 0 ||
             options.MaxSheets <= 0 || options.MaxRows <= 0 || options.MaxColumns <= 0 || options.MaxCells <= 0 ||
-            options.HeaderRow is <= 0 or > 1048576) throw new ArgumentException("Invalid XLSX extraction options.", nameof(options));
+            options.HeaderRow is <= 0 or > 1048576 || options.UnitRow is <= 0 or > 1048576) throw new ArgumentException("Invalid XLSX extraction options.", nameof(options));
         this.options = options;
     }
 
-    public string Version => $"xlsx-v1:{options.HeaderRow?.ToString(CultureInfo.InvariantCulture) ?? "no-header"}";
+    public string Version => $"xlsx-v2:{options.HeaderRow?.ToString(CultureInfo.InvariantCulture) ?? "no-header"}:{options.UnitRow?.ToString(CultureInfo.InvariantCulture) ?? "no-units"}";
     public bool Supports(string extension) => string.Equals(extension, ".xlsx", StringComparison.OrdinalIgnoreCase);
 
     public Task<SpreadsheetExtractionResult> ExtractAsync(ExtractionSource source, ReadOnlyMemory<byte> content, CancellationToken token)
@@ -46,6 +47,7 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
         try
         {
             using var stream = new MemoryStream(content.ToArray(), false);
+            var hasExternalReference = false;
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, true))
             {
                 if (archive.Entries.Count > options.MaxArchiveEntries) return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.LimitExceeded));
@@ -55,13 +57,33 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
                     token.ThrowIfCancellationRequested();
                     if (entry.Length > options.MaxUncompressedBytes - total) return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.LimitExceeded));
                     total += entry.Length;
+                    if (entry.FullName.EndsWith("/vbaProject.bin", StringComparison.OrdinalIgnoreCase))
+                        return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.MacroContent));
+                    if (entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) ||
+                        entry.FullName.Equals("[Content_Types].xml", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var xml = XmlReader.Create(entry.Open(), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+                        while (xml.Read())
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if (xml.NodeType != XmlNodeType.Element) continue;
+                            var contentType = xml.GetAttribute("ContentType");
+                            if (contentType is not null && (contentType.Contains("macroEnabled", StringComparison.OrdinalIgnoreCase) ||
+                                contentType.Contains("vbaProject", StringComparison.OrdinalIgnoreCase)))
+                                return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.MacroContent));
+                            var relationshipType = xml.GetAttribute("Type");
+                            if (relationshipType is not null && relationshipType.Contains("vbaProject", StringComparison.OrdinalIgnoreCase))
+                                return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.MacroContent));
+                            if (string.Equals(xml.GetAttribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase)) hasExternalReference = true;
+                        }
+                    }
                 }
             }
             stream.Position = 0;
             using var document = SpreadsheetDocument.Open(stream, false);
             if (document.DocumentType != DocumentFormat.OpenXml.SpreadsheetDocumentType.Workbook)
                 return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.UnsupportedFeature));
-            return Task.FromResult(Read(source, document, token));
+            return Task.FromResult(Read(source, document, hasExternalReference, token));
         }
         catch (Exception error) when (error is InvalidDataException or IOException or OpenXmlPackageException or XmlException or FormatException or OverflowException or ArgumentException)
         {
@@ -69,7 +91,7 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
         }
     }
 
-    private SpreadsheetExtractionResult Read(ExtractionSource source, SpreadsheetDocument document, CancellationToken token)
+    private SpreadsheetExtractionResult Read(ExtractionSource source, SpreadsheetDocument document, bool hasExternalReference, CancellationToken token)
     {
         var workbook = document.WorkbookPart;
         var sheets = workbook?.Workbook?.Sheets?.Elements<S.Sheet>().ToArray();
@@ -78,6 +100,7 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
         var strings = workbook.SharedStringTablePart?.SharedStringTable?.Elements<S.SharedStringItem>().Select(item => item.InnerText).ToArray() ?? [];
         var tables = new List<ExtractedSpreadsheetTable>();
         var diagnostics = new List<SpreadsheetDiagnostic>();
+        if (hasExternalReference) diagnostics.Add(new(SpreadsheetDiagnosticCode.ExternalReference, SpreadsheetDiagnosticSeverity.Warning));
         var totalRows = 0; var totalCells = 0;
         foreach (var sheet in sheets)
         {
@@ -108,10 +131,13 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
                     cells.Add(value!);
                     if (value!.Formula is not null)
                         diagnostics.Add(new(SpreadsheetDiagnosticCode.FormulaNotEvaluated, SpreadsheetDiagnosticSeverity.Warning, tableId, previousRow, column));
+                    if (value.Kind == SpreadsheetValueKind.Error || value.Formula?.CachedKind == SpreadsheetValueKind.Error ||
+                        value.Kind == SpreadsheetValueKind.Boolean && value.RawValue is not ("0" or "1"))
+                        diagnostics.Add(new(SpreadsheetDiagnosticCode.UnexpectedValueType, SpreadsheetDiagnosticSeverity.Warning, tableId, previousRow, column));
                 }
                 rows.Add(new SpreadsheetRow(previousRow, cells));
             }
-            var columns = new List<SpreadsheetColumn>();
+            var columns = new SortedDictionary<int, SpreadsheetColumn>();
             if (options.HeaderRow is int headerNumber)
             {
                 var header = rows.FirstOrDefault(row => row.Number == headerNumber);
@@ -119,13 +145,30 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var cell in header.Cells)
                 {
-                    columns.Add(new(cell.Column, headerNumber));
+                    columns.Add(cell.Column, new(cell.Column, headerNumber));
                     var name = cell.RawValue?.Trim();
                     if (cell.Kind != SpreadsheetValueKind.Text || string.IsNullOrEmpty(name) || !names.Add(name))
                         diagnostics.Add(new(SpreadsheetDiagnosticCode.AmbiguousHeader, SpreadsheetDiagnosticSeverity.Warning, tableId, headerNumber, cell.Column));
                 }
             }
-            tables.Add(new ExtractedSpreadsheetTable(tableId, sheet.Name!.Value, rows, columns));
+            if (options.UnitRow is int unitNumber)
+            {
+                var unitRow = rows.FirstOrDefault(row => row.Number == unitNumber);
+                if (unitRow is null) return Failure(source, SpreadsheetDiagnosticCode.InvalidStructure);
+                foreach (var cell in unitRow.Cells)
+                {
+                    if (cell.Kind == SpreadsheetValueKind.Blank) continue;
+                    if (cell.Kind != SpreadsheetValueKind.Text || string.IsNullOrWhiteSpace(cell.RawValue))
+                    {
+                        diagnostics.Add(new(SpreadsheetDiagnosticCode.AmbiguousUnit, SpreadsheetDiagnosticSeverity.Warning, tableId, unitNumber, cell.Column));
+                        continue;
+                    }
+                    columns.TryGetValue(cell.Column, out var previous);
+                    columns[cell.Column] = new(cell.Column, previous?.HeaderRow, cell.RawValue, unitNumber, SpreadsheetUnitStatus.Unverified);
+                    diagnostics.Add(new(SpreadsheetDiagnosticCode.UnverifiedUnit, SpreadsheetDiagnosticSeverity.Warning, tableId, unitNumber, cell.Column));
+                }
+            }
+            tables.Add(new ExtractedSpreadsheetTable(tableId, sheet.Name!.Value, rows, columns.Values));
         }
         return new SpreadsheetExtractionResult(source, Version, tables, diagnostics);
     }

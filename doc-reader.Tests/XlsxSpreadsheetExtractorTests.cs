@@ -1,5 +1,9 @@
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
 using doc_reader.Application.Models;
 using doc_reader.Infrastructure.Documents;
 using S = DocumentFormat.OpenXml.Spreadsheet;
@@ -53,6 +57,18 @@ public sealed class XlsxSpreadsheetExtractorTests
     }
 
     [Fact]
+    public async Task ExplicitUnitRowIsRetainedButNeverConsideredVerified()
+    {
+        var result = await Extract(Workbook(), Options() with { UnitRow = 2 });
+        Assert.False(result.HasErrors);
+        var column = result.Tables[0].Columns.Single(item => item.Number == 3);
+        Assert.Equal("Пористость, %", column.UnitText);
+        Assert.Equal(SpreadsheetUnitStatus.Unverified, column.UnitStatus);
+        Assert.Contains(result.Diagnostics, warning => warning.Code == SpreadsheetDiagnosticCode.UnverifiedUnit && warning.Row == 2 && warning.Column == 3);
+        Assert.True((await Extract(Workbook(), Options() with { UnitRow = 1 })).HasErrors);
+    }
+
+    [Fact]
     public async Task FormulaAndCachedValueAreSeparatedWithWarning()
     {
         var result = await Extract(Workbook(formula: true));
@@ -62,6 +78,38 @@ public sealed class XlsxSpreadsheetExtractorTests
         Assert.Equal("1+1", cell.Formula!.Expression);
         Assert.Equal("2", cell.Formula.CachedRawValue);
         Assert.Contains(result.Diagnostics, warning => warning.Code == SpreadsheetDiagnosticCode.FormulaNotEvaluated && warning.Row == 3 && warning.Column == 3);
+    }
+
+    [Fact]
+    public async Task ExternalRelationshipIsReportedWithoutRequestOrAddressInDiagnostics()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var stream = new MemoryStream();
+        stream.Write(Workbook(formula: true));
+        stream.Position = 0;
+        using (var document = SpreadsheetDocument.Open(stream, true))
+            document.WorkbookPart!.AddExternalRelationship("http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath",
+                new Uri($"http://127.0.0.1:{port}/private-token"));
+        var result = await Extract(stream.ToArray());
+        Assert.False(result.HasErrors);
+        Assert.Contains(result.Diagnostics, warning => warning.Code == SpreadsheetDiagnosticCode.ExternalReference);
+        Assert.DoesNotContain("private-token", JsonSerializer.Serialize(result.Diagnostics));
+        Assert.False(listener.Pending());
+    }
+
+    [Fact]
+    public async Task MacroContentInXlsxIsRejectedWithoutPartialResults()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Workbook());
+        stream.Position = 0;
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Update, true))
+        using (var output = zip.CreateEntry("xl/vbaProject.bin").Open()) output.Write([1, 2, 3]);
+        var result = await Extract(stream.ToArray());
+        Assert.Empty(result.Tables);
+        Assert.Equal(SpreadsheetDiagnosticCode.MacroContent, Assert.Single(result.Diagnostics).Code);
     }
 
     [Theory]
