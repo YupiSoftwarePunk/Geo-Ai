@@ -2,7 +2,7 @@ namespace doc_reader.Application.Models;
 
 public enum ExtractionOutcome { Succeeded, SucceededWithWarnings, Empty, Partial, Failed }
 public enum ExtractionSegmentKind { Text, Heading, Table }
-public enum ExtractionWarningCode { LegacyEncodingUsed, MissingLocationMetadata, UnsupportedElement }
+public enum ExtractionWarningCode { LegacyEncodingUsed, MissingLocationMetadata, UnsupportedElement, PossibleOcrRequired }
 public enum ExtractionErrorCode { UnsupportedFormat, UnsupportedEncoding, InvalidEncoding, CorruptFile, LimitExceeded, ExtractionFailed }
 
 // Application contract, not an HTTP response: source IDs are assigned by the server.
@@ -69,7 +69,7 @@ public sealed record ExtractionSegment
     }
 }
 
-public sealed record ExtractionWarning(ExtractionWarningCode Code, int? SegmentOrdinal = null);
+public sealed record ExtractionWarning(ExtractionWarningCode Code, int? SegmentOrdinal = null, int? Page = null);
 public sealed record ExtractionError(ExtractionErrorCode Code, int? SegmentOrdinal = null);
 
 public sealed class DocumentExtractionResult
@@ -89,7 +89,7 @@ public sealed class DocumentExtractionResult
         if (string.IsNullOrWhiteSpace(extractorVersion)) throw new ArgumentException("Extractor version is required.");
         var parts = segments.ToArray(); var warningList = warnings?.ToArray() ?? []; var errorList = errors?.ToArray() ?? [];
         if (parts.Where((part, index) => part is null || part.Ordinal != index).Any() ||
-            warningList.Any(w => w is null || !Enum.IsDefined(w.Code) || w.SegmentOrdinal is < 0 || w.SegmentOrdinal >= parts.Length) ||
+            warningList.Any(w => w is null || !Enum.IsDefined(w.Code) || w.SegmentOrdinal is < 0 || w.SegmentOrdinal >= parts.Length || w.Page is <= 0) ||
             errorList.Any(e => e is null || !Enum.IsDefined(e.Code) || e.SegmentOrdinal is < 0 || e.SegmentOrdinal >= parts.Length))
             throw new ArgumentException("Invalid extraction result metadata.");
         Source = source; ExtractorVersion = extractorVersion;

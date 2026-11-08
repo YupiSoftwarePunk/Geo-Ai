@@ -45,7 +45,12 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
             if (string.IsNullOrWhiteSpace(snapshot.Text) || snapshot.Fragments.Count == 0)
                 throw new NoReadableDocumentsException("No readable text.");
             foreach (var warning in snapshot.Extraction?.Warnings ?? [])
-                warnings.Add(warning.Code == "MissingLocationMetadata" ? ProcessingWarning.MissingLocationMetadata : ProcessingWarning.ExtractionWarning);
+                warnings.Add(warning.Code switch
+                {
+                    "MissingLocationMetadata" => ProcessingWarning.MissingLocationMetadata,
+                    "PossibleOcrRequired" => ProcessingWarning.PossibleOcrRequired,
+                    _ => ProcessingWarning.ExtractionWarning
+                });
             document = document with { Text = snapshot.Text };
             count = await index.IndexAsync(document, ct => store.ValidateWorkAsync(claim, ct), token);
             await store.ValidateWorkAsync(claim, token);
@@ -54,6 +59,7 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         catch (DocumentFileChangedException) { failure = ProcessingFailure.DocumentChanged; }
         catch (DocumentIndexException error) { failure = error.Failure; }
         catch (NoReadableDocumentsException) { failure = ProcessingFailure.NoReadableText; }
+        catch (DocumentOcrRequiredException) { failure = ProcessingFailure.PossibleOcrRequired; }
         catch (InvalidOperationException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (DocumentFileUnavailableException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (DocumentTooLargeException) { failure = ProcessingFailure.ExtractionFailed; }

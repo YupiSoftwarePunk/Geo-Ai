@@ -54,6 +54,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         catch (doc_reader.Application.Exceptions.DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.SourceFileChanged); }
         catch (doc_reader.Application.Exceptions.DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
         catch (doc_reader.Application.Exceptions.DocumentExtractionException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentExtractionFailed); }
+        catch (doc_reader.Application.Exceptions.DocumentOcrRequiredException) { return ApiErrors.ToResult(HttpContext, ApiErrors.PossibleOcrRequired); }
         catch (doc_reader.Application.Exceptions.NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
         catch (DocumentRegistrationConflictException error) { return ApiErrors.ToResult(HttpContext, error.ContentChanged ? ApiErrors.DocumentVersionChanged : ApiErrors.DocumentAlreadyRegistered); }
         catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
@@ -134,6 +135,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
         catch (DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
         catch (DocumentExtractionException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentExtractionFailed); }
+        catch (DocumentOcrRequiredException) { return ApiErrors.ToResult(HttpContext, ApiErrors.PossibleOcrRequired); }
         catch (NoReadableDocumentsException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NoReadableDocuments); }
         catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
         catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)

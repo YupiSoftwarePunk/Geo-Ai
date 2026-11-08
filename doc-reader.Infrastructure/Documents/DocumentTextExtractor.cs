@@ -28,6 +28,12 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         DocumentExtractionResult result;
         if (!Supports(extension)) return new(source, Version, [], errors: [new(ExtractionErrorCode.UnsupportedFormat)]);
         if (text.Supports(extension)) result = await text.ExtractAsync(source, content, token);
+        else if (extension == ".pdf")
+        {
+            try { result = PdfDocumentExtractor.Extract(source, content, token); }
+            catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+            { return new(source, PdfDocumentExtractor.Version, [], errors: [new(ExtractionErrorCode.CorruptFile)]); }
+        }
         else if (extension == ".docx")
         {
             try { result = WordDocumentExtractor.Extract(source, content, token); }

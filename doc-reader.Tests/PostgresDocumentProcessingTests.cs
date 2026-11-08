@@ -12,6 +12,7 @@ using doc_reader.Infrastructure.Documents;
 using doc_reader.Infrastructure.Hosting;
 using doc_reader.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Qdrant.Client;
@@ -23,6 +24,56 @@ namespace doc_reader.Tests;
 [Trait("Category", "PostgreSQL")]
 public sealed class PostgresDocumentProcessingTests
 {
+    [PostgreSqlFact]
+    public async Task OcrWarningReachesHttpWorkerAndPersistedMetadataWithoutIndexingImageOnly()
+    {
+        await using var f = await Fixture.Start();
+        var path = System.IO.Path.Combine(f.Options.Storage.DocumentRoot, "input.pdf");
+        await File.WriteAllBytesAsync(path, PdfOcrDetectionTests.BuildPdf(false, true));
+        await using (var db = f.Database.CreateContext())
+            await db.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.RelativePath, "input.pdf"));
+        using (var response = await f.Refresh())
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Contains("possible_ocr_required", body); Assert.DoesNotContain(path, body);
+        }
+        await using (var db = f.Database.CreateContext()) Assert.Empty(await db.ProcessingJobs.ToArrayAsync());
+        Assert.False(await f.Vectors.CollectionExistsAsync(f.Collection));
+        await File.WriteAllBytesAsync(path, PdfOcrDetectionTests.BuildPdf(true, true, blankPage: true));
+        using var refresh = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            var document = await db.Documents.SingleAsync();
+            var diagnostic = Assert.Single(document.Extraction!.Warnings);
+            Assert.Equal("PossibleOcrRequired", diagnostic.Code); Assert.Equal(3, diagnostic.Page);
+            var job = await db.ProcessingJobs.SingleAsync();
+            Assert.Equal(ProcessingJobState.SucceededWithWarnings, job.Status);
+            Assert.Equal("PossibleOcrRequired", Assert.Single(job.Warnings));
+            Assert.Equal(2, (await db.DocumentFragments.SingleAsync()).Page);
+        }
+        using var result = await f.Host.SendAsync(HttpMethod.Get, refresh.Headers.Location!.PathAndQuery);
+        Assert.Contains("possible_ocr_required", await result.Content.ReadAsStringAsync());
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+        using (var again = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
+        await File.WriteAllBytesAsync(path, PdfOcrDetectionTests.BuildPdf(false, true));
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            var failure = await db.ProcessingJobs.OrderByDescending(job => job.Attempt).FirstAsync();
+            Assert.Equal(ProcessingJobState.Failed, failure.Status);
+            Assert.Equal(ProcessingFailure.PossibleOcrRequired, failure.Failure);
+        }
+        await using (var db = f.Database.CreateContext())
+        {
+            var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+                db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync("20261106114232_DocumentExtractionMetadata"));
+            Assert.Equal("23514", error.SqlState);
+        }
+        await using (var db = f.Database.CreateContext())
+            Assert.Equal("PossibleOcrRequired", Assert.Single((await db.ProcessingJobs.OrderBy(job => job.Attempt).FirstAsync()).Warnings));
+    }
     [PostgreSqlFact]
     public async Task PdfAfterBlankPagesKeepsPhysicalPageInDatabaseAndVectorPayload()
     {

@@ -15,8 +15,8 @@ internal static class ProcessingJobSchema
                 table.HasCheckConstraint("CK_processing_jobs_attempt", "(\"Attempt\" = 1 AND \"PreviousJobId\" IS NULL) OR (\"Attempt\" > 1 AND \"PreviousJobId\" IS NOT NULL)");
                 table.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"DocumentAccessVersion\" > 0");
                 table.HasCheckConstraint("CK_processing_jobs_times", "(\"StartedAtUtc\" IS NULL OR \"StartedAtUtc\" >= \"CreatedAtUtc\") AND (\"FinishedAtUtc\" IS NULL OR \"FinishedAtUtc\" >= COALESCE(\"StartedAtUtc\", \"CreatedAtUtc\"))");
-                table.HasCheckConstraint("CK_processing_jobs_failure", "\"Failure\" IS NULL OR \"Failure\" IN ('ExtractionFailed','NoReadableText','DocumentChanged','AccessRevoked','EmbeddingUnavailable','IndexUnavailable','ProcessingFailed')");
-                table.HasCheckConstraint("CK_processing_jobs_warnings", "\"Warnings\" <@ ARRAY['ExtractionWarning','MissingLocationMetadata']::text[] AND array_position(\"Warnings\", NULL) IS NULL");
+                table.HasCheckConstraint("CK_processing_jobs_failure", "\"Failure\" IS NULL OR \"Failure\" IN ('ExtractionFailed','NoReadableText','DocumentChanged','AccessRevoked','EmbeddingUnavailable','IndexUnavailable','ProcessingFailed','PossibleOcrRequired')");
+                table.HasCheckConstraint("CK_processing_jobs_warnings", "\"Warnings\" <@ ARRAY['ExtractionWarning','MissingLocationMetadata','PossibleOcrRequired']::text[] AND array_position(\"Warnings\", NULL) IS NULL");
                 table.HasCheckConstraint("CK_processing_jobs_state", """
                     ("Status" = 'Queued' AND "StartedAtUtc" IS NULL AND "FinishedAtUtc" IS NULL AND "ClaimToken" IS NULL AND "Failure" IS NULL AND "IndexedFragments" IS NULL AND cardinality("Warnings") = 0)
                     OR ("Status" = 'Processing' AND "StartedAtUtc" IS NOT NULL AND "FinishedAtUtc" IS NULL AND "ClaimToken" IS NOT NULL AND "Failure" IS NULL AND "IndexedFragments" IS NULL AND cardinality("Warnings") = 0)

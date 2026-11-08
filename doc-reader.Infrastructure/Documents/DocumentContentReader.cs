@@ -26,6 +26,8 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
             var source = new ExtractionSource(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(relativePath))),
                 Path.GetFileName(path), MediaType(extension), hash);
             var extraction = await (extractor ?? new DocumentTextExtractor(options.Extraction)).ExtractAsync(source, bytes, token);
+            if (extraction.Outcome == ExtractionOutcome.Empty && extraction.Warnings.Any(warning => warning.Code == ExtractionWarningCode.PossibleOcrRequired))
+                throw new DocumentOcrRequiredException();
             if (!extraction.CanIndex && extraction.Outcome != ExtractionOutcome.Empty) throw new DocumentExtractionException(extraction);
             var text = string.Join("\n", extraction.Segments.Select(segment => segment.Text));
             var extractionKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -45,7 +47,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
                         segment.SectionPath.Count == 0 ? null : string.Join(" / ", segment.SectionPath), origin)));
             }
             var metadata = new DocumentExtractionMetadata(extraction.ExtractorVersion, extraction.Outcome.ToString(),
-                extraction.Warnings.Select(warning => new DocumentExtractionDiagnostic(warning.Code.ToString(), warning.SegmentOrdinal)).ToArray(),
+                extraction.Warnings.Select(warning => new DocumentExtractionDiagnostic(warning.Code.ToString(), warning.SegmentOrdinal, warning.Page)).ToArray(),
                 extraction.Errors.Select(error => new DocumentExtractionDiagnostic(error.Code.ToString(), error.SegmentOrdinal)).ToArray());
             return new(text, hash, source.FileName, source.MediaType, bytes.LongLength, modified, extractionKey, fragments, metadata);
         }
@@ -53,7 +55,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
         {
             throw new DocumentFileUnavailableException();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException && exception is not DocumentExtractionException)
+        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException && exception is not DocumentExtractionException && exception is not DocumentOcrRequiredException)
         {
             throw new InvalidOperationException("The registered document could not be read. Check the document storage and format.");
         }

@@ -11,6 +11,33 @@ namespace doc_reader.Tests;
 public sealed class DocumentRegistrationHttpTests
 {
     [Fact]
+    public async Task ImageOnlyPdfRegistrationReportsPossibleOcrWithoutSavingDocument()
+    {
+        var directory = Directory.CreateTempSubdirectory("geo-ai-ocr-registration-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "scan.pdf");
+            await File.WriteAllBytesAsync(path, PdfOcrDetectionTests.BuildPdf(false, true));
+            var info = new FileInfo(path);
+            var selected = new DocumentFileSelection("scan.pdf", info.Length, info.LastWriteTimeUtc);
+            var options = doc_reader.Infrastructure.Configuration.BackendOptions.Read(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), directory.FullName)
+                with
+            { Storage = new(directory.FullName, directory.FullName) };
+            await using var host = await Host.StartAsync(configureServices: services =>
+            {
+                services.AddSingleton<IDocumentCatalogStore>(new Administrator());
+                services.AddSingleton<IDocumentFileCatalog>(new Selection(selected));
+                services.AddSingleton<IDocumentContentReader>(new doc_reader.Infrastructure.Documents.DocumentContentReader(options));
+            });
+            await host.LoginAsync("admin");
+            using var response = await host.SendAsync(HttpMethod.Post, "/api/admin/documents", """{"sourceFileId":"selected","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}""");
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Contains("possible_ocr_required", body); Assert.DoesNotContain(path, body);
+        }
+        finally { directory.Delete(true); }
+    }
+    [Fact]
     public async Task InvalidEncodingReturnsSafeExtractionErrorInsteadOfStorageFailure()
     {
         var selected = new DocumentFileSelection("file.txt", 2, DateTime.UtcNow);

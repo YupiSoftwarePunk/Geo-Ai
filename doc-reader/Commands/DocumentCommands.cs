@@ -93,6 +93,7 @@ public static class DocumentCommands
         catch (ApplicationConfigurationException exception) { Console.Error.WriteLine("Configuration error: " + exception.Message); }
         catch (ResourceAccessDeniedException) { Console.Error.WriteLine("access_denied"); return 3; }
         catch (NoReadableDocumentsException) { Console.Error.WriteLine("no_readable_documents"); return 2; }
+        catch (DocumentOcrRequiredException) { Console.Error.WriteLine("possible_ocr_required"); return 2; }
         catch (ArgumentException) { Console.Error.WriteLine("invalid_document_command: check command flags and non-empty UUIDs."); }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         { Console.Error.WriteLine("document_already_registered"); return 2; }

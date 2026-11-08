@@ -18,6 +18,7 @@ internal static class ProcessingResultMapper
     {
         nameof(ProcessingWarning.ExtractionWarning) => new("extraction_warning", "При извлечении текста возникло предупреждение."),
         nameof(ProcessingWarning.MissingLocationMetadata) => new("missing_location_metadata", "Нет сведений о странице или разделе."),
+        nameof(ProcessingWarning.PossibleOcrRequired) => new("possible_ocr_required", "На некоторых страницах есть изображения без извлечённого текста; может потребоваться OCR."),
         _ => new("processing_warning", "Обработка завершилась с предупреждением.")
     };
 
@@ -25,6 +26,7 @@ internal static class ProcessingResultMapper
     {
         ProcessingFailure.ExtractionFailed => new("extraction_failed", "Не удалось извлечь текст."),
         ProcessingFailure.NoReadableText => new("no_readable_text", "В документе нет доступного текста."),
+        ProcessingFailure.PossibleOcrRequired => new("possible_ocr_required", "В PDF есть изображения без извлечённого текста; возможно, требуется OCR."),
         ProcessingFailure.DocumentChanged => new("document_changed", "Документ изменился во время обработки."),
         ProcessingFailure.AccessRevoked => new("access_revoked", "Доступ для обработки отозван."),
         ProcessingFailure.EmbeddingUnavailable => new("embedding_unavailable", "Сервис векторизации недоступен."),

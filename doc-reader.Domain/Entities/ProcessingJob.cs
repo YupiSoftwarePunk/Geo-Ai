@@ -1,8 +1,8 @@
 namespace doc_reader.Domain.Entities;
 
 public enum ProcessingJobState { Queued, Processing, Succeeded, SucceededWithWarnings, Failed }
-public enum ProcessingFailure { ExtractionFailed, NoReadableText, DocumentChanged, AccessRevoked, EmbeddingUnavailable, IndexUnavailable, ProcessingFailed }
-public enum ProcessingWarning { ExtractionWarning, MissingLocationMetadata }
+public enum ProcessingFailure { ExtractionFailed, NoReadableText, DocumentChanged, AccessRevoked, EmbeddingUnavailable, IndexUnavailable, ProcessingFailed, PossibleOcrRequired }
+public enum ProcessingWarning { ExtractionWarning, MissingLocationMetadata, PossibleOcrRequired }
 
 public sealed class ProcessingJob
 {
