@@ -1,0 +1,166 @@
+# Apply after compose.yaml and deploy/compose.vllm.yaml; Compose >= 2.30.0.
+# The app transport/index migration is a separate backend task.
+services:
+  app:
+    networks: !override [frontend, database, vector, embedding]
+    group_add: ["65532"]
+    secrets:
+      - embedding_api_key
+
+  embedding-verify:
+    image: python:3.12.12-slim-bookworm@sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301
+    platform: linux/amd64
+    network_mode: none
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1
+    pids_limit: 32
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    working_dir: /opt/geo-ai
+    command: [python3, scripts/verify-embedding-model.py, --snapshot, /models/embedding]
+    volumes:
+      - type: bind
+        source: ${EMBEDDING_SNAPSHOT_DIRECTORY:?Set the absolute verified embedding snapshot directory}
+        target: /models/embedding
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./scripts/verify-embedding-model.py
+        target: /opt/geo-ai/scripts/verify-embedding-model.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./scripts/verify-model-lock.py
+        target: /opt/geo-ai/scripts/verify-model-lock.py
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./deploy/embedding-model.lock.json
+        target: /opt/geo-ai/deploy/embedding-model.lock.json
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+
+  embedding:
+    image: python:3.12.12-slim-bookworm@sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301
+    platform: linux/amd64
+    user: "65532:65532"
+    entrypoint: [python3, /opt/geo-ai/embedding-gateway.py]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    depends_on:
+      embedding-verify:
+        condition: service_completed_successfully
+    networks: [embedding]
+    secrets: [embedding_api_key]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 16
+    volumes:
+      - type: bind
+        source: ./scripts/embedding-gateway.py
+        target: /opt/geo-ai/embedding-gateway.py
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, python3, /opt/geo-ai/embedding-gateway.py, --health]
+      interval: 15s
+      timeout: 8s
+      start_period: 10m
+      retries: 3
+    restart: unless-stopped
+
+  embedding-runtime:
+    image: ghcr.io/huggingface/text-embeddings-inference@sha256:8419f533857b503ebf6ec292a95d4f1cf9c0464ac8b8abeef39518cf110e5726
+    platform: linux/amd64
+    user: "65532:65532"
+    network_mode: service:embedding
+    depends_on:
+      embedding:
+        condition: service_started
+        restart: true
+    entrypoint: [text-embeddings-router]
+    command:
+      - --model-id
+      - /models/embedding
+      - --served-model-name
+      - geo-ai-embedding
+      - --dtype
+      - float32
+      - --pooling
+      - last-token
+      - --hostname
+      - 127.0.0.1
+      - --port
+      - "8081"
+      - --tokenization-workers
+      - "2"
+      - --max-concurrent-requests
+      - "2"
+      - --max-client-batch-size
+      - "4"
+      - --max-batch-requests
+      - "4"
+      - --max-batch-tokens
+      - "4096"
+      - --auto-truncate=true
+      - --payload-limit
+      - "131072"
+      - --disable-spans
+    environment:
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
+      HUGGINGFACE_HUB_CACHE: /tmp/cache
+      NVIDIA_VISIBLE_DEVICES: void
+      # Avoid the upstream CPU image's AVX-512 override on other x86 hosts.
+      MKL_ENABLE_INSTRUCTIONS: AVX2
+      MKL_NUM_THREADS: "4"
+      OMP_NUM_THREADS: "4"
+      RAYON_NUM_THREADS: "4"
+      RUST_LOG: "off"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 8g
+    memswap_limit: 8g
+    cpus: 4
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=67108864,mode=1777
+    volumes:
+      - type: bind
+        source: ${EMBEDDING_SNAPSHOT_DIRECTORY:?Set the absolute verified embedding snapshot directory}
+        target: /models/embedding
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --max-time, "3", http://127.0.0.1:8081/health]
+      interval: 15s
+      timeout: 5s
+      start_period: 10m
+      retries: 3
+    restart: unless-stopped
+
+secrets:
+  embedding_api_key:
+    file: ${SECRETS_DIR:-./.secrets}/embedding_api_key
+
+networks:
+  embedding:
+    internal: true
