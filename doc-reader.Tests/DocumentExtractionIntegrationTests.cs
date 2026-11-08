@@ -47,7 +47,7 @@ public sealed class DocumentExtractionIntegrationTests
         Assert.All(snapshot.Fragments, fragment => Assert.NotNull(fragment.Origin));
         if (extension == ".pdf") Assert.All(snapshot.Fragments, fragment => Assert.True(fragment.Page > 0));
         else Assert.All(snapshot.Fragments, fragment => Assert.Null(fragment.Page));
-        if (extension is ".docx" or ".xlsx")
+        if (extension is ".xlsx")
             Assert.Equal("MissingLocationMetadata", Assert.Single(snapshot.Extraction.Warnings).Code);
     }
 

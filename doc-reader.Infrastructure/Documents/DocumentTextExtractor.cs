@@ -28,6 +28,12 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         DocumentExtractionResult result;
         if (!Supports(extension)) return new(source, Version, [], errors: [new(ExtractionErrorCode.UnsupportedFormat)]);
         if (text.Supports(extension)) result = await text.ExtractAsync(source, content, token);
+        else if (extension == ".docx")
+        {
+            try { result = WordDocumentExtractor.Extract(source, content, token); }
+            catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+            { return new(source, WordDocumentExtractor.Version, [], errors: [new(ExtractionErrorCode.CorruptFile)]); }
+        }
         else if (extension is not (".pdf" or ".docx" or ".xlsx" or ".pptx" or ".rtf"))
             result = await text.ExtractTextAsync(source, content, token);
         else
@@ -39,7 +45,7 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
                     new ExtractionSegment(ordinal, section.Text.ReplaceLineEndings("\n"), page: section.Page,
                         sectionPath: section.Section is null ? [] : [section.Section])).ToArray();
                 result = new(source, "legacy-formats-v1", segments,
-                    segments.Length > 0 && extension is ".docx" or ".xlsx" or ".pptx" or ".csv" or ".tsv"
+                    segments.Length > 0 && extension is ".xlsx" or ".pptx" or ".csv" or ".tsv"
                         ? [new(ExtractionWarningCode.MissingLocationMetadata)] : []);
             }
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)

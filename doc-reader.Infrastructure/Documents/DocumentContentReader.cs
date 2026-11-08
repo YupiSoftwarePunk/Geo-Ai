@@ -39,7 +39,8 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
                 var table = segment.Table;
                 var origin = new DocumentFragmentOrigin(segment.Ordinal, segment.Kind.ToString(), segment.SectionPath.ToArray(), segment.HeadingLevel,
                     table is null ? null : new(table.TableId, table.Sheet, table.StartRow, table.EndRow, table.StartColumn, table.EndColumn));
-                fragments.AddRange(DocumentTextSplitter.Split(segment.Text, options.Rag.ChunkSize, options.Rag.Overlap, token)
+                fragments.AddRange(DocumentTextSplitter.Split(segment.Text, options.Rag.ChunkSize, options.Rag.Overlap, token,
+                        preserveEdgeTabs: segment.Kind == ExtractionSegmentKind.Table)
                     .Select(chunk => new DocumentFragmentSnapshot(chunk, segment.Page,
                         segment.SectionPath.Count == 0 ? null : string.Join(" / ", segment.SectionPath), origin)));
             }

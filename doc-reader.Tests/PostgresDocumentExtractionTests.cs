@@ -15,6 +15,37 @@ public sealed class PostgresDocumentExtractionTests
     private const string Previous = "20261104093046_MessageFragmentProvenance";
 
     [PostgreSqlFact]
+    public async Task RealDocxSectionsAndTableCoordinatesSurviveCatalogPersistence()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var root = Directory.CreateTempSubdirectory("geo-ai-word-db-");
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(root.FullName, "sample.docx"), WordDocumentExtractorTests.BuildDocument());
+            var snapshot = await new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root.FullName)).ReadAsync("sample.docx", default);
+            var user = new AppUser { Username = "owner", NormalizedUsername = "OWNER", PasswordHash = "synthetic-hash", Role = "user" };
+            var document = new Document { OwnerId = user.Id, RelativePath = "sample.docx" };
+            snapshot.ApplyTo(document);
+            await using (var db = isolated.CreateContext())
+            {
+                await db.Database.MigrateAsync(); db.Users.Add(user); db.Documents.Add(document); await db.SaveChangesAsync();
+            }
+            await using (var db = isolated.CreateContext())
+            {
+                var saved = await db.Documents.SingleAsync(); Assert.Equal("docx-structure-v1", saved.Extraction!.ExtractorVersion);
+                var fragments = await db.DocumentFragments.OrderBy(f => f.Ordinal).ToArrayAsync();
+                var table = Assert.Single(fragments, f => f.Text == "Лево\t\tПраво");
+                Assert.Equal(new[] { "Введение", "Керн" }, table.Origin!.SectionPath);
+                Assert.Equal("table-1", table.Origin.Table!.TableId);
+                Assert.Equal(1, table.Origin.Table.StartRow); Assert.Equal(3, table.Origin.Table.EndColumn);
+                Assert.Null(table.Page);
+                Assert.Equal(snapshot.Fragments.Select(f => f.Text), fragments.Select(f => f.Text));
+            }
+        }
+        finally { root.Delete(true); }
+    }
+
+    [PostgreSqlFact]
     public async Task UpgradePreservesLegacyIdsAndRefreshPersistsMarkdownOriginsAcrossContextsAndGuardsDown()
     {
         await using var isolated = await Database.CreateAsync();

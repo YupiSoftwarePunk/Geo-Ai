@@ -151,6 +151,10 @@ PostgreSQL, NAS и модель на этом шаге не проверялис
 
 ## Шаг 3: TXT/MD
 
+Актуализация BE-12: DOCX теперь обрабатывается структурным `WordDocumentExtractor`
+с разделами и таблицами; описание прежнего DOCX-адаптера ниже историческое.
+Текущие границы описаны в `PdfDocxExtractionPlan.md`, шаг 3.
+
 С Денисом согласовано: строгий UTF-8 по умолчанию; UTF-8/UTF-16 LE/BE/UTF-32
 LE/BE распознаются по BOM. Для BOM-less Windows-1251 нужен явный выбор
 `TextFileEncoding.Windows1251` при создании обработчика. Unicode BOM имеет
