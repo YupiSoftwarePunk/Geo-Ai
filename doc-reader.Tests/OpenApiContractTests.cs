@@ -16,6 +16,17 @@ namespace doc_reader.Tests;
 public sealed class OpenApiContractTests
 {
     [Fact]
+    public async Task Job_contract_describes_the_connected_worker_and_asynchronous_result()
+    {
+        await using var host = await TestHost.StartAsync();
+        var document = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/v1.json"))!;
+        var description = document["paths"]!["/api/admin/jobs"]!["post"]!["description"]!.GetValue<string>();
+        Assert.Contains("фоновый обработчик индексирует подготовленные фрагменты", description);
+        Assert.Contains("202 не означает завершённую индексацию", description);
+        Assert.DoesNotContain("фоновый обработчик пока не подключён", description);
+    }
+
+    [Fact]
     public async Task Conditional_administration_schemas_accept_optional_null_and_reject_invalid_expected_state()
     {
         await using var host = await TestHost.StartAsync();
