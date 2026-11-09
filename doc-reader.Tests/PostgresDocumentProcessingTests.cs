@@ -102,7 +102,10 @@ public sealed class PostgresDocumentProcessingTests
             Assert.Equal("23514", error.SqlState);
         }
         await using (var db = f.Database.CreateContext())
+        {
+            await db.Database.MigrateAsync();
             Assert.Equal("PossibleOcrRequired", Assert.Single((await db.ProcessingJobs.OrderBy(job => job.Attempt).FirstAsync()).Warnings));
+        }
     }
     [PostgreSqlFact]
     public async Task PdfAfterBlankPagesKeepsPhysicalPageInDatabaseAndVectorPayload()

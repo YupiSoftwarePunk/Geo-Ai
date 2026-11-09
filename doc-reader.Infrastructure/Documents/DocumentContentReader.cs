@@ -11,7 +11,12 @@ namespace doc_reader.Infrastructure.Documents;
 
 public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettings? settings = null, IDocumentTextExtractor? extractor = null) : IDocumentContentReader
 {
-    public async Task<DocumentContentSnapshot> ReadAsync(string relativePath, CancellationToken token)
+    public Task<DocumentContentSnapshot> ReadAsync(string relativePath, CancellationToken token) => ReadCoreAsync(relativePath, null, token);
+
+    public Task<DocumentContentSnapshot> ReadAsync(string relativePath, Func<CancellationToken, Task> beforeChunking, CancellationToken token) =>
+        ReadCoreAsync(relativePath, beforeChunking, token);
+
+    private async Task<DocumentContentSnapshot> ReadCoreAsync(string relativePath, Func<CancellationToken, Task>? beforeChunking, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         try
@@ -35,6 +40,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
                 hash + "\0catalog-fragments-v2\0" + extraction.ExtractorVersion + "\0" + options.Rag.ChunkSize.ToString(System.Globalization.CultureInfo.InvariantCulture) +
                 "\0" + options.Rag.Overlap.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0" +
                 JsonSerializer.Serialize(extraction.Segments) + (spreadsheetData is null ? "" : "\0" + spreadsheetData))));
+            if (beforeChunking is not null) await beforeChunking(token);
             var fragments = new List<DocumentFragmentSnapshot>();
             foreach (var segment in extraction.Segments)
             {
@@ -56,7 +62,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
         {
             throw new DocumentFileUnavailableException();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentTooLargeException && exception is not DocumentExtractionException && exception is not DocumentOcrRequiredException)
+        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentFileChangedException && exception is not DocumentTooLargeException && exception is not DocumentExtractionException && exception is not DocumentOcrRequiredException)
         {
             throw new InvalidOperationException("The registered document could not be read. Check the document storage and format.");
         }

@@ -10,5 +10,6 @@ public interface IDocumentProcessingStore
     Task FinishRemovalAsync(Guid actorId, SourceDocument document, string requestId, CancellationToken token);
     Task<SourceDocument> ReadWorkAsync(ProcessingJobClaim claim, CancellationToken token);
     Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token);
+    Task SetStageAsync(ProcessingJobClaim claim, ProcessingJobStage stage, CancellationToken token);
     Task RecoverExpiredAsync(DateTime cutoff, CancellationToken token);
 }

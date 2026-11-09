@@ -49,9 +49,11 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         var job = await database.ProcessingJobs.AsNoTracking().SingleOrDefaultAsync(job => job.Id == claim.JobId, token);
         if (job is null || job.ClaimToken != claim.Token || job.Status != ProcessingJobState.Processing || job.DocumentId != claim.DocumentId ||
             job.ContentHash != claim.ContentHash || job.ExtractionKey != claim.ExtractionKey) throw new DocumentFileChangedException();
+        if (job.DeadlineAtUtc is { } deadline && deadline <= DateTime.UtcNow) throw new OperationCanceledException("Processing deadline expired.");
         var entry = job.RequestedByUserId.HasValue ? await jobs.FindManagedAsync(job.RequestedByUserId.Value, job.Id, token) : null;
         if (entry is null) throw new ResourceAccessDeniedException();
-        var document = await database.Documents.AsNoTracking().SingleAsync(document => document.Id == job.DocumentId, token);
+        var document = await database.Documents.AsNoTracking().Include(document => document.Users).Include(document => document.Groups)
+            .Include(document => document.KnowledgeSources).AsSplitQuery().SingleAsync(document => document.Id == job.DocumentId, token);
         if (!document.IsEnabled || !await database.KnowledgeSources.AnyAsync(source => source.Id == job.KnowledgeSourceId && source.IsEnabled, token)) throw new ResourceAccessDeniedException();
         if (document.AccessVersion != job.DocumentAccessVersion || document.ContentHash != claim.ContentHash || document.ExtractionKey != claim.ExtractionKey)
             throw new DocumentFileChangedException();
@@ -59,6 +61,19 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
     }
 
     public async Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token) { await ReadClaim(claim, token); }
+
+    public async Task SetStageAsync(ProcessingJobClaim claim, ProcessingJobStage stage, CancellationToken token)
+    {
+        if (!Enum.IsDefined(stage)) throw new ArgumentOutOfRangeException(nameof(stage));
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        var job = await database.ProcessingJobs.FromSqlInterpolated($"SELECT * FROM processing_jobs WHERE \"Id\" = {claim.JobId} FOR UPDATE")
+            .SingleOrDefaultAsync(token) ?? throw new DocumentFileChangedException();
+        await database.Entry(job).ReloadAsync(token);
+        await ValidateWorkAsync(claim, token);
+        job.SetStage(stage);
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
 
     public async Task<SourceDocument> ReadWorkAsync(ProcessingJobClaim claim, CancellationToken token)
     {
@@ -70,7 +85,8 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         if (fragments.Length == 0) throw new DocumentFileChangedException();
         await ValidateWorkAsync(claim, token);
         return new(document.RelativePath, string.Join(Environment.NewLine, fragments.Select(fragment => fragment.Text)), document.Id, document.ContentHash,
-            document.AccessVersion, job.RequestedByUserId, fragments, document.ExtractionKey, document.ModifiedAtUtc);
+            document.AccessVersion, job.RequestedByUserId, fragments, document.ExtractionKey, document.ModifiedAtUtc,
+            IndexAccess: DocumentIndexAccessSnapshot.From(document));
     }
 
     public async Task RecoverExpiredAsync(DateTime cutoff, CancellationToken token)

@@ -5755,6 +5755,7 @@
           {
             "id": "50000000-0000-0000-0000-000000000001",
             "kind": "document_indexing",
+            "stage": null,
             "documentId": "40000000-0000-0000-0000-000000000001",
             "status": "queued",
             "attempt": 1,
@@ -5820,6 +5821,7 @@
           {
             "id": "50000000-0000-0000-0000-000000000002",
             "kind": "document_indexing",
+            "stage": null,
             "documentId": "40000000-0000-0000-0000-000000000001",
             "status": "queued",
             "attempt": 1,
@@ -6010,6 +6012,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "queued",
           "attempt": 1,
@@ -6235,6 +6238,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000002",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "queued",
           "attempt": 2,
@@ -7364,6 +7368,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "queued",
           "attempt": 1,
@@ -7399,6 +7404,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "processing",
           "attempt": 1,
@@ -7434,6 +7440,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "succeeded",
           "attempt": 1,
@@ -7469,6 +7476,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "succeeded_with_warnings",
           "attempt": 1,
@@ -7509,6 +7517,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "failed",
           "attempt": 1,
@@ -7547,6 +7556,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000002",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "queued",
           "attempt": 2,

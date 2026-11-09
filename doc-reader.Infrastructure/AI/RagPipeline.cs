@@ -259,6 +259,10 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                     $"Ollama returned {embeddings.Embeddings.Count} embeddings for {chunkBatch.Length} document chunks.");
             }
 
+            if (managementValidation is not null && embeddings.Embeddings.Any(vector => vector.Length != _options.Vector.Dimensions ||
+                    vector.ToArray().Any(value => !float.IsFinite(value))))
+                throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
+
             var points = chunkBatch.Select((chunk, index) => new PointStruct
             {
                 Id = new PointId { Uuid = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(chunk.Key + ":" + chunk.Fragment.Ordinal))[..16]).ToString() },
@@ -284,6 +288,14 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                 if (chunk.Document.ContentHash is { } hash) point.Payload["content_hash"] = hash;
                 if (chunk.Document.ExtractionKey is { } extraction) point.Payload["extraction_key"] = extraction;
                 if (chunk.Document.ModifiedAtUtc is { } modified) point.Payload["modified_at_utc"] = modified.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+                if (chunk.Document.IndexAccess is { } access)
+                {
+                    point.Payload["access_snapshot_version"] = chunk.Document.AccessVersion;
+                    point.Payload["owner_id"] = access.OwnerId.ToString();
+                    point.Payload["direct_user_ids"] = IdList(access.UserIds);
+                    point.Payload["direct_group_ids"] = IdList(access.GroupIds);
+                    point.Payload["knowledge_source_ids"] = IdList(access.KnowledgeSourceIds);
+                }
             }
 
             await Validate(cancellationToken);
@@ -478,6 +490,13 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
 
     private sealed record DocumentChunk(SourceDocument Document, SourceFragment Fragment, string Key);
 
+    private static Value IdList(IReadOnlyList<Guid> ids)
+    {
+        var values = new ListValue();
+        foreach (var id in ids) values.Values.Add(id.ToString());
+        return new Value { ListValue = values };
+    }
+
     private static string Identity(SourceDocument document) => document.DocumentId?.ToString("N") ?? document.Source;
 
     internal string IndexKey(SourceDocument document) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -489,6 +508,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { document.ExtractionKey, document.ModifiedAtUtc, HasFragments = document.Fragments is not null }));
+        if (document.IndexAccess is not null) hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(document.IndexAccess));
         if (document.Fragments is not null)
             foreach (var fragment in document.Fragments) hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(fragment));
         return Convert.ToHexStringLower(hash.GetHashAndReset());

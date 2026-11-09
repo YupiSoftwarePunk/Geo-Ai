@@ -40,7 +40,8 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         try
         {
             var document = await store.ReadWorkAsync(claim, token);
-            var snapshot = await reader.ReadAsync(document.Source, token);
+            await store.SetStageAsync(claim, ProcessingJobStage.Extracting, token);
+            var snapshot = await reader.ReadAsync(document.Source, ct => store.SetStageAsync(claim, ProcessingJobStage.Chunking, ct), token);
             if (snapshot.ContentHash != claim.ContentHash || snapshot.ExtractionKey != claim.ExtractionKey) throw new DocumentFileChangedException();
             if (string.IsNullOrWhiteSpace(snapshot.Text) || snapshot.Fragments.Count == 0)
                 throw new NoReadableDocumentsException("No readable text.");
@@ -52,6 +53,7 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
                     _ => ProcessingWarning.ExtractionWarning
                 });
             document = document with { Text = snapshot.Text };
+            await store.SetStageAsync(claim, ProcessingJobStage.Indexing, token);
             count = await index.IndexAsync(document, ct => store.ValidateWorkAsync(claim, ct), token);
             await store.ValidateWorkAsync(claim, token);
         }

@@ -74,6 +74,8 @@ public sealed class PostgresSystemAdministrationTests
         try
         {
             await probe.First.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.Equal(1, probe.Active);
+            await using (var db = f.Database.CreateContext())
+                Assert.Equal(ProcessingJobStage.Indexing, (await db.ProcessingJobs.SingleAsync(job => job.Status == ProcessingJobState.Processing)).Stage);
             using var increase = await f.Save(null, null, 2); Assert.Equal(HttpStatusCode.OK, increase.StatusCode);
             await probe.Second.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.Equal(2, probe.Active);
             using var status = await f.Host.SendAsync(HttpMethod.Get, "/api/admin/status");
@@ -82,8 +84,128 @@ public sealed class PostgresSystemAdministrationTests
             probe.Release.TrySetResult();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (true) { await using var db = f.Database.CreateContext(); if (await db.ProcessingJobs.AllAsync(job => job.Status == ProcessingJobState.Succeeded, timeout.Token)) break; await Task.Delay(25, timeout.Token); }
+            await using (var db = f.Database.CreateContext()) Assert.All(await db.ProcessingJobs.ToArrayAsync(), job => Assert.Null(job.Stage));
         }
         finally { probe.Release.TrySetResult(); await worker.StopAsync(default); }
+    }
+
+    [PostgreSqlFact]
+    public async Task WorkerRecoversAbandonedClaimAndProcessesRemainingQueue()
+    {
+        await using var f = await Fixture.Start();
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+            foreach (var doc in f.Docs)
+                await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>().EnqueueAsync(f.Admin.Id, doc.Id, f.Source.Id, null, "abandoned-claim-test", default);
+        var shortDeadline = f.Options with { InferenceRequests = f.Options.InferenceRequests with { RequestTimeout = TimeSpan.FromMilliseconds(100) } };
+        Guid abandonedId;
+        await using (var db = f.Database.CreateContext())
+            abandonedId = (await new EfProcessingJobStore(db, options: shortDeadline).ClaimNextAsync(default))!.JobId;
+        await Task.Delay(250);
+        ((IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>()).Release.TrySetResult();
+        using var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        await worker.StartAsync(default);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (true)
+            {
+                await using var db = f.Database.CreateContext();
+                if (await db.ProcessingJobs.AnyAsync(job => job.Status == ProcessingJobState.Succeeded, timeout.Token) &&
+                    await db.ProcessingJobs.AnyAsync(job => job.Id == abandonedId && job.Status == ProcessingJobState.Failed, timeout.Token)) break;
+                await Task.Delay(25, timeout.Token);
+            }
+            await using var check = f.Database.CreateContext();
+            var jobs = await check.ProcessingJobs.ToArrayAsync();
+            Assert.Equal(2, jobs.Length);
+            Assert.Equal(ProcessingFailure.ProcessingFailed, Assert.Single(jobs, job => job.Id == abandonedId).Failure);
+            Assert.Single(jobs, job => job.Status == ProcessingJobState.Succeeded);
+            Assert.All(jobs, job => Assert.Equal(1, job.Attempt));
+        }
+        finally { await worker.StopAsync(default); }
+    }
+
+    [PostgreSqlFact]
+    public async Task RestartKeepsQueuedJobAndDoesNotDuplicateInterruptedAttempt()
+    {
+        await using var f = await Fixture.Start();
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+            foreach (var doc in f.Docs)
+                await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>().EnqueueAsync(f.Admin.Id, doc.Id, f.Source.Id, null, "restart-queue-test", default);
+        var probe = (IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>();
+        using (var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance))
+        {
+            await worker.StartAsync(default);
+            await probe.First.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await worker.StopAsync(stop.Token);
+        }
+        Guid failedId;
+        await using (var db = f.Database.CreateContext())
+        {
+            var rows = await db.ProcessingJobs.ToArrayAsync();
+            Assert.Equal(2, rows.Length);
+            failedId = Assert.Single(rows, job => job.Status == ProcessingJobState.Failed).Id;
+            Assert.Single(rows, job => job.Status == ProcessingJobState.Queued);
+            Assert.All(rows, job => Assert.Equal(1, job.Attempt));
+        }
+        probe.Release.TrySetResult();
+        using (var restarted = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance))
+        {
+            await restarted.StartAsync(default);
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                while (true)
+                {
+                    await using var db = f.Database.CreateContext();
+                    if (await db.ProcessingJobs.AnyAsync(job => job.Status == ProcessingJobState.Succeeded, timeout.Token)) break;
+                    await Task.Delay(25, timeout.Token);
+                }
+            }
+            finally { await restarted.StopAsync(default); }
+        }
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Equal(2, await db.ProcessingJobs.CountAsync());
+            Assert.Equal(ProcessingJobState.Failed, (await db.ProcessingJobs.SingleAsync(job => job.Id == failedId)).Status);
+            Assert.Single(await db.ProcessingJobs.Where(job => job.Status == ProcessingJobState.Succeeded).ToArrayAsync());
+        }
+    }
+
+    [PostgreSqlFact]
+    public async Task QueuedJobsSurviveWorkerRestartAndOneFailureDoesNotStopAnother()
+    {
+        await using var f = await Fixture.Start();
+        using (var stoppedWorker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance))
+        {
+            await stoppedWorker.StartAsync(default);
+            await stoppedWorker.StopAsync(default);
+        }
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+            foreach (var doc in f.Docs)
+                await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>().EnqueueAsync(f.Admin.Id, doc.Id, f.Source.Id, null, "restart-test", default);
+
+        await File.WriteAllTextAsync(Path.Combine(f.Options.Storage.DocumentRoot, f.Docs[0].RelativePath), "CHANGED_CONTENT");
+        ((IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>()).Release.TrySetResult();
+        using var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        await worker.StartAsync(default);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (true)
+            {
+                await using var db = f.Database.CreateContext();
+                if (await db.ProcessingJobs.AllAsync(job => job.Status == ProcessingJobState.Failed || job.Status == ProcessingJobState.Succeeded, timeout.Token)) break;
+                await Task.Delay(25, timeout.Token);
+            }
+            await using var check = f.Database.CreateContext();
+            var jobs = await check.ProcessingJobs.OrderBy(job => job.DocumentId).ToArrayAsync();
+            Assert.Equal(2, jobs.Length);
+            Assert.Equal(ProcessingFailure.DocumentChanged, Assert.Single(jobs, job => job.DocumentId == f.Docs[0].Id).Failure);
+            Assert.Equal(ProcessingJobState.Succeeded, Assert.Single(jobs, job => job.DocumentId == f.Docs[1].Id).Status);
+            Assert.All(jobs, job => Assert.Equal(1, job.Attempt));
+        }
+        finally { await worker.StopAsync(default); }
     }
 
     private sealed class Fixture(Database database, Host host, AppUser admin, KnowledgeSource source, Document[] docs) : IAsyncDisposable

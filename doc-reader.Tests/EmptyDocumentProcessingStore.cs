@@ -12,5 +12,6 @@ internal sealed class EmptyDocumentProcessingStore : IDocumentProcessingStore
     public Task FinishRemovalAsync(Guid actorId, SourceDocument document, string requestId, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task<SourceDocument> ReadWorkAsync(ProcessingJobClaim claim, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task SetStageAsync(ProcessingJobClaim claim, ProcessingJobStage stage, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task RecoverExpiredAsync(DateTime cutoff, CancellationToken token) => Task.CompletedTask;
 }

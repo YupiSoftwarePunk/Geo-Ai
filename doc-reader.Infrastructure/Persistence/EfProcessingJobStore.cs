@@ -27,6 +27,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             KnowledgeSourceId = job.KnowledgeSourceId,
             Kind = job.Kind,
             Status = job.Status,
+            Stage = job.Stage,
             Attempt = job.Attempt,
             CreatedAtUtc = job.CreatedAtUtc,
             StartedAtUtc = job.StartedAtUtc,
@@ -97,6 +98,13 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
     public async Task<ProcessingJobClaim?> ClaimNextAsync(CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
+        // Serialize capacity checks across backend instances sharing this database.
+        // The transaction-scoped lock is released immediately after the claim commits.
+        await database.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1195721033, 1111830836)", token);
+        var maximum = await database.Set<SystemSettings>().AsNoTracking()
+            .Select(value => value.MaxConcurrentJobs).SingleAsync(token) ?? 1;
+        if (await database.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Processing, token) >= maximum)
+            return null;
         var rows = await database.ProcessingJobs.FromSqlRaw("SELECT * FROM processing_jobs WHERE \"Status\" = 'Queued' ORDER BY \"CreatedAtUtc\", \"Id\" LIMIT 1 FOR UPDATE SKIP LOCKED")
             .ToListAsync(token);
         var job = rows.SingleOrDefault();
@@ -130,6 +138,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
         var document = await database.Documents.FromSqlInterpolated($"SELECT * FROM documents WHERE \"Id\" = {job.DocumentId} FOR SHARE")
             .AsNoTracking().SingleAsync(token);
         if (!await CanManageAsync(job.RequestedByUserId, job.DocumentId, job.KnowledgeSourceId, token)) failure = ProcessingFailure.AccessRevoked;
+        else if (!failure.HasValue && job.DeadlineAtUtc is { } deadline && deadline <= DateTime.UtcNow) failure = ProcessingFailure.ProcessingFailed;
         else if (!Matches(job, document) || !failure.HasValue &&
                  (observedContentHash != job.ContentHash || observedExtractionKey != job.ExtractionKey || indexedFragments !=
                   await database.DocumentFragments.CountAsync(fragment => fragment.DocumentId == job.DocumentId && fragment.ContentHash == job.ContentHash && fragment.ExtractionKey == job.ExtractionKey, token)))

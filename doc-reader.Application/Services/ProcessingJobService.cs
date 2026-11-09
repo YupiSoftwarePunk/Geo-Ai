@@ -42,7 +42,14 @@ public sealed class ProcessingJobService(IProcessingJobStore store)
         ProcessingResultMapper.Status(job.Status), job.Attempt, new(job.CreatedAtUtc),
         job.StartedAtUtc.HasValue ? new DateTimeOffset(job.StartedAtUtc.Value) : null,
         job.FinishedAtUtc.HasValue ? new DateTimeOffset(job.FinishedAtUtc.Value) : null,
-        job.Warnings.Select(ProcessingResultMapper.Warning).Distinct().ToArray(), job.Failure.HasValue ? ProcessingResultMapper.Failure(job.Failure.Value) : null);
+        job.Warnings.Select(ProcessingResultMapper.Warning).Distinct().ToArray(), job.Failure.HasValue ? ProcessingResultMapper.Failure(job.Failure.Value) : null,
+        job.Stage switch
+        {
+            ProcessingJobStage.Extracting => JobStage.Extracting,
+            ProcessingJobStage.Chunking => JobStage.Chunking,
+            ProcessingJobStage.Indexing => JobStage.Indexing,
+            _ => null
+        });
 
     private static void ValidateRequest(Guid actorId, string requestId)
     {

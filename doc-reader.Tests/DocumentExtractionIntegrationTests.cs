@@ -14,6 +14,26 @@ namespace doc_reader.Tests;
 public sealed class DocumentExtractionIntegrationTests
 {
     [Fact]
+    public async Task ChunkingBoundaryRunsBeforeSplittingAndPreservesAccessFailures()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
+        var reader = new DocumentContentReader(Options(root));
+        var calls = 0;
+        var snapshot = await reader.ReadAsync("glossary.txt", _ => { calls++; return Task.CompletedTask; }, default);
+        Assert.Equal(1, calls);
+        Assert.NotEmpty(snapshot.Fragments);
+        await Assert.ThrowsAsync<DocumentFileChangedException>(() => reader.ReadAsync("glossary.txt",
+            _ => throw new DocumentFileChangedException(), default));
+        using var cancellation = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ReadAsync("glossary.txt", token =>
+        {
+            cancellation.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }, cancellation.Token));
+    }
+
+    [Fact]
     public void ChunkBoundariesAndOverlapNeverSplitUnicodeSurrogatePairs()
     {
         const string text = "а😀б🙂в";

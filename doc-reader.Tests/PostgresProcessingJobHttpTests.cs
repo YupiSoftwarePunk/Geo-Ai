@@ -142,6 +142,13 @@ public sealed class PostgresProcessingJobHttpTests
         {
             var store = new EfProcessingJobStore(database); var claim = (await store.ClaimNextAsync(default))!;
             Assert.Equal(initial.Id, claim.JobId);
+            var processing = new EfDocumentProcessingStore(database, new EfDocumentCatalogStore(database), store);
+            await processing.SetStageAsync(claim, ProcessingJobStage.Extracting, default);
+            using (var running = await manager.SendAsync(HttpMethod.Get, $"/api/jobs/{initial.Id}"))
+            {
+                Assert.Contains("\"stage\":\"extracting\"", await running.Content.ReadAsStringAsync());
+                Assert.Equal(doc_reader.Application.DTO.Jobs.JobStage.Extracting, (await running.Content.ReadFromJsonAsync<ProcessingJobResponse>())!.Stage);
+            }
             await new ProcessingJobService(store).CompleteAsync(claim, ProcessingFailure.IndexUnavailable, [], null, null, null, default);
         }
         using (var failed = await manager.SendAsync(HttpMethod.Get, $"/api/jobs/{initial.Id}")) Assert.Equal("index_unavailable", (await failed.Content.ReadFromJsonAsync<ProcessingJobResponse>())!.Failure!.Code);
