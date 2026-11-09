@@ -470,9 +470,10 @@ administrators. Usernames use 3–100 ASCII letters, digits, dots, underscores o
 hyphens and are unique without regard to case. Passwords require 12–128
 characters and are stored as salted password hashes. No self-registration
 endpoint exists. Both roles can use AI and manage their own chats.
-Administrators can also use **История чатов** next to any account in **Аккаунты**
-to open a read-only popup with that account's chats, select a conversation,
-and load older messages. This includes other administrators' chats.
+Administrators can use **История чатов** next to their own account in **Аккаунты**
+to open a read-only popup with their chats, select a conversation,
+and load older messages. Account administration does not grant access to another
+account's conversations, including those of other administrators.
 
 The **Мой аккаунт** sidebar tab shows the current login, role and creation date,
 and provides a sign-out button. Administrators can delete accounts from
@@ -499,8 +500,8 @@ Authentication routes:
 - `GET /api/auth/me` returns the signed-in account.
 - `POST /api/auth/logout` revokes the session.
 - `GET /api/users` lists accounts (admin only).
-- `GET /api/users/{userId}/chats` lists an account's chats (admin only; 404 for an unknown account).
-- `GET /api/users/{userId}/chats/{chatId}/messages?limit=50&beforeMessageId=123` returns a chronological page of messages (admin only; 404 if the chat does not belong to that account; limit is clamped to 1–100).
+- `GET /api/users/{userId}/chats` lists the signed-in administrator's chats (admin only; 404 for another or unknown account).
+- `GET /api/users/{userId}/chats/{chatId}/messages?limit=50&beforeMessageId=123` returns a chronological page of the signed-in administrator's messages (admin only; 404 for another account or a chat that does not belong to that account; limit is clamped to 1–100).
 - `POST /api/users` accepts `{ "username": "...", "password": "...", "role": "user" }` (admin only; role may also be `admin`).
 - `DELETE /api/users/{userId}` deletes an account, its chat history and sessions (admin only; 409 if it is the last administrator, 404 if it does not exist).
 

@@ -77,7 +77,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
       <div className="settings-card mx-auto flex max-w-3xl flex-col gap-4">
         <span className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</span>
         <h2 className="text-2xl font-bold">Аккаунты</h2>
-        <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать и удалять аккаунты и просматривать историю чатов всех пользователей. Последнего администратора удалить нельзя.</p>
+        <p className="text-sm">Администраторы могут создавать и удалять аккаунты. История чатов доступна только владельцу аккаунта. Последнего администратора удалить нельзя.</p>
         <button type="button" disabled={!!deleting} onClick={() => createDialog.current?.showModal()} className="self-start rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">Создать аккаунт</button>
         <dialog ref={createDialog} className="create-account-dialog page-text" aria-labelledby="create-account-title"
           onClose={resetCreateForm} onCancel={(event) => { if (busy) event.preventDefault(); }}>
@@ -127,7 +127,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
                 <th scope="row" className="max-w-48 font-medium [overflow-wrap:anywhere]">{account.username}{account.id === currentAccountId ? " (вы)" : ""}</th>
                 <td className="text-(--muted)">{roleLabels[account.role]}</td>
                 <td><div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded-md border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>
+                {account.id === currentAccountId && <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded-md border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>}
                 <button type="button" disabled={busy || !!deleting || account.id === currentAccountId} title={account.id === currentAccountId ? "Нельзя удалить собственный аккаунт" : undefined} onClick={() => setConfirmDelete(account.id)} aria-label={`Удалить аккаунт ${account.username}`} className="admin-button-danger flex items-center gap-1 rounded-md border border-red-700 px-2 py-1 text-sm text-red-700"><Trash2 className="size-4" aria-hidden="true" />Удалить</button>
                 </div></td>
               </tr>
@@ -148,7 +148,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
           </table>
         </div>
       </div>
-      {historyAccount && <UserChatHistory key={historyAccount.id} account={historyAccount} onClose={() => setHistoryAccount(undefined)} />}
+      {historyAccount?.id === currentAccountId && <UserChatHistory key={historyAccount.id} account={historyAccount} onClose={() => setHistoryAccount(undefined)} />}
     </section>
   );
 };

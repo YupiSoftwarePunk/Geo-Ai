@@ -62,6 +62,43 @@ test('routes_support_deep_links_back_forward_and_admin_navigation', async ({ pag
   await expect(page.getByRole('heading', { name: 'Как пользоваться чатом' })).toBeVisible();
 });
 
+test('admin_can_open_only_own_account_history', async ({ page }) => {
+  const admin = body('auth.me');
+  const otherAccounts = [
+    { ...admin, id: '20000000-0000-0000-0000-000000000002', username: 'other-user', role: 'user' },
+    { ...admin, id: '20000000-0000-0000-0000-000000000003', username: 'other-admin' },
+  ];
+  const historyRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/api\/users\/[^/]+\/chats/.test(path)) historyRequests.push(path);
+  });
+  await page.route('**/backend/api/users', route => route.fulfill({ json: [admin, ...otherAccounts] }));
+  await page.goto('/admin/accounts');
+  const table = page.getByRole('table', { name: 'Список аккаунтов' });
+  await expect(table).toBeVisible();
+  for (const account of otherAccounts) {
+    const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: account.username, exact: true }) });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('button', { name: /История чатов/ })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: `Удалить аккаунт ${account.username}`, exact: true })).toBeVisible();
+  }
+  await expect(table.getByRole('button', { name: /История чатов/ })).toHaveCount(1);
+  expect(historyRequests).toEqual([]);
+  await table.getByRole('button', { name: `История чатов ${admin.username}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `История чатов: ${admin.username}`, exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('combobox', { name: 'Диалог', exact: true })).toHaveValue(body('users.chats')[0].id);
+  await expect(dialog.getByLabel('Сообщения диалога')).toHaveAttribute('aria-busy', 'false');
+  await expect(dialog.getByRole('article')).not.toHaveCount(0);
+  expect(historyRequests).toEqual([
+    `/backend/api/users/${admin.id}/chats`,
+    `/backend/api/users/${admin.id}/chats/${body('users.chats')[0].id}/messages`,
+  ]);
+  await dialog.getByRole('button', { name: 'Закрыть историю чатов', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('user_cannot_open_admin_page_or_request_admin_data', async ({ page }) => {
   const adminRequests: string[] = [];
   page.on('request', request => { if (request.url().includes('/backend/api/users')) adminRequests.push(request.url()); });

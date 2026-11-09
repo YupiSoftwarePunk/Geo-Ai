@@ -66,9 +66,9 @@ Authorization is unchanged: an administrator can use their own chats but cannot
 read another user's conversations. `AccountService.GetChatsAsync/GetMessagesAsync`
 enforce the current user ID; `ChatOwnershipHttpTests` and
 `PostgresChatOwnershipTests` cover all five roles, including the administrator.
-The frontend's other-account history button is inconsistent with this policy;
-its visibility/error wording remains follow-up work for the frontend owner.
-Do not remove ownership checks to make that button succeed.
+The frontend now offers the account-history button only for the signed-in
+administrator's own account. The Accounts page and README describe the same
+ownership restriction; backend ownership checks remain in place.
 
 Remaining limits and follow-up:
 
