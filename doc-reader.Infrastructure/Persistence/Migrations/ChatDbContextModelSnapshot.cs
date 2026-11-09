@@ -967,6 +967,10 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("RequestedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Stage")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTime?>("StartedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1009,6 +1013,8 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_processing_jobs_kind", "\"Kind\" = 'document_indexing'");
 
                             t.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"DocumentAccessVersion\" > 0");
+
+                            t.HasCheckConstraint("CK_processing_jobs_stage", "\"Stage\" IS NULL OR (\"Status\" = 'Processing' AND \"Stage\" IN ('Extracting','Chunking','Indexing'))");
 
                             t.HasCheckConstraint("CK_processing_jobs_state", "(\"Status\" = 'Queued' AND \"StartedAtUtc\" IS NULL AND \"FinishedAtUtc\" IS NULL AND \"ClaimToken\" IS NULL AND \"Failure\" IS NULL AND \"IndexedFragments\" IS NULL AND cardinality(\"Warnings\") = 0)\nOR (\"Status\" = 'Processing' AND \"StartedAtUtc\" IS NOT NULL AND \"FinishedAtUtc\" IS NULL AND \"ClaimToken\" IS NOT NULL AND \"Failure\" IS NULL AND \"IndexedFragments\" IS NULL AND cardinality(\"Warnings\") = 0)\nOR (\"Status\" IN ('Succeeded','SucceededWithWarnings') AND \"StartedAtUtc\" IS NOT NULL AND \"FinishedAtUtc\" IS NOT NULL AND \"ClaimToken\" IS NOT NULL AND \"Failure\" IS NULL AND \"IndexedFragments\" >= 0 AND \"IndexedFragments\" IS NOT NULL\n    AND ((\"Status\" = 'Succeeded' AND cardinality(\"Warnings\") = 0) OR (\"Status\" = 'SucceededWithWarnings' AND cardinality(\"Warnings\") > 0)))\nOR (\"Status\" = 'Failed' AND \"FinishedAtUtc\" IS NOT NULL AND \"Failure\" IS NOT NULL AND \"IndexedFragments\" IS NULL AND cardinality(\"Warnings\") = 0\n    AND ((\"StartedAtUtc\" IS NULL AND \"ClaimToken\" IS NULL) OR (\"StartedAtUtc\" IS NOT NULL AND \"ClaimToken\" IS NOT NULL)))");
 

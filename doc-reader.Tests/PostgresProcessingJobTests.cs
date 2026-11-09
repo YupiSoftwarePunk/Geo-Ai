@@ -18,6 +18,30 @@ public sealed class PostgresProcessingJobTests
     private const string Previous = "20261028113313_DocumentMetadataFragmentsAndSources";
 
     [PostgreSqlFact]
+    public async Task StagePersistsOnlyWhileProcessingAndClearsOnCompletion()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var queued = await fixture.EnqueueAsync();
+        await using (var read = fixture.Database.CreateContext())
+            Assert.Null((await read.ProcessingJobs.SingleAsync(job => job.Id == queued.Id)).Stage);
+
+        var claim = (await fixture.ClaimAsync())!;
+        await using (var edit = fixture.Database.CreateContext())
+        {
+            var job = await edit.ProcessingJobs.SingleAsync(row => row.Id == queued.Id);
+            job.SetStage(ProcessingJobStage.Extracting);
+            await edit.SaveChangesAsync();
+        }
+        await using (var read = fixture.Database.CreateContext())
+            Assert.Equal(ProcessingJobStage.Extracting, (await read.ProcessingJobs.SingleAsync(job => job.Id == queued.Id)).Stage);
+
+        var completed = await fixture.CompleteAsync(claim, ProcessingFailure.IndexUnavailable);
+        Assert.Null(completed.Stage);
+        await fixture.Database.AssertDatabaseErrorAsync(database => database.ProcessingJobs.Where(job => job.Id == queued.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.Stage, ProcessingJobStage.Indexing)), PostgresErrorCodes.CheckViolation);
+    }
+
+    [PostgreSqlFact]
     public async Task FailureRetryAndIdempotentCompletionPreserveAttemptsAndSafeResults()
     {
         await using var fixture = await Fixture.CreateAsync();

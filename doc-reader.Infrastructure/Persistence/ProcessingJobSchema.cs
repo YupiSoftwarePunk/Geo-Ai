@@ -12,6 +12,7 @@ internal static class ProcessingJobSchema
             entity.ToTable("processing_jobs", table =>
             {
                 table.HasCheckConstraint("CK_processing_jobs_kind", "\"Kind\" = 'document_indexing'");
+                table.HasCheckConstraint("CK_processing_jobs_stage", "\"Stage\" IS NULL OR (\"Status\" = 'Processing' AND \"Stage\" IN ('Extracting','Chunking','Indexing'))");
                 table.HasCheckConstraint("CK_processing_jobs_attempt", "(\"Attempt\" = 1 AND \"PreviousJobId\" IS NULL) OR (\"Attempt\" > 1 AND \"PreviousJobId\" IS NOT NULL)");
                 table.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"DocumentAccessVersion\" > 0");
                 table.HasCheckConstraint("CK_processing_jobs_times", "(\"StartedAtUtc\" IS NULL OR \"StartedAtUtc\" >= \"CreatedAtUtc\") AND (\"FinishedAtUtc\" IS NULL OR \"FinishedAtUtc\" >= COALESCE(\"StartedAtUtc\", \"CreatedAtUtc\"))");
@@ -33,6 +34,7 @@ internal static class ProcessingJobSchema
             entity.HasIndex(job => job.PreviousJobId).IsUnique().HasFilter("\"PreviousJobId\" IS NOT NULL");
             entity.HasIndex(job => new { job.Status, job.CreatedAtUtc, job.Id });
             entity.Property(job => job.Status).HasConversion<string>().HasMaxLength(32);
+            entity.Property(job => job.Stage).HasConversion<string>().HasMaxLength(32);
             entity.Property(job => job.Failure).HasConversion<string>().HasMaxLength(32);
             entity.Property(job => job.Kind).HasMaxLength(32).IsRequired();
             entity.Property(job => job.ContentHash).HasMaxLength(64).IsRequired();
