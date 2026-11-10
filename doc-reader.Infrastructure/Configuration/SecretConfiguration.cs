@@ -12,6 +12,7 @@ public static class SecretConfiguration
             "ConnectionStrings:ChatDatabase",
             "INITIAL_ADMIN_PASSWORD",
             "INFERENCE_API_KEY",
+            "EMBEDDING_API_KEY",
             "Kestrel:Certificates:Default:Password"
         })
         {

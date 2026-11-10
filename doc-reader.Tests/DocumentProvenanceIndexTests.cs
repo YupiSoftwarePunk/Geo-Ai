@@ -147,6 +147,20 @@ public sealed class DocumentProvenanceIndexTests
         Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
     }
 
+    [Theory]
+    [InlineData(3, Distance.Cosine)]
+    [InlineData(4, Distance.Euclid)]
+    public async Task IncompatibleCollectionIsRejectedBeforeEmbeddingOrUpsert(int size, Distance distance)
+    {
+        using var vectors = new Vectors(existing: true) { CollectionOverride = new VectorParams { Size = (ulong)size, Distance = distance } };
+        using var model = new ConversationContextTests.Model();
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            new RagPipeline(Options(), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+        Assert.Equal(0, model.EmbedCalls);
+        Assert.Null(vectors.LastUpsert);
+    }
+
     [Fact]
     public async Task PdfExtractionAndFileLibraryKeepPagesAndCatalogCompatibleFragmentIds()
     {
@@ -185,16 +199,27 @@ public sealed class DocumentProvenanceIndexTests
     private sealed class Scope : IDocumentScopeValidator { public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token) => Task.CompletedTask; }
     private sealed class Vectors : CallInvoker, IDisposable
     {
-        internal ConcurrentGenerationTests.VectorInvoker Inner { get; } = new();
+        internal ConcurrentGenerationTests.VectorInvoker Inner { get; }
         internal QdrantClient Client { get; }
         internal UpsertPoints? LastUpsert;
         internal bool FailUpsert;
+        internal VectorParams? CollectionOverride;
         internal List<int> BatchSizes { get; } = [];
         internal List<string> PointIds { get; } = [];
-        internal Vectors() => Client = new(new QdrantGrpcClient(this));
+        internal Vectors(bool existing = false)
+        {
+            Inner = new(existing ? new VectorParams { Size = 4, Distance = Distance.Cosine } : null);
+            Client = new(new QdrantGrpcClient(this));
+        }
         public void Dispose() => Client.Dispose();
         public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
         {
+            if (request is GetCollectionInfoRequest && CollectionOverride is not null)
+            {
+                object response = new GetCollectionInfoResponse { Result = new CollectionInfo { Config = new CollectionConfig
+                { Params = new CollectionParams { VectorsConfig = new VectorsConfig { Params = CollectionOverride } } } } };
+                return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+            }
             if (request is UpsertPoints points)
             {
                 if (FailUpsert) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));

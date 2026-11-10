@@ -76,6 +76,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     StorageOptions Storage, bool StartLocalServices, bool RequireHttps)
 {
     public InferenceOptions Inference { get; init; } = InferenceOptions.Native;
+    public EmbeddingOptions Embedding { get; init; } = EmbeddingOptions.Native;
     public DocumentExtractionOptions Extraction { get; init; } = new();
     public InferenceRequestLimits InferenceRequests { get; init; } = InferenceRequestLimits.Default;
     public TimeSpan DocumentWorkerPollInterval { get; init; } = TimeSpan.FromSeconds(1);
@@ -88,12 +89,15 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     public static BackendOptions Read(IConfiguration configuration, string contentRoot)
     {
         var inference = InferenceOptions.Read(configuration);
+        var embeddingOptions = EmbeddingOptions.Read(configuration);
         if (inference.Provider == InferenceProvider.OpenAi &&
             (string.IsNullOrWhiteSpace(configuration["INFERENCE_MODEL"]) || configuration["INFERENCE_CONTEXT_LENGTH"] is null))
             throw ConfigurationValue.Error("INFERENCE_MODEL/INFERENCE_CONTEXT_LENGTH", "must be explicitly configured for openai");
         var endpoints = ServiceEndpoints.Read(configuration);
         var model = ConfigurationValue.Name(configuration, "OLLAMA_MODEL", "qwen3.5:4b", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
-        var embedding = ConfigurationValue.Name(configuration, "OLLAMA_EMBEDDING_MODEL", "nomic-embed-text", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
+        var embedding = embeddingOptions.OpenAi
+            ? ConfigurationValue.Name(configuration, "EMBEDDING_MODEL", "", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z")
+            : ConfigurationValue.Name(configuration, "OLLAMA_EMBEDDING_MODEL", "nomic-embed-text", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\z");
         var keepAlive = configuration["OLLAMA_KEEP_ALIVE"] ?? "-1m";
         if (!Regex.IsMatch(keepAlive, @"\A(?:0|-1|-?(?:[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s|m|h))+)\z"))
             throw ConfigurationValue.Error("OLLAMA_KEEP_ALIVE", "must be a duration such as 30m, 0 to unload, or -1m to retain the model");
@@ -105,6 +109,9 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             : TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, timeoutKey, 0, 1, int.MaxValue / 1000));
         var chunkSize = ConfigurationValue.Integer(configuration, "RAG_CHUNK_SIZE", 500, 1);
         var overlap = ConfigurationValue.Integer(configuration, "RAG_CHUNK_OVERLAP", 50, 0);
+        var embeddingBatchSize = ConfigurationValue.Integer(configuration, "EMBEDDING_BATCH_SIZE", embeddingOptions.OpenAi && embeddingOptions.BaseUrl?.Host == "embedding" ? 4 : 24, 1);
+        if (embeddingOptions.OpenAi && embeddingOptions.BaseUrl?.Host == "embedding" && embeddingBatchSize > 4)
+            throw ConfigurationValue.Error("EMBEDDING_BATCH_SIZE", "must not exceed 4 for the configured embedding gateway");
         if (overlap >= chunkSize)
             throw ConfigurationValue.Error("RAG_CHUNK_OVERLAP", "must be less than RAG_CHUNK_SIZE");
         var startLocal = ConfigurationValue.Boolean(configuration, "START_LOCAL_SERVICES", false);
@@ -139,7 +146,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
 
             new(ConfigurationValue.Name(configuration, "QDRANT_COLLECTION", "documents", @"\A[a-zA-Z0-9_.-]+\z"),
                 ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),
-            new(chunkSize, overlap, ConfigurationValue.Integer(configuration, "EMBEDDING_BATCH_SIZE", 24, 1),
+            new(chunkSize, overlap, embeddingBatchSize,
                 ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1))
             { MinScore = ConfigurationValue.OptionalCosineScore(configuration, "RAG_SEARCH_MIN_SCORE") },
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
@@ -147,6 +154,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
         {
             Inference = inference,
+            Embedding = embeddingOptions,
             Extraction = DocumentExtractionOptions.Read(configuration),
             InferenceRequests = InferenceRequestLimits.Read(configuration),
             DocumentWorkerPollInterval = TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "DOCUMENT_WORKER_POLL_SECONDS", 1, 1, int.MaxValue / 1000)),

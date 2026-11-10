@@ -10,18 +10,19 @@ been loaded; target-host deployment and measurements remain pending review.
   `nomic-embed-text`, 768 dimensions, batches of 24, GPU layers 999 and an infinite
   transport timeout. These defaults were implemented before DO-03; they do not
   pin an embedding artifact or isolate its memory from generation.
-- [RagPipeline](../doc-reader.Infrastructure/AI/RagPipeline.cs) uses Ollama for
-  embeddings independently of the generation provider. With OpenAI/vLLM it uses
-  a separate loopback-only HTTP transport without the generation credential.
-  A TEI endpoint alone still does not enable indexing.
+- [RagPipeline](../doc-reader.Infrastructure/AI/RagPipeline.cs) supports Ollama
+  and an independently configured OpenAI-compatible embedding endpoint. Select
+  `EMBEDDING_PROVIDER=openai`, `EMBEDDING_BASE_URL=http://embedding:8080/v1/`,
+  `EMBEDDING_MODEL=geo-ai-embedding`, `EMBEDDING_DIMENSIONS=1024` and a new
+  compatible collection; set `EMBEDDING_API_KEY_FILE` to the mounted secret.
+  Gateway batches are limited to four. Target-host execution is still required.
 - DO-02 proposes Qwen3-Embedding-0.6B as a multilingual CPU pilot. Its main model
   profile reserves two GPUs for generation; this step preserves that allocation.
 - The specification `ТЗ ИИ11.docx` v1.0 is absent from this checkout. This plan
   follows the supplied DO-03 card and existing configuration/contracts. Compliance
   with the unavailable sections 2, 6 and 12 remains to be checked.
-- BE-02 public HTTP DTOs and frontend remain unchanged. A separate backend task
-  must supply a TEI-compatible embedding transport, trusted endpoint policy,
-  credentials and index migration before production integration.
+- BE-02 public HTTP DTOs and frontend remain unchanged. A new collection and
+  full reindex are required before switching embedding models in production.
 
 ## Pinned embedding candidate
 
@@ -120,8 +121,10 @@ there is no public health/metrics/tokenization route. Its only accepted request
 fields are `model`, `input`, optional `encoding_format: "float"` and optional
 `dimensions: 1024`. Input is nonempty text or an array of 1–4 nonempty texts.
 The mounted `embedding_api_key` secret is independent of the generation key.
-DNS name `embedding` needs explicit support in the future embedding endpoint
-policy; the current generation URL policy is not permission to bypass that check.
+The embedding endpoint policy permits the exact `embedding` service name only
+when its DNS results are private IPv4 addresses and a separate bearer key is set.
+This relies on the deployment's internal network and DNS being trusted; the
+generation endpoint policy remains separate.
 The service must not start another Ollama process alongside DO-02.
 
 ## Server procedure — target host only
