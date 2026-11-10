@@ -140,7 +140,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await LegacyDocuments.InsertAsync(database, document);
         await LegacyChatMessages.InsertAsync(database, messages);
         await database.Roles.Where(role => role.Id == "user").ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, "Сохранить изменённый справочник"));
-        var legacyTables = Tables(database).Except(["system_settings", "chat_message_requests", "processing_jobs", "audit_user_access", "audit_group_access",
+        var legacyTables = Tables(database).Except(["system_settings", "chat_message_requests", "processing_jobs", "processing_job_refreshes", "audit_user_access", "audit_group_access",
             "departments", "user_departments", "agent_departments", "knowledge_source_departments", "document_departments",
             "department_shared_agents", "department_shared_sources", "department_shared_documents"]).ToArray();
         var before = await DataDigestAsync(database, legacyTables, legacyShape: true);

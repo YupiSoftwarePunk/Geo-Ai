@@ -178,7 +178,14 @@ dc up -d embedding embedding-runtime
 dc ps embedding embedding-runtime
 # Readiness includes actual TEI /health, not merely the listening gateway.
 dc exec embedding python3 /opt/geo-ai/embedding-gateway.py --health
+bash scripts/verify-tei-backend.sh /srv/geo-ai/vllm.env
 ```
+
+The backend-network probe checks the active app configuration, independent
+credential, Russian input, repeatability and 1024-dimensional normalized
+vectors; it does not print credentials or vectors. It does not index documents
+or prove end-to-end backend/Qdrant access. Verify indexing separately with an
+isolated test document and the selected collection on the target host.
 
 The one-shot verification service is also a startup dependency. Revalidate the
 snapshot explicitly before each deployment/recreate; read-only mounts do not stop
@@ -186,11 +193,12 @@ an operator from modifying host files after verification. Neither snapshot scrip
 overwrites a damaged published snapshot. Restarting containers assumes the same
 verified immutable host snapshot. Do not replace its contents in place.
 
-Adding the network and mounted secret requires app recreation before backend
-integration. Schedule it with the DO-02 sidecar procedure: stop vLLM, then recreate
-app and vLLM together to preserve their shared namespace. These are disruptive
-server operations and were not performed locally. The current backend still
-does not call this embedding endpoint.
+The opt-in override configures the backend embedding transport, key file, 1024
+dimensions and batch size 4. Set `TEI_QDRANT_COLLECTION` to a separate empty
+collection; the profile refuses to start without it. Reindex documents in that
+collection before relying on retrieval. Adding the network and mounted secret
+requires app recreation; follow the DO-02 sidecar procedure and coordinate the
+disruptive operation. These operations were not performed locally.
 
 Gateway and TEI likewise share a namespace. For a normal restart use
 `dc restart embedding embedding-runtime`, then wait for both healthy. For recreation:

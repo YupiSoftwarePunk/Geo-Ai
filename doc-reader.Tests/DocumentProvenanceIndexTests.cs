@@ -240,8 +240,14 @@ public sealed class DocumentProvenanceIndexTests
         {
             if (request is GetCollectionInfoRequest && CollectionOverride is not null)
             {
-                object response = new GetCollectionInfoResponse { Result = new CollectionInfo { Config = new CollectionConfig
-                { Params = new CollectionParams { VectorsConfig = new VectorsConfig { Params = CollectionOverride } } } } };
+                object response = new GetCollectionInfoResponse
+                {
+                    Result = new CollectionInfo
+                    {
+                        Config = new CollectionConfig
+                        { Params = new CollectionParams { VectorsConfig = new VectorsConfig { Params = CollectionOverride } } }
+                    }
+                };
                 return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
             }
             if (request is DeletePoints && FailDelete) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));

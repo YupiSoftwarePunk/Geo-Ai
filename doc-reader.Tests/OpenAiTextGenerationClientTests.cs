@@ -41,14 +41,12 @@ public sealed class OpenAiTextGenerationClientTests
         foreach (var name in new[] { "options", "num_ctx", "keep_alive", "tools", "api_key" }) Assert.False(root.TryGetProperty(name, out _));
     }
     [Fact]
-    public async Task RagUsesSelectedTransportAndChecksAccessButNeverFallsBackToOllamaForEmbeddings()
+    public async Task OpenAiGenerationUsesSelectedTransportAndChecksAccess()
     {
         var options = BackendOptions.Read(Configuration(), Directory.GetCurrentDirectory()); using var handler = new Handler();
         var pipeline = new RagPipeline(options, handler, new AllowedScope()); var checks = 0;
         Assert.Equal("Здравствуйте", await pipeline.QueryModelAsync("Привет", validateAccess: _ => { checks++; return Task.CompletedTask; }));
         Assert.Equal(2, checks); Assert.Equal(1, handler.Calls); Assert.Equal("/v1/chat/completions", handler.Path);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.QueryDocumentsAsync("question", [new("a.txt", "private document")]));
-        Assert.Equal(1, handler.Calls);
         var health = HealthProbeOptions.FromConfiguration(Configuration()); Assert.Equal("inference", health.InferenceName);
         Assert.Equal("http://127.0.0.1:8000/v1/models", health.OllamaEndpoint.AbsoluteUri);
     }

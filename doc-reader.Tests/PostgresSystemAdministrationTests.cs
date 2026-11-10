@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Diagnostics;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Administration;
 using doc_reader.Application.Exceptions;
@@ -202,6 +203,103 @@ public sealed class PostgresSystemAdministrationTests
     }
 
     [PostgreSqlFact]
+    public async Task KilledWorkerProcessRecoversExpiredAttemptAndPreservesQueuedJob()
+    {
+        if (Environment.GetEnvironmentVariable("GEO_AI_CRASH_WORKER_CHILD") == "1")
+        {
+            var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable));
+            var name = connection.Database ?? "";
+            const string prefix = "geo_ai_migration_";
+            if (!name.StartsWith(prefix, StringComparison.Ordinal) || !Guid.TryParseExact(name[prefix.Length..], "N", out _))
+                throw new InvalidOperationException("Crash worker requires an isolated test database.");
+            var root = Environment.GetEnvironmentVariable("GEO_AI_CRASH_DOCUMENT_ROOT") ?? throw new InvalidOperationException("Missing test document root.");
+            var childDatabase = new Database(connection.ConnectionString, name);
+            var options = BackendOptions.Read(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), root) with
+            {
+                Storage = new(root, Path.Combine(root, "keys")),
+                InferenceRequests = new(1, 0, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5))
+            };
+            await using var childHost = await Fixture.StartHost(childDatabase, options);
+            using var childWorker = new DocumentProcessingWorker(childHost.Services.GetRequiredService<IServiceScopeFactory>(), options, NullLogger<DocumentProcessingWorker>.Instance);
+            await childWorker.StartAsync(default);
+            await ((IndexProbe)childHost.Services.GetRequiredService<IDocumentIndex>()).First.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            await Task.Delay(Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        await using var f = await Fixture.Start();
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+            foreach (var document in f.Docs)
+                await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>().EnqueueAsync(f.Admin.Id, document.Id, f.Source.Id, null, "crash-worker-test", default);
+
+        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("vstest");
+        start.ArgumentList.Add(typeof(PostgresSystemAdministrationTests).Assembly.Location);
+        start.ArgumentList.Add("/TestCaseFilter:FullyQualifiedName~KilledWorkerProcessRecoversExpiredAttemptAndPreservesQueuedJob");
+        start.Environment["GEO_AI_CRASH_WORKER_CHILD"] = "1";
+        start.Environment[PostgreSqlFactAttribute.ConnectionVariable] = f.Database.ConnectionString;
+        start.Environment["GEO_AI_CRASH_DOCUMENT_ROOT"] = f.Options.Storage.DocumentRoot;
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("Unable to start isolated worker process.");
+        Guid interrupted;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            while (true)
+            {
+                if (child.HasExited) throw new InvalidOperationException("Worker process exited before the simulated crash.");
+                await using var db = f.Database.CreateContext();
+                var active = await db.ProcessingJobs.AsNoTracking().SingleOrDefaultAsync(job => job.Status == ProcessingJobState.Processing && job.Stage == ProcessingJobStage.Indexing, timeout.Token);
+                if (active is not null) { interrupted = active.Id; break; }
+                await Task.Delay(50, timeout.Token);
+            }
+            child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+        }
+        finally
+        {
+            if (!child.HasExited) { child.Kill(entireProcessTree: true); await child.WaitForExitAsync(); }
+        }
+
+        ((IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>()).Release.TrySetResult();
+        using var restarted = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        await restarted.StartAsync(default);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            while (true)
+            {
+                await using var db = f.Database.CreateContext();
+                var jobs = await db.ProcessingJobs.AsNoTracking().ToArrayAsync(timeout.Token);
+                if (jobs.Any(job => job.Id == interrupted && job.Status == ProcessingJobState.Failed) && jobs.Any(job => job.Status == ProcessingJobState.Succeeded))
+                {
+                    Assert.Equal(2, jobs.Length);
+                    Assert.Equal(ProcessingFailure.ProcessingFailed, jobs.Single(job => job.Id == interrupted).Failure);
+                    Assert.All(jobs, job => Assert.Equal(1, job.Attempt));
+                    break;
+                }
+                await Task.Delay(50, timeout.Token);
+            }
+            using var retry = await f.Host.SendAsync(HttpMethod.Post, "/api/admin/jobs/retry", System.Text.Json.JsonSerializer.Serialize(new { jobId = interrupted }));
+            Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+            var retryJob = (await retry.Content.ReadFromJsonAsync<doc_reader.Application.DTO.Jobs.ProcessingJobResponse>(timeout.Token))!;
+            while (true)
+            {
+                await using var db = f.Database.CreateContext();
+                var resumed = await db.ProcessingJobs.AsNoTracking().SingleAsync(job => job.Id == retryJob.Id, timeout.Token);
+                if (resumed.Status == ProcessingJobState.Succeeded)
+                {
+                    Assert.Equal(2, resumed.Attempt);
+                    Assert.Equal(3, await db.ProcessingJobs.CountAsync(timeout.Token));
+                    break;
+                }
+                Assert.NotEqual(ProcessingJobState.Failed, resumed.Status);
+                await Task.Delay(50, timeout.Token);
+            }
+        }
+        finally { await restarted.StopAsync(default); }
+    }
+
+    [PostgreSqlFact]
     public async Task QueuedJobsSurviveWorkerRestartAndOneFailureDoesNotStopAnother()
     {
         await using var f = await Fixture.Start();
@@ -242,8 +340,8 @@ public sealed class PostgresSystemAdministrationTests
         internal Database Database => database; internal Host Host => host; internal AppUser Admin => admin;
         internal KnowledgeSource Source => source; internal Document[] Docs => docs;
         internal BackendOptions Options => host.Services.GetRequiredService<BackendOptions>();
-        internal static Task<Host> StartHost(Database database) => Host.StartAsync(configureServices: services =>
-        { services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>(); services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>(); services.AddScoped<ISystemAdministrationStore, EfSystemAdministrationStore>(); services.AddSingleton<IRuntimeSettings, RuntimeSettings>(); services.AddSingleton<IDocumentIndex, IndexProbe>(); });
+        internal static Task<Host> StartHost(Database database, BackendOptions? options = null) => Host.StartAsync(configureServices: services =>
+        { services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>(); services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>(); services.AddScoped<ISystemAdministrationStore, EfSystemAdministrationStore>(); services.AddSingleton<IRuntimeSettings, RuntimeSettings>(); services.AddSingleton<IDocumentIndex, IndexProbe>(); if (options is not null) services.AddSingleton(options); });
         internal static async Task<Fixture> Start()
         {
             var database = await Database.CreateAsync();

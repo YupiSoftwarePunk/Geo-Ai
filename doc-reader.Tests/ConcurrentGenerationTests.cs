@@ -231,8 +231,14 @@ public sealed class ConcurrentGenerationTests
                 CreateCollection create => Create(create),
                 GetCollectionInfoRequest => new GetCollectionInfoResponse
                 {
-                    Result = new CollectionInfo { Config = new CollectionConfig { Params = new CollectionParams
-                    { VectorsConfig = new VectorsConfig { Params = _vectorParameters } } } }
+                    Result = new CollectionInfo
+                    {
+                        Config = new CollectionConfig
+                        {
+                            Params = new CollectionParams
+                            { VectorsConfig = new VectorsConfig { Params = _vectorParameters } }
+                        }
+                    }
                 },
                 DeleteCollection => new CollectionOperationResponse { Result = true },
                 UpsertPoints points => Upsert(points),

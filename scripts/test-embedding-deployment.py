@@ -387,11 +387,12 @@ class ComposeChecks(unittest.TestCase):
         env_file.write_text("\n".join([
             f"MODEL_SNAPSHOT_DIRECTORY={directory.as_posix()}",
             f"EMBEDDING_SNAPSHOT_DIRECTORY={directory.as_posix()}",
+            "TEI_QDRANT_COLLECTION=isolated-embedding-test",
             f"SECRETS_DIR={directory.as_posix()}", f"TLS_DIRECTORY={directory.as_posix()}",
             "VLLM_GPU_0=GPU-11111111-1111-1111-1111-111111111111",
             "VLLM_GPU_1=GPU-22222222-2222-2222-2222-222222222222",
         ]), encoding="utf-8")
-        env = {key: value for key, value in os.environ.items() if not key.startswith(("VLLM_", "MODEL_", "EMBEDDING_", "SECRETS_", "TLS_", "INFERENCE_", "OLLAMA_"))}
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("VLLM_", "MODEL_", "EMBEDDING_", "TEI_", "SECRETS_", "TLS_", "INFERENCE_", "OLLAMA_"))}
         result = subprocess.run(["docker", "compose", "--env-file", str(env_file), "-f", "compose.yaml",
                                  "-f", "deploy/compose.vllm.yaml", "-f", "deploy/compose.embedding.yaml",
                                  "config", "--format", "json"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
@@ -411,6 +412,14 @@ class ComposeChecks(unittest.TestCase):
             self.assertFalse(services[name].get("ports"), name)
             self.assertFalse(services[name].get("gpus"), name)
         self.assertEqual("false", services["app"]["environment"]["START_LOCAL_SERVICES"])
+        app_env = services["app"]["environment"]
+        self.assertEqual("openai", app_env["EMBEDDING_PROVIDER"])
+        self.assertEqual("http://embedding:8080/v1/", app_env["EMBEDDING_BASE_URL"])
+        self.assertEqual("geo-ai-embedding", app_env["EMBEDDING_MODEL"])
+        self.assertEqual("/run/secrets/embedding_api_key", app_env["EMBEDDING_API_KEY_FILE"])
+        self.assertEqual("1024", app_env["EMBEDDING_DIMENSIONS"])
+        self.assertEqual("4", app_env["EMBEDDING_BATCH_SIZE"])
+        self.assertEqual("isolated-embedding-test", app_env["QDRANT_COLLECTION"])
 
     def test_pins_limits_snapshot_and_restart_are_preserved(self):
         services = self.config["services"]

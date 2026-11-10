@@ -153,6 +153,20 @@ public sealed class PostgresDocumentProcessingTests
     }
 
     [PostgreSqlFact]
+    public async Task RealQdrantRejectsIncompatibleCollectionBeforeIndexing()
+    {
+        await using var f = await Fixture.Start();
+        await f.Vectors.CreateCollectionAsync(f.Collection, new Qdrant.Client.Grpc.VectorParams
+        { Size = 5, Distance = Qdrant.Client.Grpc.Distance.Cosine });
+        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, f.Vectors);
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            pipeline.IndexAsync(new("input.txt", "Геологический документ"), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+        Assert.Equal(5UL, (await f.Vectors.GetCollectionInfoAsync(f.Collection)).Config.Params.VectorsConfig.Params.Size);
+    }
+
+    [PostgreSqlFact]
     public Task StructuredCsvFlowsThroughWorkerAndQdrant() => StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant("input.csv", "ПР-03", "2.65");
 
     [PostgreSqlFact]
@@ -512,13 +526,16 @@ public sealed class PostgresDocumentProcessingTests
     public async Task FailedIndexDeletionDoesNotReportSuccessAndCanBeRetried()
     {
         await using var f = await Fixture.Start(); using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
-        await f.Process(); var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>(); index.FailRemove = true;
+        await f.Process();
+        long versionBeforeRemoval;
+        await using (var db = f.Database.CreateContext()) versionBeforeRemoval = (await db.Documents.SingleAsync()).AccessVersion;
+        var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>(); index.FailRemove = true;
         using var failed = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         await using (var db = f.Database.CreateContext())
         {
             Assert.Single(await db.AuditEvents.Where(entry => entry.Action == "document.index_removal_requested").ToArrayAsync());
             Assert.Empty(await db.AuditEvents.Where(entry => entry.Action == "document.index_removed").ToArrayAsync());
-            Assert.True((await db.Documents.SingleAsync()).AccessVersion > 2);
+            Assert.True((await db.Documents.SingleAsync()).AccessVersion > versionBeforeRemoval);
         }
         index.FailRemove = false; using var retry = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
         Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode); Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
