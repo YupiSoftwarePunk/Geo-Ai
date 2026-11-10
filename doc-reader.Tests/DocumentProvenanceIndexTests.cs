@@ -108,6 +108,46 @@ public sealed class DocumentProvenanceIndexTests
     }
 
     [Fact]
+    public async Task IndexingSplitsEmbeddingAndUpsertRequestsIntoConfiguredBatches()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var options = Options() with { Rag = Options().Rag with { EmbeddingBatchSize = 2 } };
+        var document = Document() with
+        {
+            Fragments = Enumerable.Range(0, 5).Select(i => new SourceFragment($"Русский текст {i}", i)).ToArray()
+        };
+        var pipeline = new RagPipeline(options, model, vectors.Client);
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        Assert.Equal(3, model.EmbedCalls);
+        Assert.Equal(new[] { 2, 2, 1 }, vectors.BatchSizes);
+        var ids = vectors.PointIds.ToArray();
+        Assert.Equal(5, ids.Distinct().Count());
+        vectors.BatchSizes.Clear(); vectors.PointIds.Clear();
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        Assert.Equal(ids, vectors.PointIds);
+    }
+
+    [Fact]
+    public async Task IncorrectEmbeddingDimensionFailsBeforeWritingToQdrant()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var options = Options() with { Vector = new("provenance-test", 3) };
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            new RagPipeline(options, model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.EmbeddingUnavailable, error.Failure);
+        Assert.Null(vectors.LastUpsert);
+    }
+
+    [Fact]
+    public async Task UnavailableQdrantProducesSafeIndexFailure()
+    {
+        using var vectors = new Vectors { FailUpsert = true }; using var model = new ConversationContextTests.Model();
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            new RagPipeline(Options(), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+    }
+
+    [Fact]
     public async Task PdfExtractionAndFileLibraryKeepPagesAndCatalogCompatibleFragmentIds()
     {
         var directory = Directory.CreateTempSubdirectory("geo-ai-provenance-");
@@ -148,11 +188,20 @@ public sealed class DocumentProvenanceIndexTests
         internal ConcurrentGenerationTests.VectorInvoker Inner { get; } = new();
         internal QdrantClient Client { get; }
         internal UpsertPoints? LastUpsert;
+        internal bool FailUpsert;
+        internal List<int> BatchSizes { get; } = [];
+        internal List<string> PointIds { get; } = [];
         internal Vectors() => Client = new(new QdrantGrpcClient(this));
         public void Dispose() => Client.Dispose();
         public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
         {
-            if (request is UpsertPoints points) LastUpsert = points;
+            if (request is UpsertPoints points)
+            {
+                if (FailUpsert) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));
+                LastUpsert = points;
+                BatchSizes.Add(points.Points.Count);
+                PointIds.AddRange(points.Points.Select(point => point.Id.Uuid));
+            }
             return Inner.AsyncUnaryCall(method, host, options, request);
         }
         public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> m, string? h, CallOptions o, TRequest r) => throw new NotSupportedException();

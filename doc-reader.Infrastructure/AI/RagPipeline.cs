@@ -30,18 +30,22 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     private readonly IDocumentScopeValidator? _scopeValidator;
     private readonly IInferenceExecutor _executor;
 
-    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options)) { }
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options), embeddingHandler: EmbeddingHandler(options)) { }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator)
-        : this(options, ModelHandler(options), scopeValidator) { }
+        : this(options, ModelHandler(options), scopeValidator, embeddingHandler: EmbeddingHandler(options)) { }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator, IInferenceExecutor executor)
-        : this(options, ModelHandler(options), scopeValidator, executor: executor) { }
+        : this(options, ModelHandler(options), scopeValidator, executor: executor, embeddingHandler: EmbeddingHandler(options)) { }
 
     private static HttpMessageHandler ModelHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
         new InferenceHttpHandler(options.Inference.BaseUrl is { } endpoint ? [endpoint] : options.OllamaWorkerEndpoints, options.Inference.Credential);
 
-    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null, IInferenceExecutor? executor = null)
+    private static HttpMessageHandler? EmbeddingHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
+        options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi
+            ? new InferenceHttpHandler([options.Endpoints.Ollama]) : null;
+
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null, IInferenceExecutor? executor = null, HttpMessageHandler? embeddingHandler = null)
     {
         _options = options;
         _scopeValidator = scopeValidator;
@@ -49,6 +53,11 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         _executor = executor ?? new InferenceExecutor(options.InferenceRequests);
         if (options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi)
         {
+            _ollama = new OllamaApiClient(new HttpClient(embeddingHandler ?? modelHandler, disposeHandler: false)
+            {
+                BaseAddress = options.Endpoints.Ollama,
+                Timeout = options.Model.RequestTimeout
+            });
             _generationWorkers = [new OpenAiTextGenerationClient(new HttpClient(modelHandler)
             {
                 BaseAddress = options.Inference.BaseUrl,
@@ -259,9 +268,12 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                     $"Ollama returned {embeddings.Embeddings.Count} embeddings for {chunkBatch.Length} document chunks.");
             }
 
-            if (managementValidation is not null && embeddings.Embeddings.Any(vector => vector.Length != _options.Vector.Dimensions ||
+            if (embeddings.Embeddings.Any(vector => vector.Length != _options.Vector.Dimensions ||
                     vector.ToArray().Any(value => !float.IsFinite(value))))
-                throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
+            {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
+                throw new InvalidOperationException("Embedding runtime returned invalid vectors or a dimension incompatible with the configured index.");
+            }
 
             var points = chunkBatch.Select((chunk, index) => new PointStruct
             {
@@ -315,7 +327,15 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             var obsolete = new Filter();
             obsolete.Must.Add(Conditions.MatchKeyword("document_identity", Identity(document)));
             obsolete.MustNot.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
-            await _qdrant.DeleteAsync(_options.Vector.Collection, obsolete, wait: true, cancellationToken: cancellationToken);
+            try
+            {
+                await _qdrant.DeleteAsync(_options.Vector.Collection, obsolete, wait: true, cancellationToken: cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable);
+                throw new InvalidOperationException("Qdrant failed to remove obsolete document embeddings.", exception);
+            }
         }
     }
 

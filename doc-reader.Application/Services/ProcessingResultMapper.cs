@@ -30,7 +30,7 @@ internal static class ProcessingResultMapper
         ProcessingFailure.DocumentChanged => new("document_changed", "Документ изменился во время обработки."),
         ProcessingFailure.AccessRevoked => new("access_revoked", "Доступ для обработки отозван."),
         ProcessingFailure.EmbeddingUnavailable => new("embedding_unavailable", "Сервис векторизации недоступен или вернул некорректные векторы; проверьте размерность модели."),
-        ProcessingFailure.IndexUnavailable => new("index_unavailable", "Индекс недоступен."),
+        ProcessingFailure.IndexUnavailable => new("index_unavailable", "Индекс недоступен или его параметры несовместимы с моделью; проверьте Qdrant и размерность коллекции."),
         _ => new("processing_failed", "Не удалось обработать документ.")
     };
 }

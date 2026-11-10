@@ -171,7 +171,7 @@ public sealed class ConcurrentGenerationTests
         var vectors = new VectorInvoker();
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
         var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = "2" }).Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
+        { ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = "2", ["EMBEDDING_DIMENSIONS"] = "2" }).Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
         Task<string> Run(string name) => conversation
             ? Chat(name) : pipeline.QueryDocumentsAsync("question", [new(name + ".txt", name + " context")], timeout.Token);
         async Task<string> Chat(string name)

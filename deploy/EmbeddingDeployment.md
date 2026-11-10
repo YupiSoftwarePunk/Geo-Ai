@@ -10,17 +10,18 @@ been loaded; target-host deployment and measurements remain pending review.
   `nomic-embed-text`, 768 dimensions, batches of 24, GPU layers 999 and an infinite
   transport timeout. These defaults were implemented before DO-03; they do not
   pin an embedding artifact or isolate its memory from generation.
-- [RagPipeline](../doc-reader.Infrastructure/AI/RagPipeline.cs) creates its
-  embedding client only for the Ollama provider. The OpenAI/vLLM path rejects
-  indexing/RAG without that client. A TEI endpoint alone will not enable indexing.
+- [RagPipeline](../doc-reader.Infrastructure/AI/RagPipeline.cs) uses Ollama for
+  embeddings independently of the generation provider. With OpenAI/vLLM it uses
+  a separate loopback-only HTTP transport without the generation credential.
+  A TEI endpoint alone still does not enable indexing.
 - DO-02 proposes Qwen3-Embedding-0.6B as a multilingual CPU pilot. Its main model
   profile reserves two GPUs for generation; this step preserves that allocation.
 - The specification `ТЗ ИИ11.docx` v1.0 is absent from this checkout. This plan
   follows the supplied DO-03 card and existing configuration/contracts. Compliance
   with the unavailable sections 2, 6 and 12 remains to be checked.
 - BE-02 public HTTP DTOs and frontend remain unchanged. A separate backend task
-  must supply an independent embedding transport, trusted endpoint policy,
-  credentials, cancellation and index migration before production integration.
+  must supply a TEI-compatible embedding transport, trusted endpoint policy,
+  credentials and index migration before production integration.
 
 ## Pinned embedding candidate
 
