@@ -39,6 +39,7 @@ public sealed record VectorOptions(string Collection, int Dimensions);
 public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSize, int SearchLimit, int HistoryMessages)
 {
     public float? MinScore { get; init; }
+    public int? ContextBudgetTokens { get; init; }
 }
 
 public sealed record StorageOptions(string DocumentRoot, string KeyPath)
@@ -148,7 +149,10 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                 ConfigurationValue.Integer(configuration, "EMBEDDING_DIMENSIONS", 768, 1)),
             new(chunkSize, overlap, embeddingBatchSize,
                 ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1))
-            { MinScore = ConfigurationValue.OptionalCosineScore(configuration, "RAG_SEARCH_MIN_SCORE") },
+            {
+                MinScore = ConfigurationValue.OptionalCosineScore(configuration, "RAG_SEARCH_MIN_SCORE"),
+                ContextBudgetTokens = ConfigurationValue.OptionalPositiveInteger(configuration, "RAG_CONTEXT_BUDGET_TOKENS")
+            },
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
             startLocal, ConfigurationValue.Boolean(configuration, "AUTH_REQUIRE_HTTPS", false))
@@ -189,6 +193,12 @@ internal static class ConfigurationValue
             !float.IsFinite(value) || value < -1 || value > 1)
             throw Error(key, "must be a finite cosine score between -1 and 1, or empty to disable");
         return value;
+    }
+
+    internal static int? OptionalPositiveInteger(IConfiguration configuration, string key)
+    {
+        if (string.IsNullOrWhiteSpace(configuration[key])) return null;
+        return Integer(configuration, key, 0, 1);
     }
 
     internal static bool Boolean(IConfiguration configuration, string key, bool fallback)

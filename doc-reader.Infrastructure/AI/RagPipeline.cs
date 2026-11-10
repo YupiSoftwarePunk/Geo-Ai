@@ -445,7 +445,8 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         var scopedPoints = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && sources.ContainsKey(key.StringValue)).ToArray();
         if ((searchResult.Count > 0 && scopedPoints.Length == 0) || scopedPoints.Any(point => !float.IsFinite(point.Score)))
             throw IndexUnavailable();
-        var relevant = scopedPoints.Where(point => _options.Rag.MinScore is not { } minimum || point.Score >= minimum).ToArray();
+        var relevant = scopedPoints.Where(point => _options.Rag.MinScore is not { } minimum || point.Score >= minimum)
+            .Take(_options.Rag.SearchLimit).ToArray();
         if (relevant.Length == 0)
         {
             // A score threshold can produce an empty result with a healthy index.
@@ -510,7 +511,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         if (_options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi && window > _contextLength)
             throw new ContextLimitExceededException();
         return ConversationContextBuilder.Build(instructions, question, history, passages, window,
-            settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, _options.Model.ContextOverheadTokens);
+            settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, _options.Model.ContextOverheadTokens, _options.Rag.ContextBudgetTokens);
     }
 
     private Task<string> GenerateConversationAnswerAsync(
