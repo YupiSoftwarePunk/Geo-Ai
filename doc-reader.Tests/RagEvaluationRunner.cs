@@ -113,6 +113,12 @@ internal static class RagEvaluationRunner
                     }
                     else if (allowed.Length > 0)
                     {
+                        // Registered documents must be explicitly indexed before retrieval.
+                        foreach (var id in allowed)
+                        {
+                            var candidate = sources[id];
+                            await pipeline!.IndexAsync(candidate, cancellation => scope.ValidateAsync([candidate], cancellation), deadline.Token);
+                        }
                         var response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
                             allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
                         answer = response.Answer;

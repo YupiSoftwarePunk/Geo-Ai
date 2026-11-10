@@ -104,6 +104,17 @@ public sealed class PostgresAgentMessageTests
             using var response = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"test","useDocuments":false}""");
             await Error(response, 403); Assert.Equal(0, model.GenerationCalls); return;
         }
+        // Prepare the document index independently of the agent message request.
+        await using (var database = isolated.CreateContext())
+        {
+            var catalog = new EfDocumentCatalogStore(database);
+            var row = Assert.Single(await catalog.ReadableAsync(actor.Id, default), item => item.Id == allowed.Id);
+            var source = await SourceDocumentReader.ReadAsync(row, actor.Id, catalog,
+                new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()), default);
+            Assert.NotNull(source);
+            var pipeline = Assert.IsType<RagPipeline>(host.Services.GetRequiredService<IAgentAnswerGenerator>());
+            await pipeline.IndexAsync(source, token => catalog.ValidateAsync(actor.Id, [source], token), default);
+        }
         using (var invalid = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"   "}""")) await Error(invalid, 400);
         foreach (var id in new[] { foreign.Id, ordinary.Id, Guid.NewGuid() })
         { using var response = await host.SendAsync(HttpMethod.Post, $"/api/agent-chats/{id}/messages", """{"prompt":"test","useDocuments":false}"""); await Error(response, 404); }

@@ -122,13 +122,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         try
         {
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var corpusHash = ComputeCorpusHash(documents);
-            if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
-            {
-                await EnsureCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
-                _indexedCorpusHash = corpusHash;
-            }
+            await PrepareIndexForQueryAsync(documents, validateAccess, cancellationToken);
 
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             prepared = await BuildIndexedContextAsync(userQuestion, documents, cancellationToken, validateAccess);
@@ -199,13 +193,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         try
         {
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var corpusHash = ComputeCorpusHash(documents);
-            if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
-            {
-                await EnsureCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
-                _indexedCorpusHash = corpusHash;
-            }
+            await PrepareIndexForQueryAsync(documents, validateAccess, cancellationToken);
 
             var retrievalQuery = string.Join("\n", prepared.Messages.Skip(1)
                 .Select(turn => $"{turn.Role}: {turn.Content}"));
@@ -231,6 +219,35 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
         _executor.ExecuteAsync(async token => { await IngestDocumentsCoreAsync(documents, token, validateAccess); return true; }, cancellationToken);
+
+    private async Task PrepareIndexForQueryAsync(IReadOnlyList<SourceDocument> documents,
+        Func<CancellationToken, Task>? validateAccess, CancellationToken token)
+    {
+        await EnsureCollectionAsync(token);
+        // Catalog documents are published by the worker. A search must never
+        // resurrect a removed index or publish only part of a failed refresh.
+        var registered = documents.Where(document => document.DocumentId.HasValue).ToArray();
+        foreach (var document in registered)
+        {
+            await ValidateRequestAsync(documents, validateAccess, token);
+            if (document.Fragments is null || document.Fragments.Count == 0) throw IndexUnavailable();
+            var filter = new Filter();
+            filter.Must.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
+            var count = await _qdrant.CountAsync(_options.Vector.Collection, filter, exact: true, cancellationToken: token);
+            if (count != (ulong)document.Fragments.Count) throw IndexUnavailable();
+        }
+
+        // Non-catalog documents are used by the standalone local evaluation path.
+        var transient = documents.Where(document => !document.DocumentId.HasValue).ToArray();
+        if (transient.Length == 0) return;
+        var corpusHash = ComputeCorpusHash(transient);
+        if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
+        {
+            await IngestDocumentsAsync(transient, token, validateAccess);
+            _indexedCorpusHash = corpusHash;
+        }
+        await ValidateRequestAsync(documents, validateAccess, token);
+    }
 
     private async Task<float[][]> EmbedAsync(IReadOnlyList<string> texts, CancellationToken token)
     {

@@ -81,16 +81,46 @@ public sealed class DocumentProvenanceIndexTests
     }
 
     [Fact]
-    public async Task CorpusCacheNoticesChangedCoordinatesAndRebuildsInsteadOfUsingOldPayload()
+    public async Task ChangedCoordinatesRequireCompletedIndexBeforeSearch()
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
         var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
         var document = Document();
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
         await pipeline.AnswerInConversationAsync("question", [], true, [document]);
-        await pipeline.AnswerInConversationAsync("question", [], true,
-            [document with { Fragments = [document.Fragments![0] with { Page = 4 }] }]);
+        var changed = document with { Fragments = [document.Fragments![0] with { Page = 4 }] };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [changed]));
+        Assert.Equal(1, vectors.Inner.IndexBuilds);
+        await pipeline.IndexAsync(changed, _ => Task.CompletedTask, default);
+        await pipeline.AnswerInConversationAsync("question", [], true, [changed]);
         Assert.Equal(2, vectors.Inner.IndexBuilds);
         Assert.Equal(4, Assert.Single(vectors.LastUpsert!.Points).Payload["page"].IntegerValue);
+    }
+
+    [Fact]
+    public async Task RegisteredDocumentDoesNotRecreateMissingIndexDuringSearch()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [Document()]));
+        Assert.Equal(0, model.EmbedCalls);
+        Assert.Equal(0, model.GenerationCalls);
+        Assert.Null(vectors.LastUpsert);
+    }
+
+    [Fact]
+    public async Task PartialIndexIsNotSentToModelAndCanBeRepaired()
+    {
+        using var vectors = new Vectors { CountOverride = 1 }; using var model = new ConversationContextTests.Model();
+        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        var document = Document() with { Fragments = [new("first", 0), new("second", 1)] };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [document]));
+        Assert.Equal(0, model.GenerationCalls);
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        vectors.CountOverride = null;
+        var answer = await pipeline.AnswerInConversationAsync("question", [], true, [document]);
+        Assert.True(answer.UsedDocuments);
+        Assert.Equal(1, model.GenerationCalls);
     }
 
     [Theory]
@@ -227,6 +257,7 @@ public sealed class DocumentProvenanceIndexTests
         internal QdrantClient Client { get; }
         internal UpsertPoints? LastUpsert;
         internal bool FailUpsert, FailDelete;
+        internal ulong? CountOverride;
         internal VectorParams? CollectionOverride;
         internal List<int> BatchSizes { get; } = [];
         internal List<string> PointIds { get; } = [];
@@ -238,6 +269,11 @@ public sealed class DocumentProvenanceIndexTests
         public void Dispose() => Client.Dispose();
         public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
         {
+            if (request is CountPoints && CountOverride.HasValue)
+            {
+                object response = new CountResponse { Result = new CountResult { Count = CountOverride.Value } };
+                return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+            }
             if (request is GetCollectionInfoRequest && CollectionOverride is not null)
             {
                 object response = new GetCollectionInfoResponse

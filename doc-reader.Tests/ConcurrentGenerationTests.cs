@@ -243,6 +243,14 @@ public sealed class ConcurrentGenerationTests
                 DeleteCollection => new CollectionOperationResponse { Result = true },
                 UpsertPoints points => Upsert(points),
                 DeletePoints => new PointsOperationResponse { Result = new UpdateResult { Status = UpdateStatus.Completed } },
+                CountPoints count => new CountResponse
+                {
+                    Result = new CountResult
+                    {
+                        Count = (ulong)_points.Count(point =>
+                    point.Payload.TryGetValue("document_key", out var key) && key.StringValue == count.Filter.Must[0].Field.Match.Keyword)
+                    }
+                },
                 QueryPoints => Query(),
                 _ => throw new InvalidOperationException("Unexpected vector operation: " + method.Name)
             };

@@ -116,9 +116,22 @@ try {
     'audit-only-password' | & docker exec -i $backendName sh -c 'umask 077; cat > /tmp/document-admin.secret'
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the temporary maintenance credential.' }
     $auditAccount = Invoke-AuditApi '/api/auth/me'
-    & docker exec --env DOCUMENT_ADMIN_PASSWORD_FILE=/tmp/document-admin.secret $backendName `
-        dotnet /audit/doc-reader.dll documents register --username audit --file audit.txt --owner "$($auditAccount.id)" | Out-Null
+    $source = Invoke-AuditApi '/api/admin/knowledge-sources' 201 POST @{
+        name = 'Synthetic smoke source'; description = 'Isolated model test'; isEnabled = $true
+        access = @{ userIds = @($auditAccount.id); groupIds = @() }
+    }
+    $registration = & docker exec --env DOCUMENT_ADMIN_PASSWORD_FILE=/tmp/document-admin.secret $backendName `
+        dotnet /audit/doc-reader.dll documents register --username audit --file audit.txt --owner "$($auditAccount.id)" --sources "$($source.id)"
     if ($LASTEXITCODE -ne 0) { throw 'Could not register the explicitly owned test document.' }
+    $document = $registration | ConvertFrom-Json
+    $job = Invoke-AuditApi "/api/admin/documents/$($document.documentId)/refresh?knowledgeSourceId=$($source.id)" 202 POST
+    $jobDeadline = [DateTime]::UtcNow.AddSeconds($RequestTimeoutSeconds)
+    do {
+        Start-Sleep -Milliseconds 500
+        $jobStatus = Invoke-AuditApi "/api/jobs/$($job.id)"
+        if ($jobStatus.status -eq 'failed') { throw "Document indexing failed: $($jobStatus.failure.code)" }
+    } while ($jobStatus.status -notin @('succeeded', 'succeeded_with_warnings') -and [DateTime]::UtcNow -lt $jobDeadline)
+    if ($jobStatus.status -notin @('succeeded', 'succeeded_with_warnings')) { throw 'Document indexing timed out.' }
     $ragChat = Invoke-AuditApi '/api/chats' 201 POST @{ title = 'Real RAG audit' }
     $timer.Restart()
     $answer = Invoke-AuditApi "/api/chats/$($ragChat.id)/messages" 200 POST @{

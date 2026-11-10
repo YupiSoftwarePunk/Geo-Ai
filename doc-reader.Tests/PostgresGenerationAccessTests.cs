@@ -88,6 +88,17 @@ public sealed class PostgresGenerationAccessTests
             Assert.Equal(0, model.GenerationCalls); Assert.Equal(0, model.EmbedCalls);
             return;
         }
+        // Registered documents must be indexed before the positive RAG scenario.
+        await using (var database = isolated.CreateContext())
+        {
+            var catalog = new EfDocumentCatalogStore(database);
+            var row = Assert.Single(await catalog.ReadableAsync(actor.Id, default), item => item.Id == document.Id);
+            var source = await SourceDocumentReader.ReadAsync(row, actor.Id, catalog,
+                new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()), default);
+            Assert.NotNull(source);
+            var pipeline = Assert.IsType<RagPipeline>(host.Services.GetRequiredService<IAnswerGenerator>());
+            await pipeline.IndexAsync(source, token => catalog.ValidateAsync(actor.Id, [source], token), default);
+        }
         using (var plain = await host.SendAsync(HttpMethod.Post, "/query", """{"prompt":"plain question","useDocuments":false}""")) Assert.Equal(HttpStatusCode.OK, plain.StatusCode);
         var chatId = await CreateChat();
         using (var success = await host.SendAsync(HttpMethod.Post, $"/api/chats/{chatId}/messages", """{"prompt":"document question","useDocuments":true}"""))
