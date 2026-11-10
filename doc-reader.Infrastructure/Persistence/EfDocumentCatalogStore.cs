@@ -218,6 +218,14 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     {
         await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        // Keep the access version and indexed point IDs when the complete persisted
+        // extraction snapshot is unchanged. Authorization and the row lock are still
+        // required, and the worker will still upsert and clean obsolete index points.
+        if (await SnapshotMatchesAsync(document, content, token))
+        {
+            if (transaction is not null) await transaction.CommitAsync(token);
+            return;
+        }
         await database.DocumentFragments.Where(fragment => fragment.DocumentId == documentId).ExecuteDeleteAsync(token);
         foreach (var entry in database.ChangeTracker.Entries<DocumentFragment>().Where(entry => entry.Entity.DocumentId == documentId).ToArray()) entry.State = EntityState.Detached;
         document.Fragments.Clear();
@@ -228,6 +236,26 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         AddAudit(actorId, documentId, "document.content_refreshed", requestId, new { document.AccessVersion });
         await database.SaveChangesAsync(token);
         if (transaction is not null) await transaction.CommitAsync(token);
+    }
+
+    private async Task<bool> SnapshotMatchesAsync(Document document, DocumentContentSnapshot content, CancellationToken token)
+    {
+        if (content.Fragments.Count == 0 || document.ContentHash != content.ContentHash || document.ExtractionKey != content.ExtractionKey ||
+            document.FileName != content.FileName || document.MediaType != content.MediaType || document.SizeBytes != content.SizeBytes ||
+            document.ModifiedAtUtc?.Ticks / 10 != content.ModifiedAtUtc.Ticks / 10 || document.SpreadsheetData != content.SpreadsheetData ||
+            JsonSerializer.Serialize(document.Extraction) != JsonSerializer.Serialize(content.Extraction)) return false;
+
+        var stored = await database.DocumentFragments.AsNoTracking().Where(fragment => fragment.DocumentId == document.Id)
+            .OrderBy(fragment => fragment.Ordinal).ToArrayAsync(token);
+        if (stored.Length != content.Fragments.Count) return false;
+        for (var i = 0; i < stored.Length; i++)
+        {
+            var existing = stored[i]; var incoming = content.Fragments[i];
+            if (existing.Id == Guid.Empty || existing.Ordinal != i || existing.ContentHash != content.ContentHash ||
+                existing.ExtractionKey != content.ExtractionKey || existing.Text != incoming.Text || existing.Page != incoming.Page ||
+                existing.Section != incoming.Section || JsonSerializer.Serialize(existing.Origin) != JsonSerializer.Serialize(incoming.Origin)) return false;
+        }
+        return true;
     }
 
     public async Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)

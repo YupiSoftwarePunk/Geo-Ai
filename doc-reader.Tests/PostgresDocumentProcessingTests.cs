@@ -69,6 +69,90 @@ public sealed class PostgresDocumentProcessingTests
     }
 
     [PostgreSqlFact]
+    public async Task RepeatedRefreshOfUnchangedFileKeepsVersionAndPointIds()
+    {
+        await using var f = await Fixture.Start();
+        await File.WriteAllTextAsync(f.Path, string.Concat(Enumerable.Repeat("Русский текст геологического отчёта. ", 200)));
+        using (var first = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        await f.Process();
+        long version;
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Equal(ProcessingJobState.Succeeded, (await db.ProcessingJobs.SingleAsync()).Status);
+            version = (await db.Documents.SingleAsync()).AccessVersion;
+        }
+        var firstPoints = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 100, payloadSelector: true);
+        Assert.True(firstPoints.Count > 1);
+        var ids = firstPoints.Select(point => point.Id.Uuid).Order().ToArray();
+
+        using (var second = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Equal(version, (await db.Documents.SingleAsync()).AccessVersion);
+            Assert.Equal(2, await db.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Succeeded));
+        }
+        var secondPoints = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 100, payloadSelector: true);
+        Assert.Equal(ids, secondPoints.Select(point => point.Id.Uuid).Order().ToArray());
+        Assert.Equal((ulong)ids.Length, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task RefreshOfChangedFileStillChangesVersionAndReplacesOldPoints()
+    {
+        await using var f = await Fixture.Start();
+        using (var first = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        await f.Process();
+        long version;
+        await using (var db = f.Database.CreateContext()) version = (await db.Documents.SingleAsync()).AccessVersion;
+        var before = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true)).Id.Uuid;
+        await File.WriteAllTextAsync(f.Path, "Изменённый геологический документ");
+        using (var second = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext()) Assert.True((await db.Documents.SingleAsync()).AccessVersion > version);
+        var after = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true));
+        Assert.NotEqual(before, after.Id.Uuid);
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task ReindexingRussianDocumentKeepsPointIdsMetadataAndAccessSnapshot()
+    {
+        await using var f = await Fixture.Start();
+        Guid documentId; Guid readerId;
+        await using (var db = f.Database.CreateContext())
+        {
+            documentId = (await db.Documents.SingleAsync()).Id;
+            readerId = (await db.Users.SingleAsync(user => user.Username == "reader")).Id;
+        }
+        var fragments = Enumerable.Range(0, 7).Select(i => new doc_reader.Application.Models.SourceFragment(
+            string.Concat(Enumerable.Repeat($"Русский текст фрагмента {i}. ", 100)), i, Guid.NewGuid(), i + 1, "Геологический раздел")).ToArray();
+        var document = new doc_reader.Application.Models.SourceDocument("input.txt", "", documentId, new string('a', 64), 1,
+            Fragments: fragments, ExtractionKey: new string('b', 64),
+            IndexAccess: new(readerId, [readerId], [], [f.Source.Id]));
+        var options = f.Options with { Vector = new(f.Collection, 4), Rag = f.Options.Rag with { EmbeddingBatchSize = 2 } };
+        var pipeline = new RagPipeline(options, f.Model, f.Vectors);
+
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        var first = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 10, payloadSelector: true);
+        Assert.Equal(7, first.Count);
+        Assert.All(first, point =>
+        {
+            Assert.Equal(documentId.ToString(), point.Payload["document_id"].StringValue);
+            Assert.Equal("Геологический раздел", point.Payload["section"].StringValue);
+            Assert.Equal(document.ContentHash, point.Payload["content_hash"].StringValue);
+            Assert.Contains(point.Payload["page"].IntegerValue, Enumerable.Range(1, 7).Select(i => (long)i));
+            Assert.Contains(point.Payload["direct_user_ids"].ListValue.Values, value => value.StringValue == readerId.ToString());
+            Assert.Contains(point.Payload["knowledge_source_ids"].ListValue.Values, value => value.StringValue == f.Source.Id.ToString());
+        });
+        var ids = first.Select(point => point.Id.Uuid).Order().ToArray();
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        var second = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 10, payloadSelector: true);
+        Assert.Equal(7UL, await f.Vectors.CountAsync(f.Collection));
+        Assert.Equal(ids, second.Select(point => point.Id.Uuid).Order().ToArray());
+    }
+
+    [PostgreSqlFact]
     public Task StructuredCsvFlowsThroughWorkerAndQdrant() => StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant("input.csv", "ПР-03", "2.65");
 
     [PostgreSqlFact]

@@ -72,6 +72,15 @@ public sealed class DocumentProvenanceIndexTests
     }
 
     [Fact]
+    public void ChangingEmbeddingModelChangesIndexIdentityEvenAtSameDimension()
+    {
+        var options = Options(); var document = Document();
+        var original = new RagPipeline(options);
+        var replacement = new RagPipeline(options with { Model = options.Model with { EmbeddingModel = "other-model" } });
+        Assert.NotEqual(original.IndexKey(document), replacement.IndexKey(document));
+    }
+
+    [Fact]
     public async Task CorpusCacheNoticesChangedCoordinatesAndRebuildsInsteadOfUsingOldPayload()
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
@@ -147,6 +156,21 @@ public sealed class DocumentProvenanceIndexTests
         Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
     }
 
+    [Fact]
+    public async Task FailedObsoletePointCleanupFailsIndexingAndCanBeRetried()
+    {
+        using var vectors = new Vectors { FailDelete = true }; using var model = new ConversationContextTests.Model();
+        var pipeline = new RagPipeline(Options(), model, vectors.Client);
+        var document = Document();
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            pipeline.IndexAsync(document, _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+        var originalId = Assert.Single(vectors.LastUpsert!.Points).Id.Uuid;
+        vectors.FailDelete = false;
+        Assert.Equal(1, await pipeline.IndexAsync(document, _ => Task.CompletedTask, default));
+        Assert.Equal(originalId, Assert.Single(vectors.LastUpsert!.Points).Id.Uuid);
+    }
+
     [Theory]
     [InlineData(3, Distance.Cosine)]
     [InlineData(4, Distance.Euclid)]
@@ -202,7 +226,7 @@ public sealed class DocumentProvenanceIndexTests
         internal ConcurrentGenerationTests.VectorInvoker Inner { get; }
         internal QdrantClient Client { get; }
         internal UpsertPoints? LastUpsert;
-        internal bool FailUpsert;
+        internal bool FailUpsert, FailDelete;
         internal VectorParams? CollectionOverride;
         internal List<int> BatchSizes { get; } = [];
         internal List<string> PointIds { get; } = [];
@@ -220,6 +244,7 @@ public sealed class DocumentProvenanceIndexTests
                 { Params = new CollectionParams { VectorsConfig = new VectorsConfig { Params = CollectionOverride } } } } };
                 return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
             }
+            if (request is DeletePoints && FailDelete) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));
             if (request is UpsertPoints points)
             {
                 if (FailUpsert) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));
