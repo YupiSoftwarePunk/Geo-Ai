@@ -31,6 +31,16 @@ screens stay mounted to preserve draft messages when navigating. The admin
 page mounts only for an admin; the backend remains responsible for authorization.
 Unknown routes and denied admin routes show Russian messages.
 
+`/admin/agents` provides an admin-only configuration editor and version viewer.
+Create/edit name, description, instructions, all model parameters, source UUIDs,
+tools, status, response format and assignments. Saving rereads the server result;
+historical versions remain read-only. Field errors and conflicts retain input.
+Navigation/reload warns before discarding drafts. Drafts remain in memory during
+session rechecks and are cleared on identity/role revocation. The editor reads
+current state before saving and requires review if it changed; atomic concurrent
+write protection still requires server support. See [FE-07.md](FE-07.md) for
+the complete checklist, error recovery and verification evidence.
+
 Login validates required fields and blank usernames, blocks duplicate submits,
 and clears and masks the password immediately on submission (including failed
 attempts). Invalid credentials, network failures and server failures have

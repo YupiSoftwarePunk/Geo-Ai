@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pan } from "./components/Pan";
 import { BookOpen, Bot, MessageSquare, UserRound, Users } from "lucide-react";
 import { ChatPage } from "./pages/ChatPage";
@@ -16,6 +16,8 @@ import { roleLabels } from "./api/roles";
 import { ErrorState, LoadingState } from "./components/AsyncState";
 
 const adminPath = "/admin/accounts";
+const AdminAgentsPage = lazy(async () => ({ default: (await import("./pages/AdminAgentsPage")).AdminAgentsPage }));
+const adminAgentsPath = "/admin/agents";
 const agentsPath = "/agents";
 const chatRoles: readonly Account["role"][] = ["user", "department_head", "knowledge_admin", "admin"];
 
@@ -69,7 +71,7 @@ function App() {
       if (currentAccount.current) void checkSession();
     };
     const onNavigation = () => {
-      if (window.location.pathname === adminPath) checkSignedInSession();
+      if (window.location.pathname === adminPath || window.location.pathname === adminAgentsPath) checkSignedInSession();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") checkSignedInSession();
@@ -134,8 +136,31 @@ function SignedInApp({
 }) {
   const [path, setPath] = useState(window.location.pathname);
   const [visited, setVisited] = useState<Set<string>>(() => new Set([window.location.pathname]));
+  const navigationGuard = useRef<() => boolean>(() => true);
+  const navigationProtection = useMemo(() => ({
+    canLeave: () => navigationGuard.current(),
+    register: (guard: () => boolean) => {
+      navigationGuard.current = guard;
+      return () => { navigationGuard.current = () => true; };
+    },
+  }), []);
+  const navigationIndex = useRef(0);
+  const navigationPath = useRef(path);
+  const skipNavigationGuard = useRef(false);
   useEffect(() => {
+    window.history.replaceState({ ...window.history.state, docReaderIndex: 0 }, "");
     const update = () => {
+      const nextIndex = window.history.state?.docReaderIndex;
+      if (skipNavigationGuard.current) skipNavigationGuard.current = false;
+      else if (!navigationGuard.current()) {
+        if (typeof nextIndex === "number" && nextIndex !== navigationIndex.current) {
+          skipNavigationGuard.current = true;
+          window.history.go(navigationIndex.current - nextIndex);
+        } else window.history.replaceState({ ...window.history.state, docReaderIndex: navigationIndex.current }, "", navigationPath.current);
+        return;
+      }
+      if (typeof nextIndex === "number") navigationIndex.current = nextIndex;
+      navigationPath.current = window.location.pathname;
       setPath(window.location.pathname);
       setVisited((current) => new Set([...current, window.location.pathname]));
     };
@@ -147,7 +172,9 @@ function SignedInApp({
     return () => window.removeEventListener("popstate", update);
   }, []);
   const navigate = (next: string) => {
-    window.history.pushState(null, "", next);
+    if (next === path || !navigationGuard.current()) return;
+    skipNavigationGuard.current = true;
+    window.history.pushState({ docReaderIndex: navigationIndex.current + 1 }, "", next);
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
   const canUseChats = chatRoles.includes(account.role);
@@ -162,6 +189,11 @@ function SignedInApp({
     { path: "/guide", title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: <TutorialPage /> },
     { path: adminPath, title: "Аккаунты", icon: <Users className="size-10 p-1" />,
       page: <AccountsPage currentAccountId={account.id} />,
+      denied: account.role === "admin" ? undefined : "Доступ разрешён только администратору." },
+    { path: adminAgentsPath, title: "Управление агентами", icon: <Bot className="size-10 p-1" />,
+      page: <AdminSessionGate pending={sessionPending}><Suspense fallback={<LoadingState>Загрузка редактора…</LoadingState>}>
+        <AdminAgentsPage navigationGuard={navigationProtection} />
+      </Suspense></AdminSessionGate>,
       denied: account.role === "admin" ? undefined : "Доступ разрешён только администратору." },
     { path: "/account", title: "Мой аккаунт", icon: <UserRound className="size-10 p-1" />,
       page: <AccountPage account={account} onLogout={onLogout} /> },
@@ -184,7 +216,7 @@ function SignedInApp({
           <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
         </section>}
         {agentChatId && !agentsDenied && !sessionPending && <AgentChatPage key={agentChatId} chatId={agentChatId} />}
-        {allowedRoutes.filter((route) => route.path === adminPath || route.path === agentsPath
+        {allowedRoutes.filter((route) => route.path === adminAgentsPath ? path === route.path : route.path === adminPath || route.path === agentsPath
           ? path === route.path && !sessionPending
           : visited.has(route.path) || route.path === path).map((route) => (
           <div key={route.path} className={"flex min-h-0 min-w-0 flex-1 " + (path !== route.path ? "hidden" : "")}>
@@ -198,3 +230,11 @@ function SignedInApp({
 }
 
 export default App;
+
+// Keep an already-open draft during temporary session revalidation. Identity or
+// role changes remount SignedInApp and remove it; first access still waits.
+function AdminSessionGate({ pending, children }: { pending: boolean; children: React.ReactNode }) {
+  const [opened, setOpened] = useState(!pending);
+  if (!pending && !opened) setOpened(true);
+  return !pending || opened ? children : null;
+}
