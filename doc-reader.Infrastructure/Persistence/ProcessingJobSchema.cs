@@ -7,6 +7,20 @@ internal static class ProcessingJobSchema
 {
     public static void Configure(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ProcessingJobRefresh>(entity =>
+        {
+            entity.ToTable("processing_job_refreshes", table =>
+            {
+                table.HasCheckConstraint("CK_processing_job_refresh_input", "\"InputContentHash\" ~ '^[0-9a-f]{64}$'");
+                table.HasCheckConstraint("CK_processing_job_refresh_output",
+                    "(\"ContentHash\" IS NULL AND \"ExtractionKey\" IS NULL AND \"AccessVersion\" IS NULL) OR (\"ContentHash\" IS NOT NULL AND \"ExtractionKey\" IS NOT NULL AND \"AccessVersion\" IS NOT NULL AND \"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"AccessVersion\" > 0)");
+            });
+            entity.HasKey(item => item.JobId);
+            entity.Property(item => item.InputContentHash).HasMaxLength(64).IsRequired();
+            entity.Property(item => item.ContentHash).HasMaxLength(64);
+            entity.Property(item => item.ExtractionKey).HasMaxLength(64);
+            entity.HasOne<ProcessingJob>().WithOne().HasForeignKey<ProcessingJobRefresh>(item => item.JobId).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<ProcessingJob>(entity =>
         {
             entity.ToTable("processing_jobs", table =>
@@ -14,7 +28,7 @@ internal static class ProcessingJobSchema
                 table.HasCheckConstraint("CK_processing_jobs_kind", "\"Kind\" = 'document_indexing'");
                 table.HasCheckConstraint("CK_processing_jobs_stage", "\"Stage\" IS NULL OR (\"Status\" = 'Processing' AND \"Stage\" IN ('Extracting','Chunking','Indexing'))");
                 table.HasCheckConstraint("CK_processing_jobs_attempt", "(\"Attempt\" = 1 AND \"PreviousJobId\" IS NULL) OR (\"Attempt\" > 1 AND \"PreviousJobId\" IS NOT NULL)");
-                table.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"DocumentAccessVersion\" > 0");
+                table.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND (\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$') AND \"DocumentAccessVersion\" > 0");
                 table.HasCheckConstraint("CK_processing_jobs_times", "(\"StartedAtUtc\" IS NULL OR \"StartedAtUtc\" >= \"CreatedAtUtc\") AND (\"FinishedAtUtc\" IS NULL OR \"FinishedAtUtc\" >= COALESCE(\"StartedAtUtc\", \"CreatedAtUtc\"))");
                 table.HasCheckConstraint("CK_processing_jobs_failure", "\"Failure\" IS NULL OR \"Failure\" IN ('ExtractionFailed','NoReadableText','DocumentChanged','AccessRevoked','EmbeddingUnavailable','IndexUnavailable','ProcessingFailed','PossibleOcrRequired')");
                 table.HasCheckConstraint("CK_processing_jobs_warnings", "\"Warnings\" <@ ARRAY['ExtractionWarning','MissingLocationMetadata','PossibleOcrRequired']::text[] AND array_position(\"Warnings\", NULL) IS NULL");
@@ -38,7 +52,7 @@ internal static class ProcessingJobSchema
             entity.Property(job => job.Failure).HasConversion<string>().HasMaxLength(32);
             entity.Property(job => job.Kind).HasMaxLength(32).IsRequired();
             entity.Property(job => job.ContentHash).HasMaxLength(64).IsRequired();
-            entity.Property(job => job.ExtractionKey).HasMaxLength(64).IsRequired();
+            entity.Property(job => job.ExtractionKey).HasMaxLength(64);
             entity.Property(job => job.Warnings).HasColumnType("text[]").IsRequired();
             entity.HasOne<Document>().WithMany().HasForeignKey(job => job.DocumentId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<KnowledgeSource>().WithMany().HasForeignKey(job => job.KnowledgeSourceId).OnDelete(DeleteBehavior.Restrict);

@@ -17,7 +17,7 @@ public sealed class ProcessingJob
     public ProcessingJobState Status { get; set; } = ProcessingJobState.Queued;
     public ProcessingJobStage? Stage { get; set; }
     public string ContentHash { get; set; } = "";
-    public string ExtractionKey { get; set; } = "";
+    public string? ExtractionKey { get; set; }
     public long DocumentAccessVersion { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? StartedAtUtc { get; set; }

@@ -63,6 +63,35 @@ public sealed class PostgresSystemAdministrationTests
     }
 
     [PostgreSqlFact]
+    public async Task ConcurrentWorkersShareDatabaseParallelismLimit()
+    {
+        await using var f = await Fixture.Start();
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+            foreach (var doc in f.Docs)
+                await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>().EnqueueAsync(f.Admin.Id, doc.Id, f.Source.Id, null, "global-limit-test", default);
+        var probe = (IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>();
+        using var first = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        using var second = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
+        await first.StartAsync(default);
+        await second.StartAsync(default);
+        try
+        {
+            await probe.First.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await using var db = f.Database.CreateContext();
+            Assert.Equal(1, await db.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Processing));
+            Assert.Equal(1, await db.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Queued));
+            Assert.Equal(1, probe.Active);
+        }
+        finally
+        {
+            probe.Release.TrySetResult();
+            await first.StopAsync(default);
+            await second.StopAsync(default);
+        }
+    }
+
+    [PostgreSqlFact]
     public async Task WorkerConcurrencyChangesLiveWithoutInterruptingRunningJobs()
     {
         await using var f = await Fixture.Start();

@@ -6,19 +6,60 @@ using doc_reader.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 namespace doc_reader.Infrastructure.Persistence;
 
-public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentCatalogStore documents, IProcessingJobStore jobs) : IDocumentProcessingStore
+public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentCatalogStore documents, IProcessingJobStore jobs, IDocumentFileReader? files = null) : IDocumentProcessingStore
 {
-    public async Task<ProcessingJob> RefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, long version, DocumentContentSnapshot content, string requestId, CancellationToken token)
+    public async Task<ProcessingJob> EnqueueRefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token)
     {
+        var entry = await documents.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        var assignedSources = await database.KnowledgeSources.AsNoTracking().Where(source => source.IsEnabled &&
+            (!sourceId.HasValue || source.Id == sourceId.Value) &&
+            database.DocumentKnowledgeSources.Any(link => link.DocumentId == documentId && link.KnowledgeSourceId == source.Id) &&
+            (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
+                database.GroupMemberships.Any(member => member.UserId == actorId && member.GroupId == access.GroupId))))
+            .Select(source => source.Id).Take(2).ToArrayAsync(token);
+        if (assignedSources.Length == 0) throw new ResourceAccessDeniedException();
+        if (assignedSources.Length > 1) throw new doc_reader.Application.Exceptions.ProcessingJobConflictException();
+        var input = await (files ?? throw new InvalidOperationException("File snapshot reader is unavailable."))
+            .ReadAsync(entry.Document.RelativePath, token) ?? throw new DocumentFileUnavailableException();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
-        if (document.AccessVersion != version) throw new DocumentFileChangedException();
-        await documents.RefreshAsync(actorId, documentId, content, requestId, token);
-        var job = await jobs.EnqueueAsync(actorId, documentId, sourceId, null, requestId, token);
+        if (!document.IsEnabled) throw new ResourceAccessDeniedException();
+        if (document.AccessVersion != entry.Document.AccessVersion || document.RelativePath != entry.Document.RelativePath) throw new DocumentFileChangedException();
+        var job = await jobs.EnqueueRefreshAsync(actorId, documentId, sourceId, requestId, token);
+        database.ProcessingJobRefreshes.Add(new ProcessingJobRefresh { JobId = job.Id, InputContentHash = input.ContentHash });
+        await database.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return job;
     }
 
+    public async Task<SourceDocument> PublishRefreshAsync(ProcessingJobClaim claim, DocumentContentSnapshot snapshot, CancellationToken token)
+    {
+        var refresh = await database.ProcessingJobRefreshes.AsNoTracking().SingleOrDefaultAsync(item => item.JobId == claim.JobId, token);
+        if (refresh is null)
+        {
+            if (snapshot.ContentHash != claim.ContentHash || snapshot.ExtractionKey != claim.ExtractionKey) throw new DocumentFileChangedException();
+            return await ReadWorkAsync(claim, token);
+        }
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        var job = await database.ProcessingJobs.FromSqlInterpolated($"SELECT * FROM processing_jobs WHERE \"Id\" = {claim.JobId} FOR UPDATE")
+            .SingleOrDefaultAsync(token) ?? throw new DocumentFileChangedException();
+        await database.Entry(job).ReloadAsync(token);
+        var (currentJob, _) = await ReadClaim(claim, token);
+        var output = await database.ProcessingJobRefreshes.SingleAsync(item => item.JobId == claim.JobId, token);
+        if (output.AccessVersion is not null) throw new DocumentFileChangedException();
+        if (snapshot.ContentHash != output.InputContentHash) throw new DocumentFileChangedException();
+        var actorId = currentJob.RequestedByUserId ?? throw new ResourceAccessDeniedException();
+        var source = await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, currentJob.KnowledgeSourceId, token, exclusive: false);
+        if (!source.IsEnabled) throw new ResourceAccessDeniedException();
+        await documents.RefreshAsync(actorId, claim.DocumentId, snapshot, "job-" + claim.JobId.ToString("N"), token);
+        var version = await database.Documents.AsNoTracking().Where(item => item.Id == claim.DocumentId).Select(item => item.AccessVersion).SingleAsync(token);
+        output.ContentHash = snapshot.ContentHash;
+        output.ExtractionKey = snapshot.ExtractionKey;
+        output.AccessVersion = version;
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return await ReadWorkAsync(claim, token);
+    }
     public async Task<SourceDocument> BeginRemovalAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
@@ -55,12 +96,23 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         var document = await database.Documents.AsNoTracking().Include(document => document.Users).Include(document => document.Groups)
             .Include(document => document.KnowledgeSources).AsSplitQuery().SingleAsync(document => document.Id == job.DocumentId, token);
         if (!document.IsEnabled || !await database.KnowledgeSources.AnyAsync(source => source.Id == job.KnowledgeSourceId && source.IsEnabled, token)) throw new ResourceAccessDeniedException();
-        if (document.AccessVersion != job.DocumentAccessVersion || document.ContentHash != claim.ContentHash || document.ExtractionKey != claim.ExtractionKey)
+        var output = await database.ProcessingJobRefreshes.AsNoTracking().SingleOrDefaultAsync(item => item.JobId == claim.JobId, token);
+        if (document.AccessVersion != (output?.AccessVersion ?? job.DocumentAccessVersion) ||
+            document.ContentHash != (output?.ContentHash ?? claim.ContentHash) || document.ExtractionKey != (output?.ExtractionKey ?? claim.ExtractionKey))
             throw new DocumentFileChangedException();
         return (job, document);
     }
 
     public async Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token) { await ReadClaim(claim, token); }
+
+    public async Task ValidateSourceAsync(ProcessingJobClaim claim, string contentHash, CancellationToken token)
+    {
+        var (_, document) = await ReadClaim(claim, token);
+        var input = await (files ?? throw new InvalidOperationException("File snapshot reader is unavailable."))
+            .ReadAsync(document.RelativePath, token);
+        if (input is null || input.ContentHash != contentHash) throw new DocumentFileChangedException();
+        await ReadClaim(claim, token);
+    }
 
     public async Task SetStageAsync(ProcessingJobClaim claim, ProcessingJobStage stage, CancellationToken token)
     {
@@ -79,10 +131,12 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
     {
         var (job, document) = await ReadClaim(claim, token);
         var fragments = await database.DocumentFragments.AsNoTracking().Where(fragment => fragment.DocumentId == document.Id &&
-            fragment.ContentHash == claim.ContentHash && fragment.ExtractionKey == claim.ExtractionKey)
+            fragment.ContentHash == document.ContentHash && fragment.ExtractionKey == document.ExtractionKey)
             .OrderBy(fragment => fragment.Ordinal)
             .Select(fragment => new SourceFragment(fragment.Text, fragment.Ordinal, fragment.Id, fragment.Page, fragment.Section, fragment.Origin)).ToArrayAsync(token);
-        if (fragments.Length == 0) throw new DocumentFileChangedException();
+        if (fragments.Length == 0 && !await database.ProcessingJobRefreshes.AsNoTracking()
+                .AnyAsync(item => item.JobId == claim.JobId && item.AccessVersion == null, token))
+            throw new DocumentFileChangedException();
         await ValidateWorkAsync(claim, token);
         return new(document.RelativePath, string.Join(Environment.NewLine, fragments.Select(fragment => fragment.Text)), document.Id, document.ContentHash,
             document.AccessVersion, job.RequestedByUserId, fragments, document.ExtractionKey, document.ModifiedAtUtc,

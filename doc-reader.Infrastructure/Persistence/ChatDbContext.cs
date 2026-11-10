@@ -33,6 +33,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<DocumentGroupAccess> DocumentGroupAccess => Set<DocumentGroupAccess>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
+    public DbSet<ProcessingJobRefresh> ProcessingJobRefreshes => Set<ProcessingJobRefresh>();
     public DbSet<AuditUserAccess> AuditUserAccess => Set<AuditUserAccess>();
     public DbSet<AuditGroupAccess> AuditGroupAccess => Set<AuditGroupAccess>();
     public DbSet<Agent> Agents => Set<Agent>();

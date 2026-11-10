@@ -939,7 +939,6 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("ExtractionKey")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -1012,7 +1011,7 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_processing_jobs_kind", "\"Kind\" = 'document_indexing'");
 
-                            t.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"DocumentAccessVersion\" > 0");
+                            t.HasCheckConstraint("CK_processing_jobs_snapshot", "\"ContentHash\" ~ '^[0-9a-f]{64}$' AND (\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$') AND \"DocumentAccessVersion\" > 0");
 
                             t.HasCheckConstraint("CK_processing_jobs_stage", "\"Stage\" IS NULL OR (\"Status\" = 'Processing' AND \"Stage\" IN ('Extracting','Chunking','Indexing'))");
 
@@ -1021,6 +1020,37 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_processing_jobs_times", "(\"StartedAtUtc\" IS NULL OR \"StartedAtUtc\" >= \"CreatedAtUtc\") AND (\"FinishedAtUtc\" IS NULL OR \"FinishedAtUtc\" >= COALESCE(\"StartedAtUtc\", \"CreatedAtUtc\"))");
 
                             t.HasCheckConstraint("CK_processing_jobs_warnings", "\"Warnings\" <@ ARRAY['ExtractionWarning','MissingLocationMetadata','PossibleOcrRequired']::text[] AND array_position(\"Warnings\", NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.ProcessingJobRefresh", b =>
+                {
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("AccessVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ExtractionKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("InputContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("JobId");
+
+                    b.ToTable("processing_job_refreshes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_processing_job_refresh_input", "\"InputContentHash\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_processing_job_refresh_output", "(\"ContentHash\" IS NULL AND \"ExtractionKey\" IS NULL AND \"AccessVersion\" IS NULL) OR (\"ContentHash\" IS NOT NULL AND \"ExtractionKey\" IS NOT NULL AND \"AccessVersion\" IS NOT NULL AND \"ContentHash\" ~ '^[0-9a-f]{64}$' AND \"ExtractionKey\" ~ '^[0-9a-f]{64}$' AND \"AccessVersion\" > 0)");
                         });
                 });
 
@@ -1456,6 +1486,15 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DocumentId", "PreviousJobId")
                         .HasPrincipalKey("DocumentId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("doc_reader.Domain.Entities.ProcessingJobRefresh", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.ProcessingJob", null)
+                        .WithOne()
+                        .HasForeignKey("doc_reader.Domain.Entities.ProcessingJobRefresh", "JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("doc_reader.Domain.Entities.UserDepartment", b =>

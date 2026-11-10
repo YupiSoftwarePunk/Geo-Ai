@@ -50,7 +50,13 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
                 (source.Users.Any(access => access.UserId == actorId) || source.Groups.Any(access =>
                     database.GroupMemberships.Any(member => member.GroupId == access.GroupId && member.UserId == actorId)))), token);
 
-    public async Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, CancellationToken token)
+    public Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, CancellationToken token) =>
+        EnqueueCoreAsync(actorId, documentId, sourceId, retryJobId, requestId, false, token);
+
+    public Task<ProcessingJob> EnqueueRefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token) =>
+        EnqueueCoreAsync(actorId, documentId, sourceId, null, requestId, true, token);
+
+    private async Task<ProcessingJob> EnqueueCoreAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, bool refresh, CancellationToken token)
     {
         await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
         // Serializes attempts for one document; no external IO is performed in this transaction.
@@ -69,13 +75,15 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
         var selectedSourceId = sources.Single();
         await KnowledgeWriteAuthorization.RequireManagerAsync(database, actorId, selectedSourceId, token, exclusive: false);
         if (!await CanManageAsync(actorId, documentId, selectedSourceId, token)) throw new ResourceAccessDeniedException();
-        if (document.ExtractionKey is null || !await database.DocumentFragments.AnyAsync(fragment => fragment.DocumentId == documentId &&
-                fragment.ContentHash == document.ContentHash && fragment.ExtractionKey == document.ExtractionKey, token))
-            throw new ProcessingJobConflictException();
         var previous = await database.ProcessingJobs.AsNoTracking().Where(job => job.DocumentId == documentId)
             .OrderByDescending(job => job.Attempt).FirstOrDefaultAsync(token);
         if (previous?.Status is ProcessingJobState.Queued or ProcessingJobState.Processing ||
             retryJobId.HasValue && (previous?.Id != retryJobId || previous.Status != ProcessingJobState.Failed || previous.KnowledgeSourceId != selectedSourceId))
+            throw new ProcessingJobConflictException();
+        var retryInput = retryJobId.HasValue ? await database.ProcessingJobRefreshes.AsNoTracking()
+            .Where(item => item.JobId == retryJobId.Value).Select(item => item.InputContentHash).SingleOrDefaultAsync(token) : null;
+        if (!refresh && retryInput is null && (document.ExtractionKey is null || !await database.DocumentFragments.AnyAsync(fragment => fragment.DocumentId == documentId &&
+                fragment.ContentHash == document.ContentHash && fragment.ExtractionKey == document.ExtractionKey, token)))
             throw new ProcessingJobConflictException();
         var job = new ProcessingJob
         {
@@ -89,6 +97,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             DocumentAccessVersion = document.AccessVersion
         };
         database.ProcessingJobs.Add(job);
+        if (retryInput is not null) database.ProcessingJobRefreshes.Add(new ProcessingJobRefresh { JobId = job.Id, InputContentHash = retryInput });
         AddAudit(job, actorId, "processing_job.queued", requestId);
         await database.SaveChangesAsync(token);
         if (transaction is not null) await transaction.CommitAsync(token);
@@ -139,9 +148,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             .AsNoTracking().SingleAsync(token);
         if (!await CanManageAsync(job.RequestedByUserId, job.DocumentId, job.KnowledgeSourceId, token)) failure = ProcessingFailure.AccessRevoked;
         else if (!failure.HasValue && job.DeadlineAtUtc is { } deadline && deadline <= DateTime.UtcNow) failure = ProcessingFailure.ProcessingFailed;
-        else if (!Matches(job, document) || !failure.HasValue &&
-                 (observedContentHash != job.ContentHash || observedExtractionKey != job.ExtractionKey || indexedFragments !=
-                  await database.DocumentFragments.CountAsync(fragment => fragment.DocumentId == job.DocumentId && fragment.ContentHash == job.ContentHash && fragment.ExtractionKey == job.ExtractionKey, token)))
+        else if (!await MatchesOutputAsync(job, document, observedContentHash, observedExtractionKey, indexedFragments, failure.HasValue, token))
             failure = ProcessingFailure.DocumentChanged;
         job.Finish(failure, warnings.Distinct().Select(warning => warning.ToString()).Order(StringComparer.Ordinal).ToArray(), indexedFragments, DateTime.UtcNow);
         AddAudit(job, null, job.Status == ProcessingJobState.Failed ? "processing_job.failed" : "processing_job.completed", "job-" + Guid.NewGuid().ToString("N"));
@@ -152,6 +159,19 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
 
     private static bool Matches(ProcessingJob job, Document document) => job.ContentHash == document.ContentHash &&
         job.ExtractionKey == document.ExtractionKey && job.DocumentAccessVersion == document.AccessVersion;
+
+    private async Task<bool> MatchesOutputAsync(ProcessingJob job, Document document, string? observedHash, string? observedKey,
+        int? indexedFragments, bool failed, CancellationToken token)
+    {
+        var output = await database.ProcessingJobRefreshes.AsNoTracking().SingleOrDefaultAsync(item => item.JobId == job.Id, token);
+        var hash = output?.ContentHash ?? job.ContentHash;
+        var key = output?.ExtractionKey ?? job.ExtractionKey;
+        var version = output?.AccessVersion ?? job.DocumentAccessVersion;
+        if (document.ContentHash != hash || document.ExtractionKey != key || document.AccessVersion != version) return false;
+        if (failed) return true;
+        return observedHash == hash && observedKey == key && indexedFragments ==
+            await database.DocumentFragments.CountAsync(fragment => fragment.DocumentId == job.DocumentId && fragment.ContentHash == hash && fragment.ExtractionKey == key, token);
+    }
 
     private void AddAudit(ProcessingJob job, Guid? actor, string action, string requestId) => database.AuditEvents.Add(new AuditEvent
     {
