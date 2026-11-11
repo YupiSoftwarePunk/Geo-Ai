@@ -27,6 +27,7 @@ internal static class ConversationContextBuilder
     internal sealed record Context(IReadOnlyList<ConversationTurn> Messages, IReadOnlyList<string> Sources)
     {
         public IReadOnlyList<DocumentFragmentReference> Fragments { get; init; } = [];
+        internal IReadOnlyList<(Guid ChunkId, string Text)> Evidence { get; init; } = [];
     }
 
     internal static Context Build(string instructions, string question, IReadOnlyList<ConversationTurn> history,
@@ -114,7 +115,12 @@ internal static class ConversationContextBuilder
         var messages = new List<ConversationTurn> { new("system", system) };
         foreach (var pair in selected) { messages.Add(pair.User); messages.Add(pair.Assistant); }
         messages.Add(new("user", content));
-        return new(messages, sources.Distinct(StringComparer.Ordinal).ToArray()) { Fragments = references.Distinct().ToArray() };
+        return new(messages, sources.Distinct(StringComparer.Ordinal).ToArray())
+        {
+            Fragments = references.Distinct().ToArray(),
+            Evidence = documents.Where(document => document.ChunkId.HasValue)
+                .Select(document => (document.ChunkId!.Value, document.Text)).ToArray()
+        };
     }
 
     internal static long Estimate(IReadOnlyList<ConversationTurn> messages) => messages.Sum(Cost);

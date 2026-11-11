@@ -127,13 +127,43 @@ internal static class RagEvaluationRunner
                             var candidate = sources[id];
                             await pipeline!.IndexAsync(candidate, cancellation => scope.ValidateAsync([candidate], cancellation), deadline.Token);
                         }
+                        // Diagnostics are measured separately and contain identifiers/scores, never document text.
+                        watch.Stop();
+                        var retrievalQuery = RagPipeline.BuildRetrievalQuery([
+                            new ConversationTurn("system", ""), new ConversationTurn("user", question["question"]!.GetValue<string>())]);
+                        var semanticScores = await pipeline!.DiagnoseSemanticCandidatesAsync(retrievalQuery,
+                            allowed.Select(id => sources[id]).ToArray(), deadline.Token);
+                        result["semanticCandidates"] = new JsonArray(semanticScores.Select(candidate =>
+                        {
+                            var document = sources.Single(s => s.Value.DocumentId == candidate.DocumentId);
+                            var text = document.Value.Fragments!.Single(f => f.Ordinal == candidate.Ordinal).Text;
+                            var evidenceMatches = question["evidence"]!.AsArray().Count(e =>
+                                e!["documentId"]!.GetValue<string>() == document.Key &&
+                                text.Contains(e["quote"]!.GetValue<string>(), StringComparison.Ordinal));
+                            return (JsonNode)new JsonObject
+                            {
+                                ["documentId"] = document.Key,
+                                ["ordinal"] = candidate.Ordinal,
+                                ["score"] = candidate.Score,
+                                ["expectedEvidenceMatches"] = evidenceMatches
+                            };
+                        }).ToArray());
+                        watch.Start();
+                        var deliveredEvidence = new Dictionary<Guid, string>();
+                        pipeline.EvaluationContextObserver = passages =>
+                        {
+                            foreach (var (chunkId, text) in passages) deliveredEvidence[chunkId] = text;
+                        };
                         var response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
                             allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
+                        pipeline.EvaluationContextObserver = null;
                         answer = response.Answer;
                         foreach (var fragment in response.Fragments)
                         {
                             var id = sources.Single(s => s.Value.DocumentId == fragment.DocumentId).Key;
-                            returned.Add((id, fragment.IsTruncated ? string.Empty : sources[id].Fragments!.Single(f => f.Ordinal == fragment.Ordinal).Text));
+                            if (!deliveredEvidence.TryGetValue(fragment.ChunkId, out var text))
+                                throw new InvalidDataException("Missing delivered evidence for a returned fragment.");
+                            returned.Add((id, text));
                         }
                     }
                     var expected = question["evidence"]!.AsArray();
@@ -155,7 +185,7 @@ internal static class RagEvaluationRunner
                 catch (Exception error)
                 {
                     result["status"] = error is OperationCanceledException ? "cancelled_or_timeout" : "error";
-                    result["errorCode"] = error is OperationCanceledException ? "evaluation_cancelled_or_timeout" : "evaluation_operation_failed";
+                    result["errorCode"] = EvaluationErrorCode(error);
                     result["passed"] = false;
                 }
                 result["elapsedMilliseconds"] = watch.ElapsedMilliseconds;
@@ -189,7 +219,7 @@ internal static class RagEvaluationRunner
             ["profile"] = JsonSerializer.SerializeToNode(profile),
             ["extraction"] = JsonSerializer.SerializeToNode(extractionOptions.Extraction),
             ["extractorVersions"] = extractorVersions,
-            ["productionQualityMeasured"] = profile.Mode == "runtime",
+            ["productionQualityMeasured"] = profile.Mode == "runtime" && results.Any(r => r!["execution"]?.GetValue<string>() == "production_pipeline"),
             ["finishedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
             ["authorizationMode"] = "manifest_scope_not_database_acl",
             ["metricScope"] = "evidence_supplied_to_generation_not_answer_correctness",
@@ -200,6 +230,24 @@ internal static class RagEvaluationRunner
             ["passed"] = results.Count == manifest["questions"]!.AsArray().Count && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
             ["results"] = results
         };
+    }
+
+    private static string EvaluationErrorCode(Exception error)
+    {
+        if (error is OperationCanceledException) return "evaluation_cancelled_or_timeout";
+        for (Exception? current = error; current is not null; current = current.InnerException)
+        {
+            if (current is doc_reader.Application.Exceptions.DocumentIndexException indexError)
+                return indexError.Failure switch
+                {
+                    doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable => "index_unavailable",
+                    doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable => "embedding_unavailable",
+                    _ => "document_index_operation_failed"
+                };
+            if (current is Grpc.Core.RpcException rpc && rpc.StatusCode == Grpc.Core.StatusCode.Unavailable)
+                return "qdrant_unavailable";
+        }
+        return "evaluation_operation_failed";
     }
 
     internal static JsonObject Compare(JsonNode before, JsonNode after)

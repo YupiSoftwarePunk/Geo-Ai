@@ -30,6 +30,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     private readonly doc_reader.Infrastructure.Configuration.BackendOptions _options;
     private readonly IDocumentScopeValidator? _scopeValidator;
     private readonly IInferenceExecutor _executor;
+    internal Action<IReadOnlyList<(Guid ChunkId, string Text)>>? EvaluationContextObserver { get; set; }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options), embeddingHandler: EmbeddingHandler(options)) { }
 
@@ -135,7 +136,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         if (prepared is null) return NoEvidenceAnswer;
         var answer = await GenerateConversationAnswerAsync(prepared, null, cancellationToken);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        return answer;
+        return ValidatedEvidenceAnswer.Validate(answer, prepared.Evidence).Answer;
     }
 
     public Task<string> QueryModelAsync(string userPrompt, CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
@@ -171,7 +172,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         IReadOnlyList<SourceDocument> documents, int? contextTokens, CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess, AgentGenerationSettings? settings, Func<string, CancellationToken, Task>? onDelta = null)
     {
         var baseline = SystemPrompt(useDocuments
-            ? "Answer using only the retrieved context. Use prior chat turns only to understand the question. If unsupported, say you do not know. Cite source filenames. Keep titles and names in their original languages. Explain clearly in Russian."
+            ? "Answer using only the retrieved context. Use prior chat turns only to understand the question. " + ValidatedEvidenceAnswer.Instruction
             : "Answer the user's request directly using your general knowledge. Do not use or refer to any documents.", settings);
         await ValidateRequestAsync(useDocuments ? documents : [], validateAccess, cancellationToken);
         var prepared = BuildConversationContext(userQuestion, history, baseline, [], contextTokens, settings);
@@ -195,8 +196,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             await PrepareIndexForQueryAsync(documents, validateAccess, cancellationToken);
 
-            var retrievalQuery = string.Join("\n", prepared.Messages.Skip(1)
-                .Select(turn => $"{turn.Role}: {turn.Content}"));
+            var retrievalQuery = BuildRetrievalQuery(prepared.Messages);
             passages = await RetrievePassagesAsync(retrievalQuery, documents, cancellationToken, validateAccess);
         }
         finally
@@ -206,14 +206,20 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         if (passages.Length == 0)
         {
-            if (onDelta is not null) await onDelta(NoEvidenceAnswer, cancellationToken);
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            if (onDelta is not null) await onDelta(NoEvidenceAnswer, cancellationToken);
             return new ChatAnswer(NoEvidenceAnswer, false, documents.Count, Array.Empty<string>());
         }
         prepared = BuildConversationContext(userQuestion, history, baseline, passages, contextTokens, settings);
-        var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings, onDelta);
+        EvaluationContextObserver?.Invoke(prepared.Evidence);
+        var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        return new ChatAnswer(answer, true, documents.Count, prepared.Sources) { Fragments = prepared.Fragments };
+        var validated = ValidatedEvidenceAnswer.Validate(answer, prepared.Evidence);
+        var fragments = prepared.Fragments.Where(fragment => validated.ChunkIds.Contains(fragment.ChunkId)).ToArray();
+        var selectedSources = documents.Where(document => document.DocumentId is { } id && fragments.Any(fragment => fragment.DocumentId == id))
+            .Select(document => document.Source).Distinct(StringComparer.Ordinal).ToArray();
+        if (onDelta is not null) await onDelta(validated.Answer, cancellationToken);
+        return new ChatAnswer(validated.Answer, fragments.Length > 0, documents.Count, selectedSources) { Fragments = fragments };
     }
 
     internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
@@ -419,7 +425,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     {
         var passages = await RetrievePassagesAsync(userQuestion, documents, cancellationToken, validateAccess);
         return passages.Length == 0 ? null : BuildConversationContext(userQuestion, [],
-            "Answer using only the retrieved context. If unsupported, say you do not know. Cite source filenames. Explain clearly in Russian.",
+            "Answer using only the retrieved context. " + ValidatedEvidenceAnswer.Instruction,
             passages, null, null);
     }
 
@@ -482,6 +488,34 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             }
             return new SearchCandidate(document.Source, fragment.Text, reference);
         }).ToArray();
+    }
+
+    internal static string BuildRetrievalQuery(IReadOnlyList<ConversationTurn> messages) =>
+        string.Join("\n", messages.Skip(1).Select(turn => $"{turn.Role}: {turn.Content}"));
+
+    internal async Task<IReadOnlyList<(Guid DocumentId, int Ordinal, float Score)>> DiagnoseSemanticCandidatesAsync(
+        string question, IReadOnlyList<SourceDocument> documents, CancellationToken cancellationToken)
+    {
+        await ValidateRequestAsync(documents, null, cancellationToken);
+        var embedding = await EmbedAsync([question], cancellationToken);
+        if (embedding.Length != 1 || embedding[0].Length != _options.Vector.Dimensions || embedding[0].Any(value => !float.IsFinite(value)))
+            throw new InvalidOperationException("Embedding runtime returned an invalid query vector.");
+        await ValidateRequestAsync(documents, null, cancellationToken);
+        var points = await _qdrant.QueryAsync(_options.Vector.Collection, embedding[0], filter: ScopeFilter(documents),
+            limit: (ulong)_options.Rag.SearchLimit, payloadSelector: true, cancellationToken: cancellationToken);
+        var sources = documents.GroupBy(IndexKey).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var results = new List<(Guid DocumentId, int Ordinal, float Score)>();
+        foreach (var point in points)
+        {
+            if (!float.IsFinite(point.Score) || !point.Payload.TryGetValue("document_key", out var key) ||
+                !sources.TryGetValue(key.StringValue, out var document) || document.DocumentId is not { } id ||
+                !point.Payload.TryGetValue("fragment_ordinal", out var ordinal) ||
+                ordinal.KindCase != Value.KindOneofCase.IntegerValue || ordinal.IntegerValue < 0 || ordinal.IntegerValue > int.MaxValue)
+                throw IndexUnavailable();
+            results.Add((id, (int)ordinal.IntegerValue, point.Score));
+        }
+        await ValidateRequestAsync(documents, null, cancellationToken);
+        return results;
     }
 
     private async Task<ConversationContextBuilder.Passage[]> RetrieveSemanticPassagesAsync(string question, IReadOnlyList<SourceDocument> documents,

@@ -20,9 +20,20 @@ try {
         throw 'Report must differ from the profile and previous report paths.'
     }
     $env:GEO_AI_ALLOW_RUNTIME_EVALUATION = if ($AllowRuntime) { '1' } else { $null }
+    $startedAt = [DateTime]::UtcNow
     & dotnet test (Join-Path $repoRoot 'doc-reader.Tests/doc-reader.Tests.csproj') --no-restore `
         --filter 'FullyQualifiedName~RagEvaluationRunnerTests.ExplicitEvaluationEntryPoint' --verbosity quiet
-    if ($LASTEXITCODE -ne 0) { throw 'RAG evaluation failed; inspect the report if one was produced.' }
+    if ($LASTEXITCODE -ne 0) {
+        if ((Test-Path -LiteralPath $env:GEO_AI_RAG_EVALUATION_REPORT) -and
+            (Get-Item -LiteralPath $env:GEO_AI_RAG_EVALUATION_REPORT).LastWriteTimeUtc -ge $startedAt) {
+            $reportData = Get-Content -LiteralPath $env:GEO_AI_RAG_EVALUATION_REPORT -Raw | ConvertFrom-Json
+            $reportData.results | Where-Object { -not $_.passed } |
+                Select-Object id, status, errorCode, evidenceHits, evidenceExpected, noEvidenceMatched |
+                Format-Table | Out-Host
+            Write-Host "Report: $env:GEO_AI_RAG_EVALUATION_REPORT"
+        }
+        throw 'RAG evaluation failed; inspect the failed scenarios and report.'
+    }
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
 }
