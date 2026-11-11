@@ -17,8 +17,10 @@ public sealed class RagEvaluationRunnerTests
         Assert.True(first["complete"]!.GetValue<bool>());
         Assert.False(first["productionQualityMeasured"]!.GetValue<bool>());
         Assert.Equal(12, first["results"]!.AsArray().Count);
-        foreach (var result in first["results"]!.AsArray()) result!.AsObject().Remove("elapsedMilliseconds");
-        foreach (var result in repeat["results"]!.AsArray()) result!.AsObject().Remove("elapsedMilliseconds");
+        foreach (var result in first["results"]!.AsArray())
+        { result!.AsObject().Remove("elapsedMilliseconds"); result.AsObject().Remove("runnerWorkingSetBeforeBytes"); result.AsObject().Remove("runnerWorkingSetAfterBytes"); }
+        foreach (var result in repeat["results"]!.AsArray())
+        { result!.AsObject().Remove("elapsedMilliseconds"); result.AsObject().Remove("runnerWorkingSetBeforeBytes"); result.AsObject().Remove("runnerWorkingSetAfterBytes"); }
         first.Remove("finishedAtUtc"); repeat.Remove("finishedAtUtc");
         Assert.True(JsonNode.DeepEquals(first, repeat));
         var changed = await RagEvaluationRunner.RunAsync(Root, Diagnostic with { TopK = 1 });

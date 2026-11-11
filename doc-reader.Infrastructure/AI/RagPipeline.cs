@@ -427,6 +427,67 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        ISearchCandidateProvider semantic = new SemanticCandidates(async (query, docs, token) =>
+            (await RetrieveSemanticPassagesAsync(query, docs, token, validateAccess))
+                .Select(passage => new SearchCandidate(passage.Source, passage.Text, passage.Reference)).ToArray());
+        var lexical = new LexicalSearch(LexicalCandidates, _options.Rag.SearchLimit);
+        IReadOnlyList<SearchCandidate> candidates;
+        if (_options.Rag.SearchMode == "semantic") candidates = await semantic.SearchAsync(question, documents, cancellationToken);
+        else if (_options.Rag.SearchMode == "fulltext") candidates = await lexical.SearchAsync(question, documents, cancellationToken);
+        else if (_options.Rag.SearchMode == "hybrid")
+        {
+            var semanticResults = await semantic.SearchAsync(question, documents, cancellationToken);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            var lexicalResults = await lexical.SearchAsync(question, documents, cancellationToken);
+            var merged = new List<SearchCandidate>();
+            var seen = new HashSet<(string Source, Guid? ChunkId, string Text)>();
+            for (var i = 0; i < Math.Max(semanticResults.Count, lexicalResults.Count); i++)
+            {
+                foreach (var candidate in new[] { i < semanticResults.Count ? semanticResults[i] : null, i < lexicalResults.Count ? lexicalResults[i] : null })
+                    if (candidate is not null && seen.Add((candidate.Source, candidate.Reference?.ChunkId, candidate.Text))) merged.Add(candidate);
+            }
+            candidates = merged;
+        }
+        else throw new InvalidOperationException("Unsupported search mode.");
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        if (_options.Rag.Reranker == "lexical") candidates = lexical.Rerank(question, candidates, cancellationToken);
+        else if (_options.Rag.Reranker != "none") throw new InvalidOperationException("Unsupported reranker.");
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+        return candidates.Take(_options.Rag.SearchLimit)
+            .Select(candidate => new ConversationContextBuilder.Passage(candidate.Source, candidate.Text, candidate.Reference)).ToArray();
+    }
+
+    private sealed class SemanticCandidates(Func<string, IReadOnlyList<SourceDocument>, CancellationToken, Task<SearchCandidate[]>> search) : ISearchCandidateProvider
+    {
+        public async Task<IReadOnlyList<SearchCandidate>> SearchAsync(string query, IReadOnlyList<SourceDocument> authorizedDocuments, CancellationToken token) =>
+            await search(query, authorizedDocuments, token);
+    }
+
+    private IReadOnlyList<SearchCandidate> LexicalCandidates(SourceDocument document)
+    {
+        var fragments = document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
+            .Select((text, ordinal) => new SourceFragment(text, ordinal)).ToArray();
+        if (fragments.Any(fragment => fragment.Ordinal < 0 || fragment.Page is <= 0 || fragment.FragmentId == Guid.Empty) ||
+            fragments.Select(fragment => fragment.Ordinal).Distinct().Count() != fragments.Count)
+            throw new InvalidOperationException("Invalid document fragment coordinates.");
+        return fragments.Select(fragment =>
+        {
+            DocumentFragmentReference? reference = null;
+            if (document.DocumentId is { } id)
+            {
+                var chunk = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(IndexKey(document) + ":" + fragment.Ordinal))[..16]);
+                reference = new(id, chunk, fragment.FragmentId, fragment.Ordinal, fragment.Page, fragment.Section,
+                    document.ContentHash ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text))),
+                    document.ExtractionKey, document.ModifiedAtUtc);
+            }
+            return new SearchCandidate(document.Source, fragment.Text, reference);
+        }).ToArray();
+    }
+
+    private async Task<ConversationContextBuilder.Passage[]> RetrieveSemanticPassagesAsync(string question, IReadOnlyList<SourceDocument> documents,
+        CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
+    {
+        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var queryEmbedding = await EmbedAsync([question], cancellationToken);
         if (queryEmbedding.Length != 1 || queryEmbedding[0].Length != _options.Vector.Dimensions || queryEmbedding[0].Any(value => !float.IsFinite(value)))
             throw new InvalidOperationException("Embedding runtime returned an invalid query vector.");

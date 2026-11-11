@@ -18,11 +18,14 @@ internal static class RagEvaluationRunner
 {
     internal sealed record Profile(string Mode, string Model, string EmbeddingModel, int Dimensions,
         int ChunkSize, int Overlap, int TopK, float? MinScore, int ContextTokens, int DeadlineSeconds,
-        string ModelRevision, string EmbeddingRevision, string RuntimeRevision);
+        string ModelRevision, string EmbeddingRevision, string RuntimeRevision,
+        string SearchMode = "semantic", string Reranker = "none");
 
     internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default)
     {
-        if (profile.Mode is not ("diagnostic" or "runtime") || profile.Dimensions <= 0 || profile.ChunkSize <= 0 ||
+        if (profile.Mode is not ("diagnostic" or "runtime") || profile.SearchMode is not ("semantic" or "fulltext" or "hybrid") ||
+            profile.Reranker is not ("none" or "lexical") || profile.Mode == "diagnostic" && (profile.SearchMode != "semantic" || profile.Reranker != "none") ||
+            profile.Dimensions <= 0 || profile.ChunkSize <= 0 ||
             profile.Overlap < 0 || profile.Overlap >= profile.ChunkSize || profile.TopK <= 0 || profile.ContextTokens <= 0 ||
             profile.DeadlineSeconds <= 0 || profile.MinScore is { } score && (!float.IsFinite(score) || score < -1 || score > 1) ||
             new[] { profile.Model, profile.EmbeddingModel, profile.ModelRevision, profile.EmbeddingRevision, profile.RuntimeRevision }.Any(string.IsNullOrWhiteSpace))
@@ -78,6 +81,8 @@ internal static class RagEvaluationRunner
                     ["RAG_CHUNK_OVERLAP"] = profile.Overlap.ToString(),
                     ["RAG_SEARCH_LIMIT"] = profile.TopK.ToString(),
                     ["RAG_SEARCH_MIN_SCORE"] = profile.MinScore?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["RAG_SEARCH_MODE"] = profile.SearchMode,
+                    ["RAG_RERANKER"] = profile.Reranker,
                     ["QDRANT_COLLECTION"] = collection,
                     ["QDRANT_VECTOR_SIZE"] = profile.Dimensions.ToString(),
                     ["START_LOCAL_SERVICES"] = "false"
@@ -88,6 +93,9 @@ internal static class RagEvaluationRunner
             }
             foreach (var question in manifest["questions"]!.AsArray())
             {
+                using var process = Process.GetCurrentProcess();
+                process.Refresh();
+                var memoryBefore = process.WorkingSet64;
                 var watch = Stopwatch.StartNew();
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(profile.DeadlineSeconds));
@@ -151,6 +159,9 @@ internal static class RagEvaluationRunner
                     result["passed"] = false;
                 }
                 result["elapsedMilliseconds"] = watch.ElapsedMilliseconds;
+                process.Refresh();
+                result["runnerWorkingSetBeforeBytes"] = memoryBefore;
+                result["runnerWorkingSetAfterBytes"] = process.WorkingSet64;
                 results.Add(result);
                 if (token.IsCancellationRequested) break;
             }
@@ -182,6 +193,7 @@ internal static class RagEvaluationRunner
             ["finishedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
             ["authorizationMode"] = "manifest_scope_not_database_acl",
             ["metricScope"] = "evidence_supplied_to_generation_not_answer_correctness",
+            ["memoryScope"] = "runner_process_working_set_samples_excludes_external_runtime_and_qdrant",
             ["collection"] = profile.Mode == "runtime" ? collection : null,
             ["cleanup"] = cleanup,
             ["complete"] = results.Count == manifest["questions"]!.AsArray().Count,
@@ -212,7 +224,9 @@ internal static class RagEvaluationRunner
                 ["beforeMilliseconds"] = pair.Value["elapsedMilliseconds"]?.DeepClone(),
                 ["afterMilliseconds"] = second[pair.Key]["elapsedMilliseconds"]?.DeepClone(),
                 ["beforeHits"] = pair.Value["evidenceHits"]?.DeepClone(),
-                ["afterHits"] = second[pair.Key]["evidenceHits"]?.DeepClone()
+                ["afterHits"] = second[pair.Key]["evidenceHits"]?.DeepClone(),
+                ["beforeRunnerWorkingSetBytes"] = pair.Value["runnerWorkingSetAfterBytes"]?.DeepClone(),
+                ["afterRunnerWorkingSetBytes"] = second[pair.Key]["runnerWorkingSetAfterBytes"]?.DeepClone()
             }).ToArray())
         };
     }
