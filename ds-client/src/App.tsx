@@ -1,7 +1,7 @@
 "use client";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pan } from "./components/Pan";
-import { BookOpen, Bot, MessageSquare, UserRound, Users } from "lucide-react";
+import { BookOpen, Bot, Files, MessageSquare, UserRound, Users } from "lucide-react";
 import { ChatPage } from "./pages/ChatPage";
 import { TutorialPage } from "./pages/TutorialPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -18,6 +18,8 @@ import { ErrorState, LoadingState } from "./components/AsyncState";
 const adminPath = "/admin/accounts";
 const AdminAgentsPage = lazy(async () => ({ default: (await import("./pages/AdminAgentsPage")).AdminAgentsPage }));
 const adminAgentsPath = "/admin/agents";
+const AdminDocumentsPage = lazy(async () => ({ default: (await import("./pages/AdminDocumentsPage")).AdminDocumentsPage }));
+const adminDocumentsPath = "/admin/documents";
 const agentsPath = "/agents";
 const chatRoles: readonly Account["role"][] = ["user", "department_head", "knowledge_admin", "admin"];
 
@@ -71,7 +73,7 @@ function App() {
       if (currentAccount.current) void checkSession();
     };
     const onNavigation = () => {
-      if (window.location.pathname === adminPath || window.location.pathname === adminAgentsPath) checkSignedInSession();
+      if ([adminPath, adminAgentsPath, adminDocumentsPath].includes(window.location.pathname)) checkSignedInSession();
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") checkSignedInSession();
@@ -195,6 +197,11 @@ function SignedInApp({
         <AdminAgentsPage navigationGuard={navigationProtection} />
       </Suspense></AdminSessionGate>,
       denied: account.role === "admin" ? undefined : "Доступ разрешён только администратору." },
+    { path: adminDocumentsPath, title: "Документы и индексация", icon: <Files className="size-10 p-1" />,
+      page: <AdminSessionGate pending={sessionPending}><Suspense fallback={<LoadingState>Загрузка документов…</LoadingState>}>
+        <AdminDocumentsPage canRegister={account.role === "admin"} />
+      </Suspense></AdminSessionGate>,
+      denied: ["admin", "knowledge_admin"].includes(account.role) ? undefined : "У вашей роли нет доступа к управлению документами." },
     { path: "/account", title: "Мой аккаунт", icon: <UserRound className="size-10 p-1" />,
       page: <AccountPage account={account} onLogout={onLogout} /> },
   ];
@@ -216,7 +223,7 @@ function SignedInApp({
           <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
         </section>}
         {agentChatId && !agentsDenied && !sessionPending && <AgentChatPage key={agentChatId} chatId={agentChatId} />}
-        {allowedRoutes.filter((route) => route.path === adminAgentsPath ? path === route.path : route.path === adminPath || route.path === agentsPath
+        {allowedRoutes.filter((route) => [adminAgentsPath, adminDocumentsPath].includes(route.path) ? path === route.path : route.path === adminPath || route.path === agentsPath
           ? path === route.path && !sessionPending
           : visited.has(route.path) || route.path === path).map((route) => (
           <div key={route.path} className={"flex min-h-0 min-w-0 flex-1 " + (path !== route.path ? "hidden" : "")}>
