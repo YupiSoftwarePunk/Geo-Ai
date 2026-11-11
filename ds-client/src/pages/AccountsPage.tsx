@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { MessagesSquare, Trash2, X } from "lucide-react";
 import { accountsApi, apiErrorText, type Account } from "../api";
 import { UserChatHistory } from "../components/UserChatHistory";
@@ -6,8 +6,34 @@ import { PasswordInput } from "../components/PasswordInput";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/AsyncState";
 import { roleLabels } from "../api/roles";
+import { accessAdministrationApi } from "../api/accessAdministration";
+import { AccessData, AccessForm, DirectorySearch } from "../components/AccessForm";
+import { useAccessData } from "../hooks/useAccessData";
 
-export const AccountsPage = ({ currentAccountId }: { currentAccountId: string }) => {
+const GroupsPanel = lazy(async () => ({ default: (await import("./AccessAssignments")).GroupsPanel }));
+const AssignmentsPanel = lazy(async () => ({ default: (await import("./AccessAssignments")).AssignmentsPanel }));
+const tabs = { users: "Пользователи", groups: "Группы", assignments: "Назначения доступа" } as const;
+
+export function AccountsPage({ currentAccountId }: { currentAccountId: string }) {
+  const [tab, setTab] = useState<keyof typeof tabs>("users");
+  return <section className="accounts-page settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
+    <div className="settings-card mx-auto flex max-w-3xl flex-col gap-4">
+      <h2 className="text-2xl font-bold">Аккаунты</h2>
+      <div className="flex flex-wrap gap-4">
+        {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button key={key} type="button"
+          className="aria-pressed:font-bold aria-pressed:underline" aria-pressed={tab === key}
+          onClick={() => setTab(key)}>{tabs[key]}</button>)}
+      </div>
+      {tab === "users" && <UserAccounts currentAccountId={currentAccountId} />}
+      <Suspense fallback={<LoadingState />}>
+        {tab === "groups" && <GroupsPanel />}
+        {tab === "assignments" && <AssignmentsPanel />}
+      </Suspense>
+    </div>
+  </section>;
+}
+
+function UserAccounts({ currentAccountId }: { currentAccountId: string }) {
   const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [username, setUsername] = useState("");
@@ -17,11 +43,21 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [reload, setReload] = useState(0);
+  const [search, setSearch] = useState("");
+  const [roleAccountId, setRoleAccountId] = useState<string>();
   const [deleting, setDeleting] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState<string>();
   const [historyAccount, setHistoryAccount] = useState<Account>();
   const createDialog = useRef<HTMLDialogElement>(null);
   const [createError, setCreateError] = useState("");
+  const refresh = () => {
+    setAccounts([]);
+    setError("");
+    setLoading(true);
+    setConfirmDelete(undefined);
+    setRoleAccountId(undefined);
+    setReload(value => value + 1);
+  };
 
   const resetCreateForm = () => {
     setUsername("");
@@ -32,11 +68,11 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
 
   useEffect(() => {
     const controller = new AbortController();
-    void accountsApi.list(controller.signal).then(setAccounts).catch((error) => {
+    void accountsApi.list(controller.signal, search).then(setAccounts).catch((error) => {
       if (!controller.signal.aborted) setError(apiErrorText(error));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, search]);
 
   const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -46,7 +82,8 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
     setSuccess("");
     try {
       const account = await accountsApi.create({ username, password, role });
-      setAccounts((current) => [...current, account]);
+      if (search) refresh();
+      else setAccounts((current) => [...current, account]);
       setPassword("");
       setUsername("");
       setRole("user");
@@ -73,11 +110,9 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
   };
 
   return (
-    <section className="accounts-page settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
-      <div className="settings-card mx-auto flex max-w-3xl flex-col gap-4">
-        <span className="eyebrow">УПРАВЛЕНИЕ ДОСТУПОМ</span>
-        <h2 className="text-2xl font-bold">Аккаунты</h2>
-        <p className="text-sm">Пользователи могут общаться с ботом. Администраторы также могут создавать и удалять аккаунты и просматривать историю чатов всех пользователей. Последнего администратора удалить нельзя.</p>
+    <>
+        <p className="text-sm">Администраторы могут создавать и удалять аккаунты. История чатов доступна только владельцу аккаунта. Последнего администратора удалить нельзя.</p>
+        <DirectorySearch label="Поиск пользователей по логину" onSearch={value => { setSearch(value); refresh(); }} />
         <button type="button" disabled={!!deleting} onClick={() => createDialog.current?.showModal()} className="self-start rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">Создать аккаунт</button>
         <dialog ref={createDialog} className="create-account-dialog page-text" aria-labelledby="create-account-title"
           onClose={resetCreateForm} onCancel={(event) => { if (busy) event.preventDefault(); }}>
@@ -106,7 +141,7 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
           </div>
         </form>
         </dialog>
-        {error && <ErrorState message={error} onRetry={() => { setError(""); setLoading(true); setReload((value) => value + 1); }} />}
+        {error && <ErrorState message={error} onRetry={refresh} />}
         {loading && <LoadingState>Загрузка аккаунтов…</LoadingState>}
         {!loading && !error && accounts.length === 0 && <EmptyState>Аккаунты не найдены.</EmptyState>}
         {success && <p role="status" className="text-sm">{success}</p>}
@@ -127,10 +162,22 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
                 <th scope="row" className="max-w-48 font-medium [overflow-wrap:anywhere]">{account.username}{account.id === currentAccountId ? " (вы)" : ""}</th>
                 <td className="text-(--muted)">{roleLabels[account.role]}</td>
                 <td><div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded-md border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>
+                {account.id === currentAccountId && <button type="button" onClick={() => setHistoryAccount(account)} aria-label={`История чатов ${account.username}`} className="flex items-center gap-1 rounded-md border border-(--input-border) px-2 py-1 text-sm"><MessagesSquare className="size-4" aria-hidden="true" />История чатов</button>}
+                <button type="button" className="underline" aria-expanded={roleAccountId === account.id}
+                  onClick={() => {
+                    setConfirmDelete(undefined);
+                    setRoleAccountId(value => value === account.id ? undefined : account.id);
+                  }}>Изменить роль<span className="sr-only"> {account.username}</span></button>
                 <button type="button" disabled={busy || !!deleting || account.id === currentAccountId} title={account.id === currentAccountId ? "Нельзя удалить собственный аккаунт" : undefined} onClick={() => setConfirmDelete(account.id)} aria-label={`Удалить аккаунт ${account.username}`} className="admin-button-danger flex items-center gap-1 rounded-md border border-red-700 px-2 py-1 text-sm text-red-700"><Trash2 className="size-4" aria-hidden="true" />Удалить</button>
                 </div></td>
               </tr>
+              {roleAccountId === account.id && <tr><td colSpan={3}>
+                <RoleEditor account={account} reload={refresh}
+                  onSaved={saved => {
+                    setAccounts(items => items.map(item => item.id === saved.id ? saved : item));
+                    if (saved.id === currentAccountId && saved.role !== account.role) window.dispatchEvent(new Event("session-expired"));
+                  }} />
+              </td></tr>}
               {confirmDelete === account.id && account.id !== currentAccountId && (
                 <tr><td colSpan={3}>
                 <div className="rounded border border-red-700 p-3 text-sm">
@@ -147,8 +194,27 @@ export const AccountsPage = ({ currentAccountId }: { currentAccountId: string })
             </tbody>
           </table>
         </div>
-      </div>
-      {historyAccount && <UserChatHistory key={historyAccount.id} account={historyAccount} onClose={() => setHistoryAccount(undefined)} />}
-    </section>
+      {historyAccount?.id === currentAccountId && <UserChatHistory key={historyAccount.id} account={historyAccount} onClose={() => setHistoryAccount(undefined)} />}
+    </>
   );
-};
+}
+
+function RoleEditor({ account, reload, onSaved }: { account: Account; reload: () => void; onSaved: (account: Account) => void }) {
+  const roles = useAccessData(accessAdministrationApi.roles);
+  return <section className="p-3" aria-label={`Роль пользователя ${account.username}`}>
+    <AccessData state={roles}>{options => <AccessForm initial={account} toDraft={user => user.role as string}
+      reload={reload} onSaved={onSaved}
+      save={(roleId, saved, signal) => accessAdministrationApi.setRole(saved.id, { roleId, expectedRoleId: saved.role }, signal)}>
+      {(draft, setDraft, saved) => <>
+        <p>Сохранённая роль: {roleLabels[saved.role]}</p>
+        <label className="grid gap-1">Новая роль
+          <select value={draft} onChange={event => setDraft(event.target.value)}>
+            {!options.some(role => role.id === draft) && <option value={draft} disabled>{roleLabels[saved.role]}</option>}
+            {options.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+          </select>
+        </label>
+        <p className="text-sm">Изменение роли завершит активные сессии пользователя. Назначения на отдельные ресурсы проверяются отдельно.</p>
+      </>}
+    </AccessForm>}</AccessData>
+  </section>;
+}

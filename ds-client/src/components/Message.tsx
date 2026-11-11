@@ -3,6 +3,8 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
+import type { DocumentSource } from "../api/types";
+import { MessageSources } from "./MessageSources";
 
 export interface IMessage {
   source: "AI" | "user";
@@ -10,6 +12,8 @@ export interface IMessage {
   usedDocuments: boolean;
   sources: string[];
   documentsSearched: number;
+  documentLinks?: DocumentSource[];
+  showEvidence?: boolean;
   userLabel?: string;
   isStreaming?: boolean;
 }
@@ -20,6 +24,8 @@ export const Message: React.FC<IMessage> = ({
   usedDocuments,
   sources,
   documentsSearched,
+  documentLinks = [],
+  showEvidence = false,
   userLabel = "Вы",
   isStreaming = false,
 }) => {
@@ -65,26 +71,12 @@ export const Message: React.FC<IMessage> = ({
         <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
           // Model-provided images must not initiate requests to third-party services.
           img: ({ alt }) => <span>{alt || "Изображение"}</span>,
+          // Only links in the server's structured source data can open files.
+          ...(source === "AI" && { a: ({ children }) => <span>{children}</span> }),
         }}>{content ?? ""}</Markdown>
       </div>
-      {usedDocuments && (
-        <details className="border-t border-(--input-border) pt-2 text-xs">
-          <summary className="cursor-pointer select-none">
-            Использована библиотека
-          </summary>
-          {sources.length > 0 && (
-            <div className="mt-2">
-              <p className="font-bold">Источники</p>
-              <ul className="list-inside list-disc">
-                {sources.map((item, index) => (
-                  <li key={`${index}-${item}`}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p className="mt-2">Просмотрено документов: {documentsSearched}</p>
-        </details>
-      )}
+      {source === "AI" && showEvidence && !isStreaming && <MessageSources links={documentLinks} names={sources}
+        usedDocuments={usedDocuments} documentsSearched={documentsSearched} />}
     </article>
   );
 };

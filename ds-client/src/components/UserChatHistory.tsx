@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isAxiosError } from "axios";
 import { X } from "lucide-react";
 import { accountsApi, apiErrorText, type Account, type ChatMessageResponse, type ChatSummaryResponse } from "../api";
 import { Message } from "./Message";
@@ -24,7 +25,12 @@ const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: st
       setMessages((current) => beforeMessageId ? [...history, ...current] : history);
       setHasOlder(history.length === historyLimit);
     }).catch((error) => {
-      if (!controller.signal.aborted) setError(apiErrorText(error));
+      if (controller.signal.aborted) return;
+      if (isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) {
+        setMessages([]);
+        setHasOlder(false);
+      }
+      setError(apiErrorText(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -40,7 +46,12 @@ const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: st
         </button>
       )}
       {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
-      {error && <ErrorState message={error} onRetry={() => { setLoading(true); setError(""); setAttempt((value) => value + 1); }} />}
+      {error && <ErrorState message={error} onRetry={() => {
+        if (messages.length === 0) setBeforeMessageId(undefined);
+        setLoading(true);
+        setError("");
+        setAttempt(value => value + 1);
+      }} />}
       {!loading && !error && messages.length === 0 && <EmptyState>В этом диалоге пока нет сообщений.</EmptyState>}
       {messages.map((message) => (
         <div key={message.id} className={`flex flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
@@ -50,7 +61,8 @@ const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: st
           <Message source={message.role === "assistant" ? "AI" : "user"} userLabel={account.username}
             content={message.status === "failed" ? message.error || "Не удалось получить ответ."
               : message.status === "pending" ? "Ответ готовится…" : message.content}
-            usedDocuments={message.usedDocuments} sources={message.sources} documentsSearched={message.documentsSearched} />
+            usedDocuments={message.usedDocuments} sources={message.sources} documentsSearched={message.documentsSearched}
+            documentLinks={message.documentLinks} showEvidence={message.status === "completed"} />
         </div>
       ))}
     </div>

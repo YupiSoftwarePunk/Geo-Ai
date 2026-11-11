@@ -1,5 +1,4 @@
-# Mount the NAS on the host first, using a protected host credential file.
-# docker compose -f compose.yaml -f deploy/compose.nas.yaml up -d --force-recreate app
+# Apply this overlay last. See docs/nas.md for host setup and recovery.
 services:
   app:
     volumes:
@@ -9,3 +8,14 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ./deploy/nas/check-library.sh
+        target: /usr/local/lib/doc-reader/check-nas-library.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /bin/sh /usr/local/lib/doc-reader/check-nas-library.sh /app/documents && /usr/local/bin/doc-reader-healthcheck
+      timeout: 15s

@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
-import type { AgentChatResponse, AgentResponse, ChatMessageResponse, CreateAgentChatRequest, SendAgentMessageRequest } from "./generated";
-import type { GetMessagesParams } from "./types";
+import type { AgentChatResponse, AgentResponse, CreateAgentChatRequest, SendAgentMessageRequest } from "./generated";
+import type { ChatMessageResponse, GetMessagesParams } from "./types";
 
 const chatPath = (id: string) => `/api/agent-chats/${encodeURIComponent(id)}`;
 const fresh = { adapter: "fetch", fetchOptions: { cache: "no-store" as const } };

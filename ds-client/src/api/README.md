@@ -118,8 +118,10 @@ success. A failed delete keeps the chat and allows an explicit retry. Deleting
 the active conversation clears its messages/title and starts a new empty view;
 deleting an inactive one preserves the active conversation. Empty later pages
 return to the preceding page. A missing/inaccessible conversation disables
-sending and offers history selection or a new chat. Admin history remains a
-separate existing screen.
+sending and offers history selection or a new chat. The Accounts page offers a
+separate read-only history popup only for the signed-in administrator's own
+account. Other accounts have no history action; administrative permissions do
+not grant access to their conversations.
 
 Rename uses `chatsApi.rename(chatId, { title }, signal)`, which calls the implemented
 `PATCH /api/chats/{chatId}` and returns `ChatDetailResponse`. The menu opens a
