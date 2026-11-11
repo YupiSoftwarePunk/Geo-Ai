@@ -284,8 +284,10 @@ test('create_all_fields_and_reopen', async ({ page }, testInfo) => {
   await form.getByLabel('Максимум токенов ответа', { exact: true }).fill('1024');
   await form.getByLabel('Источники знаний (UUID, по одному на строку)', { exact: true }).fill(active.knowledgeSourceIds.join('\n'));
   await form.getByLabel('Разрешённые инструменты (по одному на строку)', { exact: true }).fill('search\nreport');
-  await form.getByLabel('Назначенные пользователи (UUID, по одному на строку)', { exact: true }).fill(me.id);
-  await form.getByLabel('Назначенные группы (UUID, по одному на строку)', { exact: true }).fill(active.access.groupIds.join('\n'));
+  const agentAccess = form.getByRole('group', { name: 'Доступ к агенту', exact: true });
+  await expect(agentAccess).toContainText('Для документов и источников знаний нужны отдельные разрешения.');
+  await agentAccess.getByLabel('Назначенные пользователи (UUID, по одному на строку)', { exact: true }).fill(me.id);
+  await agentAccess.getByLabel('Назначенные группы (UUID, по одному на строку)', { exact: true }).fill(active.access.groupIds.join('\n'));
   await form.getByLabel('Формат ответа', { exact: true }).fill('plain text');
   await form.getByLabel('Системные инструкции', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('agent-editor.png') });

@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { collection } from "./collection";
 import type { ChatMessageResponse, ChatSummaryResponse, GetMessagesParams } from "./types";
 
 import type { UserResponse, CreateUserRequest } from "./generated";
@@ -16,9 +17,7 @@ export const accountsApi = {
   async logout() {
     await apiClient.post("/api/auth/logout");
   },
-  async list(signal?: AbortSignal) {
-    return (await apiClient.get<Account[]>("/api/users", { signal })).data;
-  },
+  list: (signal?: AbortSignal, search?: string) => collection<Account>("/api/users", signal, { search: search || undefined }),
   async getChats(accountId: string, signal?: AbortSignal) {
     return (await apiClient.get<ChatSummaryResponse[]>(
       `/api/users/${encodeURIComponent(accountId)}/chats`, { signal },

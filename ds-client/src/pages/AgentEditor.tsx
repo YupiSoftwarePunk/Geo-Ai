@@ -169,8 +169,12 @@ export function AgentEditor({ configuration, navigationGuard, onCancel, onSaved,
         {field("contextTokens", "Контекст (токены)", false, true)}{field("temperature", "Температура", false, true)}{field("maxOutputTokens", "Максимум токенов ответа", false, true)}
         {field("knowledgeSourceIds", "Источники знаний (UUID, по одному на строку)", true)}
         {field("allowedTools", "Разрешённые инструменты (по одному на строку)", true)}
-        {field("userIds", "Назначенные пользователи (UUID, по одному на строку)", true)}
-        {field("groupIds", "Назначенные группы (UUID, по одному на строку)", true)}
+        <fieldset className="grid gap-3 rounded-lg border border-(--line) p-3">
+          <legend className="text-sm font-semibold">Доступ к агенту</legend>
+          <p className="text-sm">Эти назначения действуют только для агента. Для документов и источников знаний нужны отдельные разрешения.</p>
+          {field("userIds", "Назначенные пользователи (UUID, по одному на строку)", true)}
+          {field("groupIds", "Назначенные группы (UUID, по одному на строку)", true)}
+        </fieldset>
         {field("responseFormat", "Формат ответа")}
         <p className="text-sm">Активный агент без назначений недоступен обычным пользователям. Отключение ограничивает использование агента; история сохраняется.</p>
       </fieldset>

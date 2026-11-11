@@ -5,7 +5,6 @@ import { BookOpen, Bot, Files, MessageSquare, UserRound, Users } from "lucide-re
 import { ChatPage } from "./pages/ChatPage";
 import { TutorialPage } from "./pages/TutorialPage";
 import { LoginPage } from "./pages/LoginPage";
-import { AccountsPage } from "./pages/AccountsPage";
 import { AccountPage } from "./pages/AccountPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AgentChatPage } from "./pages/AgentChatPage";
@@ -16,6 +15,7 @@ import { roleLabels } from "./api/roles";
 import { ErrorState, LoadingState } from "./components/AsyncState";
 
 const adminPath = "/admin/accounts";
+const AccountsPage = lazy(async () => ({ default: (await import("./pages/AccountsPage")).AccountsPage }));
 const AdminAgentsPage = lazy(async () => ({ default: (await import("./pages/AdminAgentsPage")).AdminAgentsPage }));
 const adminAgentsPath = "/admin/agents";
 const AdminDocumentsPage = lazy(async () => ({ default: (await import("./pages/AdminDocumentsPage")).AdminDocumentsPage }));
@@ -190,7 +190,9 @@ function SignedInApp({
       denied: agentsDenied },
     { path: "/guide", title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: <TutorialPage /> },
     { path: adminPath, title: "Аккаунты", icon: <Users className="size-10 p-1" />,
-      page: <AccountsPage currentAccountId={account.id} />,
+      page: <Suspense fallback={<LoadingState>Загрузка аккаунтов…</LoadingState>}>
+        <AccountsPage currentAccountId={account.id} />
+      </Suspense>,
       denied: account.role === "admin" ? undefined : "Доступ разрешён только администратору." },
     { path: adminAgentsPath, title: "Управление агентами", icon: <Bot className="size-10 p-1" />,
       page: <AdminSessionGate pending={sessionPending}><Suspense fallback={<LoadingState>Загрузка редактора…</LoadingState>}>
