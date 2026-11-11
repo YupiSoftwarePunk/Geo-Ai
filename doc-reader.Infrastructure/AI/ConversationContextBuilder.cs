@@ -19,7 +19,7 @@ internal static class ConversationContextBuilder
         // Preserve readable Russian while escaping controls, quotes and HTML/model role delimiters.
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
     };
-    internal sealed record Passage(string Source, string Text, DocumentFragmentReference? Reference = null);
+    internal sealed record Passage(string Source, string Text, DocumentFragmentReference? Reference = null, Guid? EvidenceId = null);
     private sealed record DocumentData(string Source, string Text,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ChunkId = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Page = null,
@@ -28,6 +28,7 @@ internal static class ConversationContextBuilder
     {
         public IReadOnlyList<DocumentFragmentReference> Fragments { get; init; } = [];
         internal IReadOnlyList<(Guid ChunkId, string Text)> Evidence { get; init; } = [];
+        internal IReadOnlyList<(Guid ChunkId, string Source)> EvidenceSources { get; init; } = [];
     }
 
     internal static Context Build(string instructions, string question, IReadOnlyList<ConversationTurn> history,
@@ -78,7 +79,7 @@ internal static class ConversationContextBuilder
             {
                 var budget = low + (high - low) / 2;
                 var candidate = Prefix(text, budget);
-                documents.Add(new(source, candidate, passage.Reference?.ChunkId, passage.Reference?.Page, passage.Reference?.Section));
+                documents.Add(new(source, candidate, passage.Reference?.ChunkId ?? passage.EvidenceId, passage.Reference?.Page, passage.Reference?.Section));
                 var serialized = UserContent();
                 documents.RemoveAt(documents.Count - 1);
                 if (Encoding.UTF8.GetByteCount(serialized) - Encoding.UTF8.GetByteCount(content) <= documentAllowance)
@@ -89,7 +90,7 @@ internal static class ConversationContextBuilder
                 else high = budget - 1;
             }
             if (string.IsNullOrWhiteSpace(accepted)) continue;
-            documents.Add(new(source, accepted, passage.Reference?.ChunkId, passage.Reference?.Page, passage.Reference?.Section));
+            documents.Add(new(source, accepted, passage.Reference?.ChunkId ?? passage.EvidenceId, passage.Reference?.Page, passage.Reference?.Section));
             var updated = UserContent();
             var added = Encoding.UTF8.GetByteCount(updated) - Encoding.UTF8.GetByteCount(content);
             remaining -= added;
@@ -119,7 +120,10 @@ internal static class ConversationContextBuilder
         {
             Fragments = references.Distinct().ToArray(),
             Evidence = documents.Where(document => document.ChunkId.HasValue)
-                .Select(document => (document.ChunkId!.Value, document.Text)).ToArray()
+                .Select(document => (document.ChunkId!.Value, document.Text)).ToArray(),
+            EvidenceSources = documents.Select((document, index) => (Document: document, Source: sources[index]))
+                .Where(item => item.Document.ChunkId.HasValue)
+                .Select(item => (item.Document.ChunkId!.Value, item.Source)).ToArray()
         };
     }
 

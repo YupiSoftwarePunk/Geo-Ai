@@ -166,7 +166,8 @@ public sealed class ConcurrentGenerationTests
             prompts.Add(messages[messages.GetArrayLength() - 1].GetProperty("content").GetString()!);
             if (prompts.Count == 2) bothGenerating.TrySetResult();
             await finish.Task.WaitAsync(token);
-            return Json("{\"message\":{\"role\":\"assistant\",\"content\":\"answer\"},\"done\":true}\n");
+            var content = EvidenceModelFixture.Respond(messages, "answer");
+            return Json(JsonSerializer.Serialize(new { message = new { role = "assistant", content }, done = true }));
         });
         var vectors = new VectorInvoker();
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
@@ -194,7 +195,9 @@ public sealed class ConcurrentGenerationTests
             Assert.Equal(2, vectors.IndexBuilds);
         }
         finally { finish.TrySetResult(); }
-        Assert.Equal(new[] { "answer", "answer" }, await Task.WhenAll(first, second));
+        var answers = await Task.WhenAll(first, second);
+        Assert.Contains("first context", answers[0]);
+        Assert.Contains("second context", answers[1]);
     }
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);

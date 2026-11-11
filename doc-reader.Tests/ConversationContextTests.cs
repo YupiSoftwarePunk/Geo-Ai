@@ -138,6 +138,7 @@ public sealed class ConversationContextTests
         var answer = await pipeline.AnswerInConversationAsync("Вопрос", [new("user", new string('x', 10000)), new("assistant", "old")], true,
             [new("source.txt", string.Concat(Enumerable.Repeat("Данные😀", 500)))]);
         Assert.Equal(new[] { "source.txt" }, answer.Sources);
+        Assert.Empty(answer.Fragments); // Temporary evidence must not become a catalog document link.
         using var body = JsonDocument.Parse(model.Generation!);
         var messages = body.RootElement.GetProperty("messages").Deserialize<ConversationTurn[]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.True(ConversationContextBuilder.Estimate(messages) + 512 + 256 <= 4096);
@@ -189,9 +190,11 @@ public sealed class ConversationContextTests
             }
             Generation = text; GenerationCalls++;
             if (request.RequestUri.AbsolutePath == "/api/generate") return Json("""{"response":"ответ","done":true}""");
+            using var generation = JsonDocument.Parse(text);
+            var answer = EvidenceModelFixture.Respond(generation.RootElement.GetProperty("messages"), "ответ");
             return Json(request.RequestUri.AbsolutePath.StartsWith("/v1/")
-                ? """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ответ"}}]}"""
-                : """{"message":{"role":"assistant","content":"ответ"},"done":true}""");
+                ? JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { role = "assistant", content = answer } } } })
+                : JsonSerializer.Serialize(new { message = new { role = "assistant", content = answer }, done = true }));
         }
         private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
     }

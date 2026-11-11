@@ -134,6 +134,8 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         }
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         if (prepared is null) return NoEvidenceAnswer;
+        if (ValidatedEvidenceAnswer.HasConflictingVersions(prepared.Fragments))
+            return ValidatedEvidenceAnswer.ConflictingVersions;
         var answer = await GenerateConversationAnswerAsync(prepared, null, cancellationToken);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return ValidatedEvidenceAnswer.Validate(answer, prepared.Evidence).Answer;
@@ -211,15 +213,21 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             return new ChatAnswer(NoEvidenceAnswer, false, documents.Count, Array.Empty<string>());
         }
         prepared = BuildConversationContext(userQuestion, history, baseline, passages, contextTokens, settings);
+        if (ValidatedEvidenceAnswer.HasConflictingVersions(prepared.Fragments))
+        {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            if (onDelta is not null) await onDelta(ValidatedEvidenceAnswer.ConflictingVersions, cancellationToken);
+            return new ChatAnswer(ValidatedEvidenceAnswer.ConflictingVersions, false, documents.Count, Array.Empty<string>());
+        }
         EvaluationContextObserver?.Invoke(prepared.Evidence);
         var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings);
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var validated = ValidatedEvidenceAnswer.Validate(answer, prepared.Evidence);
         var fragments = prepared.Fragments.Where(fragment => validated.ChunkIds.Contains(fragment.ChunkId)).ToArray();
-        var selectedSources = documents.Where(document => document.DocumentId is { } id && fragments.Any(fragment => fragment.DocumentId == id))
-            .Select(document => document.Source).Distinct(StringComparer.Ordinal).ToArray();
+        var selectedSources = prepared.EvidenceSources.Where(source => validated.ChunkIds.Contains(source.ChunkId))
+            .Select(source => source.Source).Distinct(StringComparer.Ordinal).ToArray();
         if (onDelta is not null) await onDelta(validated.Answer, cancellationToken);
-        return new ChatAnswer(validated.Answer, fragments.Length > 0, documents.Count, selectedSources) { Fragments = fragments };
+        return new ChatAnswer(validated.Answer, selectedSources.Length > 0, documents.Count, selectedSources) { Fragments = fragments };
     }
 
     internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
@@ -435,7 +443,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         ISearchCandidateProvider semantic = new SemanticCandidates(async (query, docs, token) =>
             (await RetrieveSemanticPassagesAsync(query, docs, token, validateAccess))
-                .Select(passage => new SearchCandidate(passage.Source, passage.Text, passage.Reference)).ToArray());
+                .Select(passage => new SearchCandidate(passage.Source, passage.Text, passage.Reference, passage.EvidenceId)).ToArray());
         var lexical = new LexicalSearch(LexicalCandidates, _options.Rag.SearchLimit);
         IReadOnlyList<SearchCandidate> candidates;
         if (_options.Rag.SearchMode == "semantic") candidates = await semantic.SearchAsync(question, documents, cancellationToken);
@@ -460,7 +468,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         else if (_options.Rag.Reranker != "none") throw new InvalidOperationException("Unsupported reranker.");
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         return candidates.Take(_options.Rag.SearchLimit)
-            .Select(candidate => new ConversationContextBuilder.Passage(candidate.Source, candidate.Text, candidate.Reference)).ToArray();
+            .Select(candidate => new ConversationContextBuilder.Passage(candidate.Source, candidate.Text, candidate.Reference, candidate.EvidenceId)).ToArray();
     }
 
     private sealed class SemanticCandidates(Func<string, IReadOnlyList<SourceDocument>, CancellationToken, Task<SearchCandidate[]>> search) : ISearchCandidateProvider
@@ -478,15 +486,15 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             throw new InvalidOperationException("Invalid document fragment coordinates.");
         return fragments.Select(fragment =>
         {
+            var chunk = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(IndexKey(document) + ":" + fragment.Ordinal))[..16]);
             DocumentFragmentReference? reference = null;
             if (document.DocumentId is { } id)
             {
-                var chunk = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(IndexKey(document) + ":" + fragment.Ordinal))[..16]);
                 reference = new(id, chunk, fragment.FragmentId, fragment.Ordinal, fragment.Page, fragment.Section,
                     document.ContentHash ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text))),
                     document.ExtractionKey, document.ModifiedAtUtc);
             }
-            return new SearchCandidate(document.Source, fragment.Text, reference);
+            return new SearchCandidate(document.Source, fragment.Text, reference, chunk);
         }).ToArray();
     }
 
@@ -562,24 +570,24 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                 : string.Empty;
             if (string.IsNullOrWhiteSpace(text)) throw IndexUnavailable();
             DocumentFragmentReference? reference = null;
+            // Validate even temporary sources; their IDs identify evidence, not catalog documents.
+            if (!point.Payload.TryGetValue("fragment_ordinal", out var ordinalValue) ||
+                ordinalValue.KindCase != Value.KindOneofCase.IntegerValue || ordinalValue.IntegerValue < 0 || ordinalValue.IntegerValue > int.MaxValue)
+                throw IndexUnavailable();
+            var ordinal = (int)ordinalValue.IntegerValue;
+            var fragments = document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
+                .Select((fragmentText, index) => new SourceFragment(fragmentText, index)).ToArray();
+            var fragment = fragments.SingleOrDefault(candidate => candidate.Ordinal == ordinal);
+            var expected = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(IndexKey(document) + ":" + ordinal))[..16]);
+            if (fragment is null || fragment.Text != text || !Guid.TryParse(point.Id.Uuid, out var actual) || actual != expected)
+                throw IndexUnavailable();
             if (document.DocumentId is { } documentId)
             {
-                // Coordinates come from the authorized version, not unchecked provider/model fields.
-                if (!point.Payload.TryGetValue("fragment_ordinal", out var ordinalValue) ||
-                    ordinalValue.KindCase != Value.KindOneofCase.IntegerValue || ordinalValue.IntegerValue < 0 || ordinalValue.IntegerValue > int.MaxValue)
-                    throw IndexUnavailable();
-                var ordinal = (int)ordinalValue.IntegerValue;
-                var fragments = document.Fragments ?? ChunkText(document.Text, _options.Rag.ChunkSize, _options.Rag.Overlap)
-                    .Select((fragmentText, index) => new SourceFragment(fragmentText, index)).ToArray();
-                var fragment = fragments.SingleOrDefault(candidate => candidate.Ordinal == ordinal);
-                var expected = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(IndexKey(document) + ":" + ordinal))[..16]);
-                if (fragment is null || fragment.Text != text || !Guid.TryParse(point.Id.Uuid, out var actual) || actual != expected)
-                    throw IndexUnavailable();
                 reference = new(documentId, expected, fragment.FragmentId, ordinal, fragment.Page, fragment.Section,
                     document.ContentHash ?? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text))),
                     document.ExtractionKey, document.ModifiedAtUtc);
             }
-            return new ConversationContextBuilder.Passage(document.Source, text, reference);
+            return new ConversationContextBuilder.Passage(document.Source, text, reference, expected);
         }).ToArray();
 
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);

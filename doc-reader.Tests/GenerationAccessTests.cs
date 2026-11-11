@@ -94,9 +94,11 @@ public sealed class GenerationAccessTests
                 GenerationCalls++;
                 Prompts.Add(text);
                 if (OnGenerate is not null) await OnGenerate();
+                var content = body.RootElement.TryGetProperty("messages", out var messages)
+                    ? EvidenceModelFixture.Respond(messages, "MODEL_PRIVATE_RESPONSE") : "MODEL_PRIVATE_RESPONSE";
                 response = request.RequestUri!.AbsolutePath == "/api/generate"
                     ? (object)new { response = "MODEL_PRIVATE_RESPONSE", done = true }
-                    : new { model = "synthetic", message = new { role = "assistant", content = "MODEL_PRIVATE_RESPONSE" }, done = true };
+                    : new { model = "synthetic", message = new { role = "assistant", content }, done = true };
             }
             return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(response), Encoding.UTF8, "application/json") };
         }
