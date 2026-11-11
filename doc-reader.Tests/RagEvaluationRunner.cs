@@ -19,12 +19,12 @@ internal static class RagEvaluationRunner
     internal sealed record Profile(string Mode, string Model, string EmbeddingModel, int Dimensions,
         int ChunkSize, int Overlap, int TopK, float? MinScore, int ContextTokens, int DeadlineSeconds,
         string ModelRevision, string EmbeddingRevision, string RuntimeRevision,
-        string SearchMode = "semantic", string Reranker = "none");
+        string SearchMode = "semantic", string Reranker = "none", bool VerifyEvidenceRelevance = false);
 
     internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default)
     {
         if (profile.Mode is not ("diagnostic" or "runtime") || profile.SearchMode is not ("semantic" or "fulltext" or "hybrid") ||
-            profile.Reranker is not ("none" or "lexical") || profile.Mode == "diagnostic" && (profile.SearchMode != "semantic" || profile.Reranker != "none") ||
+            profile.Reranker is not ("none" or "lexical") || profile.Mode == "diagnostic" && (profile.SearchMode != "semantic" || profile.Reranker != "none" || profile.VerifyEvidenceRelevance) ||
             profile.Dimensions <= 0 || profile.ChunkSize <= 0 ||
             profile.Overlap < 0 || profile.Overlap >= profile.ChunkSize || profile.TopK <= 0 || profile.ContextTokens <= 0 ||
             profile.DeadlineSeconds <= 0 || profile.MinScore is { } score && (!float.IsFinite(score) || score < -1 || score > 1) ||
@@ -83,6 +83,7 @@ internal static class RagEvaluationRunner
                     ["RAG_SEARCH_MIN_SCORE"] = profile.MinScore?.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["RAG_SEARCH_MODE"] = profile.SearchMode,
                     ["RAG_RERANKER"] = profile.Reranker,
+                    ["RAG_VERIFY_EVIDENCE_RELEVANCE"] = profile.VerifyEvidenceRelevance ? "true" : "false",
                     ["QDRANT_COLLECTION"] = collection,
                     ["QDRANT_VECTOR_SIZE"] = profile.Dimensions.ToString(),
                     ["START_LOCAL_SERVICES"] = "false"
@@ -150,14 +151,34 @@ internal static class RagEvaluationRunner
                         }).ToArray());
                         watch.Start();
                         var deliveredEvidence = new Dictionary<Guid, string>();
+                        var validationSteps = new List<string>();
+                        pipeline.EvaluationValidationObserver = validationSteps.Add;
+                        pipeline.EvaluationQuoteObserver = selected =>
+                        {
+                            var expected = question["evidence"]!.AsArray();
+                            result["selectedExpectedQuoteMatches"] = expected.Count(item => selected.Any(quote =>
+                                quote.Quote.Contains(item!["quote"]!.GetValue<string>(), StringComparison.Ordinal)));
+                        };
                         pipeline.EvaluationContextObserver = passages =>
                         {
                             foreach (var (chunkId, text) in passages) deliveredEvidence[chunkId] = text;
                         };
-                        var response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
-                            allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
-                        pipeline.EvaluationContextObserver = null;
+                        doc_reader.Application.Models.ChatAnswer response;
+                        try
+                        {
+                            response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
+                                allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
+                        }
+                        finally
+                        {
+                            pipeline.EvaluationContextObserver = null;
+                            pipeline.EvaluationValidationObserver = null;
+                            pipeline.EvaluationQuoteObserver = null;
+                            result["validationSteps"] = new JsonArray(validationSteps.Select(step => (JsonNode?)JsonValue.Create(step)).ToArray());
+                        }
                         answer = response.Answer;
+                        if (answer == ValidatedEvidenceAnswer.Unverified)
+                            throw new EvidenceValidationFailedException();
                         foreach (var fragment in response.Fragments)
                         {
                             var id = sources.Single(s => s.Value.DocumentId == fragment.DocumentId).Key;
@@ -234,6 +255,7 @@ internal static class RagEvaluationRunner
 
     private static string EvaluationErrorCode(Exception error)
     {
+        if (error is EvidenceValidationFailedException) return "evidence_validation_failed";
         if (error is OperationCanceledException) return "evaluation_cancelled_or_timeout";
         for (Exception? current = error; current is not null; current = current.InnerException)
         {
@@ -249,6 +271,8 @@ internal static class RagEvaluationRunner
         }
         return "evaluation_operation_failed";
     }
+
+    private sealed class EvidenceValidationFailedException : Exception { }
 
     internal static JsonObject Compare(JsonNode before, JsonNode after)
     {

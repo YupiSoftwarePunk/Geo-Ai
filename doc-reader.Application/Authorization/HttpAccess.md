@@ -80,6 +80,7 @@
 | PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/documents/{documentId}/enabled` | real | knowledge_admin, admin | Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит |
 | PUT | `/api/admin/documents/{documentId}/sources` | real | admin | Только admin; полная замена связей, проверка FK, блокировка документа, версия доступа и атомарный аудит |
+| PUT | `/api/admin/documents/{documentId}/version-family` | real | admin | Только admin; блокировка документа, версия доступа и атомарный аудит |
 | PUT | `/api/admin/groups/{groupId}/members` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |

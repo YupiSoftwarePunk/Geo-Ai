@@ -4,7 +4,7 @@ public sealed record SourceDocument(string Source, string Text, Guid? DocumentId
     string? ContentHash = null, long AccessVersion = 0, Guid? RequestedByUserId = null,
     IReadOnlyList<SourceFragment>? Fragments = null, string? ExtractionKey = null, DateTime? ModifiedAtUtc = null,
     bool RequireExtractionKey = false,
-    DocumentIndexAccessSnapshot? IndexAccess = null);
+    DocumentIndexAccessSnapshot? IndexAccess = null, Guid? VersionFamilyId = null);
 
 // Informational snapshot only; authorization always uses current PostgreSQL data.
 public sealed record DocumentIndexAccessSnapshot(Guid OwnerId, IReadOnlyList<Guid> UserIds,

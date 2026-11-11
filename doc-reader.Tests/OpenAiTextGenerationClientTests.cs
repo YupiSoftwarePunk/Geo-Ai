@@ -13,6 +13,16 @@ namespace doc_reader.Tests;
 public sealed class OpenAiTextGenerationClientTests
 {
     private const string Good = """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Здравствуйте"}}]}""";
+
+    [Fact]
+    public async Task StructuredChatRequestsJsonObject()
+    {
+        using var handler = new Handler();
+        using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1:8000/v1/") };
+        await new OpenAiTextGenerationClient(http, 4096).ChatAsync([new("user", "question")], new("model", 1024, JsonOutput: true), default);
+        using var body = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("json_object", body.RootElement.GetProperty("response_format").GetProperty("type").GetString());
+    }
     private static IConfiguration Configuration(params (string Key, string? Value)[] changes)
     {
         var values = new Dictionary<string, string?>

@@ -18,7 +18,10 @@ public sealed record DocumentResponse(
     IReadOnlyList<ProcessingIssue> Warnings,
     ProcessingIssue? Failure);
 
-public sealed record DocumentAdministrationResponse(DocumentResponse Document, AccessPolicy Access, IReadOnlyList<Guid> KnowledgeSourceIds);
+public sealed record DocumentAdministrationResponse(DocumentResponse Document, AccessPolicy Access, IReadOnlyList<Guid> KnowledgeSourceIds)
+{
+    public Guid? VersionFamilyId { get; init; }
+}
 
 public sealed record ServerDocumentFileResponse(string SourceFileId, string FileName, long SizeBytes, DateTimeOffset ModifiedAtUtc);
 
@@ -26,7 +29,10 @@ public sealed record ServerDocumentFileResponse(string SourceFileId, string File
 public sealed record RegisterDocumentRequest(
     [System.ComponentModel.DataAnnotations.Required] string SourceFileId,
     [System.ComponentModel.DataAnnotations.Required, doc_reader.Application.DTO.Validation.NonEmptyGuids] IReadOnlyList<Guid> KnowledgeSourceIds,
-    [System.ComponentModel.DataAnnotations.Required] AccessPolicy Access);
+    [System.ComponentModel.DataAnnotations.Required] AccessPolicy Access)
+{
+    public Guid? VersionFamilyId { get; init; }
+}
 
 public sealed record SetDocumentEnabledRequest([property: System.Text.Json.Serialization.JsonRequired] bool IsEnabled);
 public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotations.Required] AccessPolicy Access)
@@ -34,3 +40,4 @@ public sealed record SetDocumentAccessRequest([System.ComponentModel.DataAnnotat
     public AccessPolicy? ExpectedAccess { get; init; }
 }
 public sealed record SetDocumentSourcesRequest([System.ComponentModel.DataAnnotations.Required, doc_reader.Application.DTO.Validation.NonEmptyGuids] IReadOnlyList<Guid> KnowledgeSourceIds);
+public sealed record SetDocumentVersionFamilyRequest([property: System.Text.Json.Serialization.JsonRequired] Guid? VersionFamilyId);

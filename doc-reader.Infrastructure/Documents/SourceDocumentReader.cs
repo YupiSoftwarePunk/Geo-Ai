@@ -27,6 +27,6 @@ internal static class SourceDocumentReader
         else fragments = content.Fragments.Select((fragment, ordinal) =>
             new SourceFragment(fragment.Text, ordinal, Page: fragment.Page, Section: fragment.Section, Origin: fragment.Origin)).ToArray();
         return new(row.RelativePath, content.Text, row.Id, content.ContentHash, row.AccessVersion, userId,
-            fragments, row.ExtractionKey, row.ModifiedAtUtc, IndexAccess: DocumentIndexAccessSnapshot.From(row));
+            fragments, row.ExtractionKey, row.ModifiedAtUtc, IndexAccess: DocumentIndexAccessSnapshot.From(row), VersionFamilyId: row.VersionFamilyId);
     }
 }

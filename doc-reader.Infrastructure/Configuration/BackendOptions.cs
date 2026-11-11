@@ -42,6 +42,7 @@ public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSi
     public int? ContextBudgetTokens { get; init; }
     public string SearchMode { get; init; } = "semantic";
     public string Reranker { get; init; } = "none";
+    public bool VerifyEvidenceRelevance { get; init; }
 }
 
 public sealed record StorageOptions(string DocumentRoot, string KeyPath)
@@ -155,7 +156,8 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                 MinScore = ConfigurationValue.OptionalCosineScore(configuration, "RAG_SEARCH_MIN_SCORE"),
                 ContextBudgetTokens = ConfigurationValue.OptionalPositiveInteger(configuration, "RAG_CONTEXT_BUDGET_TOKENS"),
                 SearchMode = ConfigurationValue.Choice(configuration, "RAG_SEARCH_MODE", "semantic", ["semantic", "fulltext", "hybrid"]),
-                Reranker = ConfigurationValue.Choice(configuration, "RAG_RERANKER", "none", ["none", "lexical"])
+                Reranker = ConfigurationValue.Choice(configuration, "RAG_RERANKER", "none", ["none", "lexical"]),
+                VerifyEvidenceRelevance = ConfigurationValue.Boolean(configuration, "RAG_VERIFY_EVIDENCE_RELEVANCE", false)
             },
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),

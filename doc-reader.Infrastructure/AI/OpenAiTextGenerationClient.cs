@@ -19,7 +19,8 @@ internal sealed class OpenAiTextGenerationClient(HttpClient http, int contextLen
             throw new InvalidOperationException("Unsupported local inference parameters.");
         try
         {
-            using var content = JsonContent.Create(new { model = options.Model, messages, stream = false, temperature = options.Temperature, max_tokens = options.MaxOutputTokens }, options: Json);
+            using var content = JsonContent.Create(new { model = options.Model, messages, stream = false, temperature = options.Temperature, max_tokens = options.MaxOutputTokens,
+                response_format = options.JsonOutput ? new { type = "json_object" } : null }, options: Json);
             using var response = await http.PostAsync("chat/completions", content, token);
             if (!response.IsSuccessStatusCode) throw new HttpRequestException("Local inference request failed.", null, response.StatusCode);
             using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(token), cancellationToken: token);

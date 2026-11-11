@@ -6,6 +6,8 @@ public sealed class Document
     public Guid OwnerId { get; set; }
     public string RelativePath { get; set; } = "";
     public string ContentHash { get; set; } = "";
+    // Optional explicit grouping supplied by an administrator; never inferred from filenames.
+    public Guid? VersionFamilyId { get; set; }
     public string? FileName { get; set; }
     public string? MediaType { get; set; }
     public long? SizeBytes { get; set; }

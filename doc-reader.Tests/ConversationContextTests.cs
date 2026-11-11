@@ -176,7 +176,7 @@ public sealed class ConversationContextTests
 
     internal sealed class Model : HttpMessageHandler
     {
-        internal string? Generation, LastEmbedding;
+        internal string? Generation, LastEmbedding, ResponseOverride;
         internal int GenerationCalls, EmbedCalls;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -191,7 +191,7 @@ public sealed class ConversationContextTests
             Generation = text; GenerationCalls++;
             if (request.RequestUri.AbsolutePath == "/api/generate") return Json("""{"response":"ответ","done":true}""");
             using var generation = JsonDocument.Parse(text);
-            var answer = EvidenceModelFixture.Respond(generation.RootElement.GetProperty("messages"), "ответ");
+            var answer = ResponseOverride ?? EvidenceModelFixture.Respond(generation.RootElement.GetProperty("messages"), "ответ");
             return Json(request.RequestUri.AbsolutePath.StartsWith("/v1/")
                 ? JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { role = "assistant", content = answer } } } })
                 : JsonSerializer.Serialize(new { message = new { role = "assistant", content = answer }, done = true }));

@@ -233,6 +233,7 @@ public sealed class HttpAccessBoundaryTests
             "AdminDocuments" when operation.Action.ActionName == "Register" => "Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит",
             "AdminDocuments" when operation.Action.ActionName == "SetEnabled" => "Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит",
             "AdminDocuments" when operation.Action.ActionName == "SetSources" => "Только admin; полная замена связей, проверка FK, блокировка документа, версия доступа и атомарный аудит",
+            "AdminDocuments" when operation.Action.ActionName == "SetVersionFamily" => "Только admin; блокировка документа, версия доступа и атомарный аудит",
             "AdminDocuments" when operation.Action.ActionName is "Refresh" or "RemoveIndex" => "Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права",
             "AdminDocuments" => "Изменение ACL только admin; валидация объектов и аудит",
             _ => throw new InvalidOperationException("Describe the object boundary for " + operation.Action.ControllerName)

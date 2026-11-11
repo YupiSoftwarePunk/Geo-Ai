@@ -1535,6 +1535,39 @@
       }
     },
     {
+      "id": "documents.admin.invalid-version-family",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/version-family",
+      "operationId": "AdminDocuments_SetVersionFamily",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/00000000-0000-0000-0000-000000000000/version-family",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-version-family",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": { "versionFamilyId": null }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-version-family",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-version-family",
+          "errors": { "documentId": [ "Недопустимое значение поля." ] }
+        }
+      }
+    },
+    {
       "id": "documents.admin.invalid-refresh",
       "precondition": "admin",
       "routeTemplate": "/api/admin/documents/{documentId}/refresh",

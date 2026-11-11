@@ -13,6 +13,17 @@ public sealed class OllamaTextGenerationClientTests
 {
     private static readonly ModelOptions Runtime = new("unused-default", "embedding", 4096, "0", 0, Timeout.InfiniteTimeSpan);
 
+    [Fact]
+    public async Task ChatRequestsJsonOnlyWhenExplicitlyRequested()
+    {
+        using var handler = new ModelHandler(true);
+        using var http = new HttpClient(handler) { BaseAddress = new("http://localhost:11434") };
+        var client = new OllamaTextGenerationClient(new OllamaApiClient(http), Runtime);
+        await client.ChatAsync([new("user", "question")], new("model", 1024, JsonOutput: true), default);
+        using var body = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("json", body.RootElement.GetProperty("format").GetString());
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task PreservesParametersAndRussianText(bool chat)
     {

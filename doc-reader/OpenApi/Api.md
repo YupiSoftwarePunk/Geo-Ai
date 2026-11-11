@@ -330,7 +330,7 @@ sourceFileId — непрозрачная защищённая ссылка дл
 
 | Метод | URL | Роли | JSON-тело | Успешный ответ |
 |---|---|---|---|---|
-| POST | `/api/admin/documents` | admin | `{"sourceFileId":"<значение из GET /api/admin/document-files>","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}` | 201 DocumentAdministrationResponse и Location карточки |
+| POST | `/api/admin/documents` | admin | `{"sourceFileId":"<значение из GET /api/admin/document-files>","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]},"versionFamilyId":null}` | 201 DocumentAdministrationResponse и Location карточки |
 
 Сессионная cookie и CSRF обязательны. Все три поля обязательны; списки могут
 быть пустыми, UUID — непустые, дубли объединяются. Владелец — текущий admin;
@@ -338,6 +338,18 @@ sourceFileId — непрозрачная защищённая ссылка дл
 регистрировать файл и выдавать ACL. Режим фикстур и X-Fixture-Scenario не меняют
 эту операцию. sourceFileId запроса — непрозрачная ссылка выбора; в ответе
 document.sourceFileId — UUID зарегистрированного документа.
+
+Необязательный `versionFamilyId` — непустой UUID, который администратор явно
+назначает разным файлам одного документа при регистрации. Одинаковый UUID
+обозначает одно семейство; значение возвращается в административном ответе.
+Для существующего документа системный администратор вызывает
+`PUT /api/admin/documents/{documentId}/version-family` с телом
+`{"versionFamilyId":"<UUID>"}`; `null` удаляет назначение. Смена назначения
+обновляет версию доступа и требует повторной индексации документа через refresh.
+Существующие документы автоматически не группируются. Если RAG выбирает документ
+из семейства с разными хэшами в разрешённой области, выдаётся предупреждение,
+а не выбирается якобы актуальная версия. Настоящий NAS подключается через
+смонтированный `DOCUMENT_ROOT` и пока не проверен.
 
 Хэш, извлечённый текст и фрагменты строятся из одного снимка байтов. Размер и
 mtime сверяются с выбором. Документ, фрагменты, ACL, источники и аудит сохраняются
@@ -420,6 +432,7 @@ payload индекса автоматически не запускаются. �
 | Метод | URL | Роли | JSON-тело | Успешный ответ |
 |---|---|---|---|---|
 | PUT | `/api/admin/documents/{documentId}/sources` | admin | `{"knowledgeSourceIds":["<UUID источника>"]}` | 200 DocumentAdministrationResponse |
+| PUT | `/api/admin/documents/{documentId}/version-family` | admin | `{"versionFamilyId":"<UUID семейства>"}` или `{"versionFamilyId":null}` | 200 DocumentAdministrationResponse |
 
 Только системный admin, с cookie/CSRF. knowledge_admin не может расширять
 назначения документа. Список обязателен, null/пустой UUID/неверный формат — 400.

@@ -97,7 +97,7 @@ internal static class ConversationContextBuilder
             documentRemaining -= added;
             content = updated;
             sources.Add(passage.Source);
-            if (passage.Reference is { } reference) references.Add(reference with { IsTruncated = accepted.Length < passage.Text.Length });
+            if (passage.Reference is { } reference) references.Add(reference with { IsTruncated = reference.IsTruncated || accepted.Length < passage.Text.Length });
         }
         if (passages.Count > 0 && sources.Count == 0)
         {

@@ -650,12 +650,17 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<string>("SpreadsheetData")
                         .HasColumnType("jsonb");
 
+                    b.Property<Guid?>("VersionFamilyId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerId");
 
                     b.HasIndex("RelativePath")
                         .IsUnique();
+
+                    b.HasIndex("VersionFamilyId");
 
                     b.ToTable("documents", null, t =>
                         {
@@ -670,6 +675,8 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_documents_spreadsheet_data", "\"SpreadsheetData\" IS NULL OR jsonb_typeof(\"SpreadsheetData\") = 'object'");
 
                             t.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+
+                            t.HasCheckConstraint("CK_documents_version_family", "\"VersionFamilyId\" IS NULL OR \"VersionFamilyId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                         });
                 });
 

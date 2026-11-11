@@ -55,7 +55,8 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
     private static DocumentAdministrationResponse ToAdministrationResponse(DocumentCatalogEntry entry) =>
         new(ToResponse(entry), new AccessPolicy(entry.Document.Users.Select(access => access.UserId).Distinct().Order().ToArray(),
             entry.Document.Groups.Select(access => access.GroupId).Distinct().Order().ToArray()),
-            entry.Document.KnowledgeSources.Select(link => link.KnowledgeSourceId).Distinct().Order().ToArray());
+            entry.Document.KnowledgeSources.Select(link => link.KnowledgeSourceId).Distinct().Order().ToArray())
+        { VersionFamilyId = entry.Document.VersionFamilyId };
 
     private static DocumentResponse ToResponse(DocumentCatalogEntry entry)
     {
@@ -73,12 +74,12 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
         RegisterCoreAsync(actorId, ownerId, relativePath, users, groups, requestId, token, sourceIds, null);
 
     public Task<Document> RegisterSelectedAsync(Guid actorId, DocumentFileSelection selection, IReadOnlyCollection<Guid> users,
-        IReadOnlyCollection<Guid> groups, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token) =>
-        RegisterCoreAsync(actorId, actorId, selection.RelativePath, users, groups, requestId, token, sourceIds, selection);
+        IReadOnlyCollection<Guid> groups, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token, Guid? versionFamilyId = null) =>
+        RegisterCoreAsync(actorId, actorId, selection.RelativePath, users, groups, requestId, token, sourceIds, selection, versionFamilyId);
 
     private async Task<Document> RegisterCoreAsync(Guid actorId, Guid ownerId, string relativePath,
         IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token,
-        IReadOnlyCollection<Guid>? sourceIds, DocumentFileSelection? selection)
+        IReadOnlyCollection<Guid>? sourceIds, DocumentFileSelection? selection, Guid? versionFamilyId = null)
     {
         await AuthorizeAsync(actorId, token);
         if (ownerId == Guid.Empty) throw new ArgumentException("Owner ID is required.");
@@ -97,6 +98,7 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
             OwnerId = ownerId,
             RelativePath = relativePath,
             ContentHash = content.ContentHash,
+            VersionFamilyId = versionFamilyId,
             KnowledgeSources = (sourceIds ?? []).Distinct().Select(id => new DocumentKnowledgeSource { KnowledgeSourceId = id }).ToList()
         };
         content.ApplyTo(document);
@@ -121,6 +123,15 @@ public sealed class DocumentCatalogService(IDocumentCatalogStore store, IDocumen
             throw new ArgumentException("Invalid document state change.");
         // The store holds the live role, source assignments and document until commit.
         await store.SetEnabledAsync(actorId, documentId, enabled, requestId, token);
+    }
+
+    public async Task<DocumentAdministrationResponse> SetVersionFamilyAsync(Guid actorId, Guid documentId, Guid? familyId, string requestId, CancellationToken token)
+    {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || familyId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document version family.");
+        await AuthorizeAsync(actorId, token);
+        await store.SetVersionFamilyAsync(actorId, documentId, familyId, requestId, token);
+        return await GetAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
     }
 
     private async Task AuthorizeAsync(Guid actorId, CancellationToken token)

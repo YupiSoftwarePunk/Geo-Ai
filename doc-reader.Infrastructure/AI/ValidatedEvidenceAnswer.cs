@@ -5,7 +5,7 @@ namespace doc_reader.Infrastructure.AI;
 // Model output is untrusted. Only exact excerpts of the supplied fragments can become an answer.
 internal static class ValidatedEvidenceAnswer
 {
-    internal const string Instruction = "Return only a JSON object with a boolean conflict and a citations array. Each item must contain chunkId and quote. Copy each quote exactly from the retrieved document text for that chunkId. Include only quotes that answer the question. If relevant documents give conflicting values, dates or versions, set conflict to true. If the documents do not answer the question, return {\"conflict\":false,\"citations\":[]}. Do not invent identifiers, pages or text.";
+    internal const string Instruction = "Return only a JSON object with a boolean conflict and a citations array. Each item must contain chunkId and quote. Copy each quote exactly from the retrieved document text for that chunkId. Include every quote needed to answer all parts of the question. Set conflict to true only if sources make incompatible claims about the same attribute of the same entity at the same time. Different entities, locations or layers may have different values without contradiction. If the documents do not answer the question, return {\"conflict\":false,\"citations\":[]}. Do not invent identifiers, pages or text.";
     internal const string NoEvidence = "В доступных документах не найдено подтверждающих источников.";
     internal const string Unverified = "Не удалось проверить выдержки модели. Уточните запрос или повторите попытку.";
     internal const string ConflictingVersions = "В источниках возможны противоречия или несовместимые версии. Уточните актуальные данные.";
@@ -14,22 +14,37 @@ internal static class ValidatedEvidenceAnswer
         fragments.GroupBy(fragment => fragment.DocumentId).Any(group =>
             group.Select(fragment => (fragment.ContentHash, fragment.ExtractionKey)).Distinct().Skip(1).Any());
 
-    internal static (string Answer, HashSet<Guid> ChunkIds) Validate(string output, IReadOnlyList<(Guid ChunkId, string Text)> evidence)
+    internal static bool HasConflictingFamilies(IReadOnlyList<doc_reader.Application.Models.SourceDocument> documents,
+        IReadOnlyList<doc_reader.Domain.Entities.DocumentFragmentReference> fragments)
+    {
+        var included = fragments.Select(fragment => fragment.DocumentId).ToHashSet();
+        return documents.Where(document => document.DocumentId.HasValue && document.VersionFamilyId.HasValue)
+            .GroupBy(document => document.VersionFamilyId!.Value)
+            .Any(group => group.Any(document => included.Contains(document.DocumentId!.Value)) &&
+                group.Select(document => document.ContentHash).Distinct(StringComparer.Ordinal).Skip(1).Any());
+    }
+
+    internal static (string Answer, HashSet<Guid> ChunkIds) Validate(string output, IReadOnlyList<(Guid ChunkId, string Text)> evidence) =>
+        Validate(output, evidence, out _);
+
+    internal static (string Answer, HashSet<Guid> ChunkIds) Validate(string output, IReadOnlyList<(Guid ChunkId, string Text)> evidence, out string diagnostic)
     {
         var rejected = (Unverified, new HashSet<Guid>());
+        diagnostic = "invalid_schema";
         try
         {
-            using var json = JsonDocument.Parse(output);
+            using var json = ParseModelJson(output);
             if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("citations", out var citations) ||
-                citations.ValueKind != JsonValueKind.Array || citations.GetArrayLength() > evidence.Count) return rejected;
+                citations.ValueKind != JsonValueKind.Array) return rejected;
             if (json.RootElement.TryGetProperty("conflict", out var conflict))
             {
                 if (conflict.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return rejected;
                 // Treat a model warning conservatively; absence of a warning does not prove consistency.
-                if (conflict.GetBoolean()) return (ConflictingVersions, new HashSet<Guid>());
+                if (conflict.GetBoolean()) { diagnostic = "conflict"; return (ConflictingVersions, new HashSet<Guid>()); }
             }
             var verified = new List<string>();
             var ids = new HashSet<Guid>();
+            var uniqueQuotes = new HashSet<(Guid ChunkId, string Quote)>();
             foreach (var item in citations.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("chunkId", out var idElement) ||
@@ -37,15 +52,58 @@ internal static class ValidatedEvidenceAnswer
                     !item.TryGetProperty("quote", out var quoteElement) || quoteElement.ValueKind != JsonValueKind.String)
                     return rejected;
                 var quote = quoteElement.GetString();
+                if (!evidence.Any(e => e.ChunkId == id)) { diagnostic = "unknown_fragment"; return rejected; }
                 if (string.IsNullOrWhiteSpace(quote) || !evidence.Any(e => e.ChunkId == id && e.Text.Contains(quote, StringComparison.Ordinal)))
-                    return rejected;
-                if (ids.Add(id)) verified.Add(quote);
+                { diagnostic = "quote_mismatch"; return rejected; }
+                ids.Add(id);
+                if (uniqueQuotes.Add((id, quote))) verified.Add(quote);
             }
+            diagnostic = verified.Count == 0 ? "no_citations" : "citations_verified";
             return verified.Count == 0
                 ? (NoEvidence, ids)
                 : ("Выдержки из документов:\n\n" + string.Join("\n\n", verified) +
                    "\n\nПроверьте применимость и актуальность выдержек в источниках.", ids);
         }
-        catch (JsonException) { return rejected; }
+        catch (JsonException) { diagnostic = "invalid_json"; return rejected; }
+    }
+
+    internal static JsonDocument ParseModelJson(string output)
+    {
+        var text = output.Trim();
+        if (text.StartsWith("```", StringComparison.Ordinal) && text.EndsWith("```", StringComparison.Ordinal))
+        {
+            var newline = text.IndexOf('\n');
+            if (newline < 0 || text.Length - newline < 4) throw new JsonException();
+            var language = text[3..newline].Trim();
+            if (language.Length > 0 && !language.Equals("json", StringComparison.OrdinalIgnoreCase)) throw new JsonException();
+            text = text[(newline + 1)..^3].Trim();
+        }
+        return JsonDocument.Parse(text);
+    }
+
+    // Call only after Validate has accepted every citation. Never extract unverified model text.
+    internal static IReadOnlyList<(Guid ChunkId, string Quote)> ReadVerifiedQuotes(string output)
+    {
+        using var json = ParseModelJson(output);
+        return json.RootElement.GetProperty("citations").EnumerateArray()
+            .Select(item => (item.GetProperty("chunkId").GetGuid(), item.GetProperty("quote").GetString()!))
+            .Distinct().ToArray();
+    }
+
+    // Keep the first line (often a table header) and complete lines surrounding
+    // each already-validated quote; the pieces need not be adjacent.
+    internal static string RelevanceContext(string text, IReadOnlyList<string> quotes)
+    {
+        var firstNewline = text.IndexOf('\n');
+        var pieces = new List<string> { firstNewline < 0 ? text : text[..firstNewline] };
+        foreach (var quote in quotes)
+        {
+            var position = text.IndexOf(quote, StringComparison.Ordinal);
+            if (position < 0) throw new InvalidOperationException("Verified quote is missing from its evidence.");
+            var previous = position == 0 ? -1 : text.LastIndexOf('\n', position - 1);
+            var next = text.IndexOf('\n', position + quote.Length);
+            pieces.Add(text[(previous + 1)..(next < 0 ? text.Length : next)]);
+        }
+        return string.Join("\n", pieces.Where(piece => !string.IsNullOrWhiteSpace(piece)).Distinct(StringComparer.Ordinal));
     }
 }
