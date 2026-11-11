@@ -26,6 +26,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 const historyLimit = 50;
 const generationTimeoutMs = 120_000;
 const historyTimeoutMs = 15_000;
+const historyUnavailable = (error: unknown) => isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0);
 
 export const ChatPage = () => {
   const [selection, setSelection] = useState<{ chat?: ChatSummaryResponse | null; version: number }>({ version: 0 });
@@ -127,6 +128,13 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
   const messageList = useRef<HTMLDivElement>(null);
   const lastMessageId = messages.at(-1)?.id;
   const isAgentChat = !!initialChat && "agentId" in initialChat;
+  const clearUnavailableHistory = useCallback(() => {
+    setMessages([]);
+    setUnconfirmedReply(undefined);
+    setHasOlderMessages(false);
+    setUnavailable(true);
+    setNeedsRefresh(true);
+  }, []);
   const getMessages = isAgentChat ? agentsApi.getMessages : chatsApi.getMessages;
 
   useEffect(() => {
@@ -170,7 +178,7 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
         setHasOlderMessages(history.length === historyLimit);
       } catch (error) {
         if (!controller.signal.aborted) {
-          setUnavailable(isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0));
+          if (historyUnavailable(error)) clearUnavailableHistory();
           setNeedsRefresh(true);
           setError(apiErrorText(error));
         }
@@ -180,7 +188,7 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
     };
     void loadChat();
     return () => controller.abort();
-  }, [loadAttempt, initialChat, getMessages]);
+  }, [loadAttempt, initialChat, getMessages, clearUnavailableHistory]);
 
   useLayoutEffect(() => {
     const list = messageList.current;
@@ -228,6 +236,8 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
       setMessages((current) => [...older, ...current]);
       setHasOlderMessages(older.length === historyLimit);
     } catch (error) {
+      if (lifetime.current.signal.aborted) return;
+      if (historyUnavailable(error)) clearUnavailableHistory();
       setError(apiErrorText(error));
     } finally {
       setLoadingOlder(false);
@@ -316,8 +326,9 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
     } catch (error) {
       if (lifetime.current.signal.aborted) return;
       setNeedsRefresh(true);
-      // Keep a successful reply visible if refreshing history fails.
-      if (reply) setUnconfirmedReply(reply);
+      if (historyUnavailable(error)) clearUnavailableHistory();
+      // Keep a successful reply visible on a transient read failure.
+      else if (reply) setUnconfirmedReply(reply);
       setError(`${apiErrorText(error)} Обновите историю кнопкой «Повторить» перед отправкой.`);
     } finally {
       sending.current = false;
@@ -432,6 +443,8 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
             }
             sources={message.sources}
             documentsSearched={message.documentsSearched}
+            documentLinks={message.documentLinks}
+            showEvidence={message.status === "completed"}
           />
         ))}
         {(messageBeingSent || (needsRefresh && sendingPrompt)) && (
@@ -447,7 +460,8 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
           <Message source="AI" content={unconfirmedReply.content}
             usedDocuments={unconfirmedReply.usedDocuments}
             sources={unconfirmedReply.sources}
-            documentsSearched={unconfirmedReply.documentsSearched} />
+            documentsSearched={unconfirmedReply.documentsSearched}
+            documentLinks={unconfirmedReply.documentLinks} showEvidence={unconfirmedReply.status === "completed"} />
         )}
         {streamingReply && (
           <Message
