@@ -291,6 +291,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "queued",
           "attempt": 1,
@@ -356,6 +357,7 @@
         "body": {
           "id": "50000000-0000-0000-0000-000000000001",
           "kind": "document_indexing",
+          "stage": null,
           "documentId": "40000000-0000-0000-0000-000000000001",
           "status": "queued",
           "attempt": 1,

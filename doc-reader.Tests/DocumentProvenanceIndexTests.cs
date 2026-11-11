@@ -72,16 +72,55 @@ public sealed class DocumentProvenanceIndexTests
     }
 
     [Fact]
-    public async Task CorpusCacheNoticesChangedCoordinatesAndRebuildsInsteadOfUsingOldPayload()
+    public void ChangingEmbeddingModelChangesIndexIdentityEvenAtSameDimension()
+    {
+        var options = Options(); var document = Document();
+        var original = new RagPipeline(options);
+        var replacement = new RagPipeline(options with { Model = options.Model with { EmbeddingModel = "other-model" } });
+        Assert.NotEqual(original.IndexKey(document), replacement.IndexKey(document));
+    }
+
+    [Fact]
+    public async Task ChangedCoordinatesRequireCompletedIndexBeforeSearch()
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
         var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
         var document = Document();
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
         await pipeline.AnswerInConversationAsync("question", [], true, [document]);
-        await pipeline.AnswerInConversationAsync("question", [], true,
-            [document with { Fragments = [document.Fragments![0] with { Page = 4 }] }]);
+        var changed = document with { Fragments = [document.Fragments![0] with { Page = 4 }] };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [changed]));
+        Assert.Equal(1, vectors.Inner.IndexBuilds);
+        await pipeline.IndexAsync(changed, _ => Task.CompletedTask, default);
+        await pipeline.AnswerInConversationAsync("question", [], true, [changed]);
         Assert.Equal(2, vectors.Inner.IndexBuilds);
         Assert.Equal(4, Assert.Single(vectors.LastUpsert!.Points).Payload["page"].IntegerValue);
+    }
+
+    [Fact]
+    public async Task RegisteredDocumentDoesNotRecreateMissingIndexDuringSearch()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [Document()]));
+        Assert.Equal(0, model.EmbedCalls);
+        Assert.Equal(0, model.GenerationCalls);
+        Assert.Null(vectors.LastUpsert);
+    }
+
+    [Fact]
+    public async Task PartialIndexIsNotSentToModelAndCanBeRepaired()
+    {
+        using var vectors = new Vectors { CountOverride = 1 }; using var model = new ConversationContextTests.Model();
+        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        var document = Document() with { Fragments = [new("first", 0), new("second", 1)] };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [document]));
+        Assert.Equal(0, model.GenerationCalls);
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        vectors.CountOverride = null;
+        var answer = await pipeline.AnswerInConversationAsync("question", [], true, [document]);
+        Assert.True(answer.UsedDocuments);
+        Assert.Equal(1, model.GenerationCalls);
     }
 
     [Theory]
@@ -105,6 +144,75 @@ public sealed class DocumentProvenanceIndexTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => new RagPipeline(Options(), model, vectors.Client)
             .IndexAsync(document, _ => Task.CompletedTask, default));
         Assert.Equal(0, model.EmbedCalls); Assert.Null(vectors.LastUpsert);
+    }
+
+    [Fact]
+    public async Task IndexingSplitsEmbeddingAndUpsertRequestsIntoConfiguredBatches()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var options = Options() with { Rag = Options().Rag with { EmbeddingBatchSize = 2 } };
+        var document = Document() with
+        {
+            Fragments = Enumerable.Range(0, 5).Select(i => new SourceFragment($"Русский текст {i}", i)).ToArray()
+        };
+        var pipeline = new RagPipeline(options, model, vectors.Client);
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        Assert.Equal(3, model.EmbedCalls);
+        Assert.Equal(new[] { 2, 2, 1 }, vectors.BatchSizes);
+        var ids = vectors.PointIds.ToArray();
+        Assert.Equal(5, ids.Distinct().Count());
+        vectors.BatchSizes.Clear(); vectors.PointIds.Clear();
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        Assert.Equal(ids, vectors.PointIds);
+    }
+
+    [Fact]
+    public async Task IncorrectEmbeddingDimensionFailsBeforeWritingToQdrant()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var options = Options() with { Vector = new("provenance-test", 3) };
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            new RagPipeline(options, model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.EmbeddingUnavailable, error.Failure);
+        Assert.Null(vectors.LastUpsert);
+    }
+
+    [Fact]
+    public async Task UnavailableQdrantProducesSafeIndexFailure()
+    {
+        using var vectors = new Vectors { FailUpsert = true }; using var model = new ConversationContextTests.Model();
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            new RagPipeline(Options(), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+    }
+
+    [Fact]
+    public async Task FailedObsoletePointCleanupFailsIndexingAndCanBeRetried()
+    {
+        using var vectors = new Vectors { FailDelete = true }; using var model = new ConversationContextTests.Model();
+        var pipeline = new RagPipeline(Options(), model, vectors.Client);
+        var document = Document();
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            pipeline.IndexAsync(document, _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+        var originalId = Assert.Single(vectors.LastUpsert!.Points).Id.Uuid;
+        vectors.FailDelete = false;
+        Assert.Equal(1, await pipeline.IndexAsync(document, _ => Task.CompletedTask, default));
+        Assert.Equal(originalId, Assert.Single(vectors.LastUpsert!.Points).Id.Uuid);
+    }
+
+    [Theory]
+    [InlineData(3, Distance.Cosine)]
+    [InlineData(4, Distance.Euclid)]
+    public async Task IncompatibleCollectionIsRejectedBeforeEmbeddingOrUpsert(int size, Distance distance)
+    {
+        using var vectors = new Vectors(existing: true) { CollectionOverride = new VectorParams { Size = (ulong)size, Distance = distance } };
+        using var model = new ConversationContextTests.Model();
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            new RagPipeline(Options(), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+        Assert.Equal(0, model.EmbedCalls);
+        Assert.Null(vectors.LastUpsert);
     }
 
     [Fact]
@@ -145,14 +253,47 @@ public sealed class DocumentProvenanceIndexTests
     private sealed class Scope : IDocumentScopeValidator { public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token) => Task.CompletedTask; }
     private sealed class Vectors : CallInvoker, IDisposable
     {
-        internal ConcurrentGenerationTests.VectorInvoker Inner { get; } = new();
+        internal ConcurrentGenerationTests.VectorInvoker Inner { get; }
         internal QdrantClient Client { get; }
         internal UpsertPoints? LastUpsert;
-        internal Vectors() => Client = new(new QdrantGrpcClient(this));
+        internal bool FailUpsert, FailDelete;
+        internal ulong? CountOverride;
+        internal VectorParams? CollectionOverride;
+        internal List<int> BatchSizes { get; } = [];
+        internal List<string> PointIds { get; } = [];
+        internal Vectors(bool existing = false)
+        {
+            Inner = new(existing ? new VectorParams { Size = 4, Distance = Distance.Cosine } : null);
+            Client = new(new QdrantGrpcClient(this));
+        }
         public void Dispose() => Client.Dispose();
         public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
         {
-            if (request is UpsertPoints points) LastUpsert = points;
+            if (request is CountPoints && CountOverride.HasValue)
+            {
+                object response = new CountResponse { Result = new CountResult { Count = CountOverride.Value } };
+                return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+            }
+            if (request is GetCollectionInfoRequest && CollectionOverride is not null)
+            {
+                object response = new GetCollectionInfoResponse
+                {
+                    Result = new CollectionInfo
+                    {
+                        Config = new CollectionConfig
+                        { Params = new CollectionParams { VectorsConfig = new VectorsConfig { Params = CollectionOverride } } }
+                    }
+                };
+                return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+            }
+            if (request is DeletePoints && FailDelete) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));
+            if (request is UpsertPoints points)
+            {
+                if (FailUpsert) throw new RpcException(new Status(StatusCode.Unavailable, "unavailable"));
+                LastUpsert = points;
+                BatchSizes.Add(points.Points.Count);
+                PointIds.AddRange(points.Points.Select(point => point.Id.Uuid));
+            }
             return Inner.AsyncUnaryCall(method, host, options, request);
         }
         public override TResponse BlockingUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> m, string? h, CallOptions o, TRequest r) => throw new NotSupportedException();

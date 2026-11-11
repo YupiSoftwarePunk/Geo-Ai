@@ -7,17 +7,12 @@ namespace doc_reader.Application.Services;
 public sealed class DocumentProcessingService(IDocumentCatalogStore documents, IDocumentProcessingStore store,
     IProcessingJobStore jobs, IDocumentContentReader reader, IDocumentIndex index, IInferenceExecutor executor)
 {
-    public Task<ProcessingJobResponse> RefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token) =>
-        executor.ExecuteAsync(async cancellation =>
-        {
-            var entry = await documents.FindAdministrationAsync(actorId, documentId, cancellation) ?? throw new ResourceAccessDeniedException();
-            if (!entry.Document.IsEnabled) throw new ResourceAccessDeniedException();
-            doc_reader.Application.Models.DocumentContentSnapshot content;
-            try { content = await reader.ReadAsync(entry.Document.RelativePath, cancellation); }
-            catch (Exception error) when (error is not DocumentExtractionException && error is (IOException or UnauthorizedAccessException or InvalidOperationException)) { throw new DocumentFileUnavailableException(); }
-            if (string.IsNullOrWhiteSpace(content.Text)) throw new NoReadableDocumentsException("No readable text.");
-            return ProcessingJobService.ToResponse(await store.RefreshAsync(actorId, documentId, sourceId, entry.Document.AccessVersion, content, requestId, cancellation));
-        }, token);
+    public async Task<ProcessingJobResponse> RefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token)
+    {
+        var entry = await documents.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        if (!entry.Document.IsEnabled) throw new ResourceAccessDeniedException();
+        return ProcessingJobService.ToResponse(await store.EnqueueRefreshAsync(actorId, documentId, sourceId, requestId, token));
+    }
 
     public Task<bool> RemoveAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token) =>
         executor.ExecuteAsync(async cancellation =>
@@ -36,12 +31,13 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         if (claim.DeadlineAtUtc.HasValue) deadline.CancelAfter(TimeSpan.FromTicks(Math.Max(0, (claim.DeadlineAtUtc.Value - DateTime.UtcNow).Ticks)));
         token = deadline.Token;
         ProcessingFailure? failure = null; int? count = null;
+        var observedHash = claim.ContentHash; var observedKey = claim.ExtractionKey;
         var warnings = new List<ProcessingWarning>();
         try
         {
             var document = await store.ReadWorkAsync(claim, token);
-            var snapshot = await reader.ReadAsync(document.Source, token);
-            if (snapshot.ContentHash != claim.ContentHash || snapshot.ExtractionKey != claim.ExtractionKey) throw new DocumentFileChangedException();
+            await store.SetStageAsync(claim, ProcessingJobStage.Extracting, token);
+            var snapshot = await reader.ReadAsync(document.Source, ct => store.SetStageAsync(claim, ProcessingJobStage.Chunking, ct), token);
             if (string.IsNullOrWhiteSpace(snapshot.Text) || snapshot.Fragments.Count == 0)
                 throw new NoReadableDocumentsException("No readable text.");
             foreach (var warning in snapshot.Extraction?.Warnings ?? [])
@@ -51,8 +47,11 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
                     "PossibleOcrRequired" => ProcessingWarning.PossibleOcrRequired,
                     _ => ProcessingWarning.ExtractionWarning
                 });
-            document = document with { Text = snapshot.Text };
+            document = await store.PublishRefreshAsync(claim, snapshot, token);
+            observedHash = snapshot.ContentHash; observedKey = snapshot.ExtractionKey;
+            await store.SetStageAsync(claim, ProcessingJobStage.Indexing, token);
             count = await index.IndexAsync(document, ct => store.ValidateWorkAsync(claim, ct), token);
+            await store.ValidateSourceAsync(claim, snapshot.ContentHash, token);
             await store.ValidateWorkAsync(claim, token);
         }
         catch (ResourceAccessDeniedException) { failure = ProcessingFailure.AccessRevoked; }
@@ -65,7 +64,7 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         catch (DocumentTooLargeException) { failure = ProcessingFailure.ExtractionFailed; }
         catch (Exception) { failure = ProcessingFailure.ProcessingFailed; }
         // Also finish cancellation/shutdown; a crashed process is recovered by the expiry sweep.
-        await jobs.CompleteAsync(claim, failure, failure.HasValue ? [] : warnings.Distinct().ToArray(), count, claim.ContentHash, claim.ExtractionKey, CancellationToken.None);
+        await jobs.CompleteAsync(claim, failure, failure.HasValue ? [] : warnings.Distinct().ToArray(), count, observedHash, observedKey, CancellationToken.None);
         return true;
     }
 }

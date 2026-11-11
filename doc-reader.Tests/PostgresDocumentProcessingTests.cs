@@ -25,6 +25,217 @@ namespace doc_reader.Tests;
 public sealed class PostgresDocumentProcessingTests
 {
     [PostgreSqlFact]
+    public async Task RefreshQueuesBeforeExtractingTheSourceText()
+    {
+        await using var f = await Fixture.Start();
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        Guid id;
+        await using (var db = f.Database.CreateContext()) id = (await db.Documents.SingleAsync()).Id;
+        var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
+            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>(), provider.GetRequiredService<IInferenceExecutor>());
+        var result = await service.RefreshAsync(f.Admin.Id, id, f.Source.Id, "queue-before-read", default);
+        Assert.Equal(doc_reader.Application.DTO.Processing.ProcessingStatus.Queued, result.Status);
+        await using var check = f.Database.CreateContext();
+        Assert.NotNull(await check.ProcessingJobRefreshes.SingleOrDefaultAsync(item => item.JobId == result.Id));
+    }
+
+    private sealed class ForbiddenReader : IDocumentContentReader
+    {
+        public Task<doc_reader.Application.Models.DocumentContentSnapshot> ReadAsync(string path, CancellationToken token) =>
+            throw new InvalidOperationException("The source must not be read while queuing.");
+    }
+
+    [PostgreSqlFact]
+    public async Task RefreshProcessesRegisteredDocumentWithoutPreviousFragments()
+    {
+        await using var f = await Fixture.Start();
+        await using (var db = f.Database.CreateContext())
+        {
+            await db.DocumentFragments.ExecuteDeleteAsync();
+            await db.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.ExtractionKey, (string?)null));
+        }
+        using var queued = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await using (var before = f.Database.CreateContext())
+            Assert.Null((await before.ProcessingJobs.SingleAsync()).ExtractionKey);
+        await f.Process();
+        await using var check = f.Database.CreateContext();
+        Assert.Equal(ProcessingJobState.Succeeded, (await check.ProcessingJobs.SingleAsync()).Status);
+        Assert.NotNull((await check.Documents.SingleAsync()).ExtractionKey);
+        Assert.NotEmpty(await check.DocumentFragments.ToArrayAsync());
+        Assert.True(await f.Vectors.CountAsync(f.Collection) > 0);
+    }
+
+    [PostgreSqlFact]
+    public async Task RepeatedRefreshOfUnchangedFileKeepsVersionAndPointIds()
+    {
+        await using var f = await Fixture.Start();
+        await File.WriteAllTextAsync(f.Path, string.Concat(Enumerable.Repeat("Русский текст геологического отчёта. ", 200)));
+        using (var first = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        await f.Process();
+        long version;
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Equal(ProcessingJobState.Succeeded, (await db.ProcessingJobs.SingleAsync()).Status);
+            version = (await db.Documents.SingleAsync()).AccessVersion;
+        }
+        var firstPoints = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 100, payloadSelector: true);
+        Assert.True(firstPoints.Count > 1);
+        var ids = firstPoints.Select(point => point.Id.Uuid).Order().ToArray();
+
+        using (var second = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Equal(version, (await db.Documents.SingleAsync()).AccessVersion);
+            Assert.Equal(2, await db.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Succeeded));
+        }
+        var secondPoints = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 100, payloadSelector: true);
+        Assert.Equal(ids, secondPoints.Select(point => point.Id.Uuid).Order().ToArray());
+        Assert.Equal((ulong)ids.Length, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task RefreshOfChangedFileStillChangesVersionAndReplacesOldPoints()
+    {
+        await using var f = await Fixture.Start();
+        using (var first = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        await f.Process();
+        long version;
+        await using (var db = f.Database.CreateContext()) version = (await db.Documents.SingleAsync()).AccessVersion;
+        var before = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true)).Id.Uuid;
+        await File.WriteAllTextAsync(f.Path, "Изменённый геологический документ");
+        using (var second = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext()) Assert.True((await db.Documents.SingleAsync()).AccessVersion > version);
+        var after = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true));
+        Assert.NotEqual(before, after.Id.Uuid);
+        Assert.Equal(1UL, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task FailedMiddleBatchIsNotSearchableAndRetryRepairsIndex()
+    {
+        await using var f = await Fixture.Start();
+        using (var initial = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, initial.StatusCode);
+        await f.Process();
+        await File.WriteAllTextAsync(f.Path, string.Concat(Enumerable.Repeat("Геологический фрагмент. ", 1000)));
+        var calls = 0;
+        f.Model.Before = () => ++calls == 2 ? Task.FromException(new InvalidOperationException("synthetic embedding failure")) : Task.CompletedTask;
+        using (var refresh = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
+        await f.Process();
+        Guid failedId;
+        doc_reader.Application.Models.SourceDocument document;
+        await using (var db = f.Database.CreateContext())
+        {
+            var failure = await db.ProcessingJobs.SingleAsync(job => job.Status == ProcessingJobState.Failed);
+            Assert.Equal(ProcessingFailure.EmbeddingUnavailable, failure.Failure);
+            failedId = failure.Id;
+            var row = await db.Documents.Include(item => item.Users).Include(item => item.Groups).Include(item => item.KnowledgeSources).AsSplitQuery().SingleAsync();
+            var fragments = await db.DocumentFragments.OrderBy(item => item.Ordinal).ToArrayAsync();
+            Assert.True(fragments.Length > f.Options.Rag.EmbeddingBatchSize);
+            document = new(row.RelativePath, string.Join("\n", fragments.Select(item => item.Text)), row.Id, row.ContentHash, row.AccessVersion,
+                Fragments: fragments.Select(item => new doc_reader.Application.Models.SourceFragment(item.Text, item.Ordinal, item.Id, item.Page, item.Section, item.Origin)).ToArray(),
+                ExtractionKey: row.ExtractionKey, ModifiedAtUtc: row.ModifiedAtUtc,
+                IndexAccess: doc_reader.Application.Models.DocumentIndexAccessSnapshot.From(row));
+        }
+        f.Model.Before = null;
+        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, new AllowedScope(), f.Vectors);
+        var before = await f.Vectors.CountAsync(f.Collection);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [document]));
+        Assert.Equal(before, await f.Vectors.CountAsync(f.Collection));
+        using (var retry = await f.Host.SendAsync(HttpMethod.Post, "/api/admin/jobs/retry", JsonSerializer.Serialize(new { jobId = failedId })))
+            Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+            Assert.Equal(2, await db.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Succeeded));
+        Assert.Equal((ulong)document.Fragments!.Count, await f.Vectors.CountAsync(f.Collection));
+    }
+
+    [PostgreSqlFact]
+    public async Task ReindexingRussianDocumentKeepsPointIdsMetadataAndAccessSnapshot()
+    {
+        await using var f = await Fixture.Start();
+        Guid documentId; Guid readerId;
+        await using (var db = f.Database.CreateContext())
+        {
+            documentId = (await db.Documents.SingleAsync()).Id;
+            readerId = (await db.Users.SingleAsync(user => user.Username == "reader")).Id;
+        }
+        var fragments = Enumerable.Range(0, 7).Select(i => new doc_reader.Application.Models.SourceFragment(
+            string.Concat(Enumerable.Repeat($"Русский текст фрагмента {i}. ", 100)), i, Guid.NewGuid(), i + 1, "Геологический раздел")).ToArray();
+        var document = new doc_reader.Application.Models.SourceDocument("input.txt", "", documentId, new string('a', 64), 1,
+            Fragments: fragments, ExtractionKey: new string('b', 64),
+            IndexAccess: new(readerId, [readerId], [], [f.Source.Id]));
+        var options = f.Options with { Vector = new(f.Collection, 4), Rag = f.Options.Rag with { EmbeddingBatchSize = 2 } };
+        var pipeline = new RagPipeline(options, f.Model, f.Vectors);
+
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        var first = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 10, payloadSelector: true);
+        Assert.Equal(7, first.Count);
+        Assert.All(first, point =>
+        {
+            Assert.Equal(documentId.ToString(), point.Payload["document_id"].StringValue);
+            Assert.Equal("Геологический раздел", point.Payload["section"].StringValue);
+            Assert.Equal(document.ContentHash, point.Payload["content_hash"].StringValue);
+            Assert.Contains(point.Payload["page"].IntegerValue, Enumerable.Range(1, 7).Select(i => (long)i));
+            Assert.Contains(point.Payload["direct_user_ids"].ListValue.Values, value => value.StringValue == readerId.ToString());
+            Assert.Contains(point.Payload["knowledge_source_ids"].ListValue.Values, value => value.StringValue == f.Source.Id.ToString());
+        });
+        var ids = first.Select(point => point.Id.Uuid).Order().ToArray();
+        await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
+        var second = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 10, payloadSelector: true);
+        Assert.Equal(7UL, await f.Vectors.CountAsync(f.Collection));
+        Assert.Equal(ids, second.Select(point => point.Id.Uuid).Order().ToArray());
+    }
+
+    [PostgreSqlFact]
+    public async Task RealQdrantRejectsIncompatibleCollectionBeforeIndexing()
+    {
+        await using var f = await Fixture.Start();
+        await f.Vectors.CreateCollectionAsync(f.Collection, new Qdrant.Client.Grpc.VectorParams
+        { Size = 5, Distance = Qdrant.Client.Grpc.Distance.Cosine });
+        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, f.Vectors);
+        var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
+            pipeline.IndexAsync(new("input.txt", "Геологический документ"), _ => Task.CompletedTask, default));
+        Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
+        Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
+        Assert.Equal(5UL, (await f.Vectors.GetCollectionInfoAsync(f.Collection)).Config.Params.VectorsConfig.Params.Size);
+    }
+
+    [PostgreSqlFact]
+    public Task StructuredCsvFlowsThroughWorkerAndQdrant() => StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant("input.csv", "ПР-03", "2.65");
+
+    [PostgreSqlFact]
+    public Task StructuredXlsxFlowsThroughWorkerAndQdrant() => StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant("input.xlsx", "ЛБ-09", "17");
+
+    private static async Task StructuredTablesFlowThroughRefreshDatabaseWorkerAndQdrant(string file, string identifier, string value)
+    {
+        await using var f = await Fixture.Start(spreadsheet: true);
+        var path = System.IO.Path.Combine(f.Options.Storage.DocumentRoot, file);
+        if (file.EndsWith(".csv", StringComparison.Ordinal)) await File.WriteAllTextAsync(path, "Проба;Плотность\nПР-03;2.65");
+        else File.Copy(System.IO.Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG", "laboratory.xlsx"), path);
+        await using (var db = f.Database.CreateContext())
+            await db.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.RelativePath, file));
+        using var response = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            var document = await db.Documents.SingleAsync();
+            Assert.NotNull(document.SpreadsheetData);
+            Assert.Contains(value, document.SpreadsheetData);
+            var fragments = await db.DocumentFragments.ToArrayAsync();
+            Assert.Contains(fragments, fragment => fragment.Text.Contains(identifier) && fragment.Text.Contains(value) &&
+                fragment.Origin!.Table!.StartRow == 2);
+            Assert.Equal(ProcessingJobState.Succeeded, (await db.ProcessingJobs.SingleAsync()).Status);
+        }
+        Assert.True(await f.Vectors.CountAsync(f.Collection) > 0);
+    }
+
+    [PostgreSqlFact]
     public async Task OcrWarningReachesHttpWorkerAndPersistedMetadataWithoutIndexingImageOnly()
     {
         await using var f = await Fixture.Start();
@@ -34,11 +245,13 @@ public sealed class PostgresDocumentProcessingTests
             await db.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.RelativePath, "input.pdf"));
         using (var response = await f.Refresh())
         {
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            await f.Process();
+            using var firstResult = await f.Host.SendAsync(HttpMethod.Get, response.Headers.Location!.PathAndQuery);
+            var body = await firstResult.Content.ReadAsStringAsync();
             Assert.Contains("possible_ocr_required", body); Assert.DoesNotContain(path, body);
         }
-        await using (var db = f.Database.CreateContext()) Assert.Empty(await db.ProcessingJobs.ToArrayAsync());
+        await using (var db = f.Database.CreateContext()) Assert.Equal(ProcessingJobState.Failed, (await db.ProcessingJobs.SingleAsync()).Status);
         Assert.False(await f.Vectors.CollectionExistsAsync(f.Collection));
         await File.WriteAllBytesAsync(path, PdfOcrDetectionTests.BuildPdf(true, true, blankPage: true));
         using var refresh = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
@@ -48,7 +261,7 @@ public sealed class PostgresDocumentProcessingTests
             var document = await db.Documents.SingleAsync();
             var diagnostic = Assert.Single(document.Extraction!.Warnings);
             Assert.Equal("PossibleOcrRequired", diagnostic.Code); Assert.Equal(3, diagnostic.Page);
-            var job = await db.ProcessingJobs.SingleAsync();
+            var job = await db.ProcessingJobs.OrderByDescending(item => item.Attempt).FirstAsync();
             Assert.Equal(ProcessingJobState.SucceededWithWarnings, job.Status);
             Assert.Equal("PossibleOcrRequired", Assert.Single(job.Warnings));
             Assert.Equal(2, (await db.DocumentFragments.SingleAsync()).Page);
@@ -72,7 +285,10 @@ public sealed class PostgresDocumentProcessingTests
             Assert.Equal("23514", error.SqlState);
         }
         await using (var db = f.Database.CreateContext())
-            Assert.Equal("PossibleOcrRequired", Assert.Single((await db.ProcessingJobs.OrderBy(job => job.Attempt).FirstAsync()).Warnings));
+        {
+            await db.Database.MigrateAsync();
+            Assert.Equal("PossibleOcrRequired", Assert.Single((await db.ProcessingJobs.SingleAsync(job => job.Status == ProcessingJobState.SucceededWithWarnings)).Warnings));
+        }
     }
     [PostgreSqlFact]
     public async Task PdfAfterBlankPagesKeepsPhysicalPageInDatabaseAndVectorPayload()
@@ -99,7 +315,7 @@ public sealed class PostgresDocumentProcessingTests
     }
 
     [PostgreSqlFact]
-    public async Task EmptyAndInvalidFilesReturnSafeErrorsWithoutReplacingSavedSnapshotOrQueuingJobs()
+    public async Task EmptyAndInvalidFilesFailAsynchronouslyWithoutReplacingSavedSnapshot()
     {
         await using var f = await Fixture.Start();
         string hash; Guid[] ids;
@@ -111,22 +327,26 @@ public sealed class PostgresDocumentProcessingTests
         await File.WriteAllTextAsync(f.Path, " \n\t");
         using (var empty = await f.Refresh())
         {
-            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
-            Assert.Contains("no_readable_documents", await empty.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.Accepted, empty.StatusCode);
+            await f.Process();
+            using var result = await f.Host.SendAsync(HttpMethod.Get, empty.Headers.Location!.PathAndQuery);
+            Assert.Contains("no_readable_text", await result.Content.ReadAsStringAsync());
         }
         await File.WriteAllBytesAsync(f.Path, [0xc3, 0x28]);
         using (var invalid = await f.Refresh())
         {
-            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-            var body = await invalid.Content.ReadAsStringAsync();
-            Assert.Contains("document_extraction_failed", body);
+            Assert.Equal(HttpStatusCode.Accepted, invalid.StatusCode);
+            await f.Process();
+            using var result = await f.Host.SendAsync(HttpMethod.Get, invalid.Headers.Location!.PathAndQuery);
+            var body = await result.Content.ReadAsStringAsync();
+            Assert.Contains("extraction_failed", body);
             Assert.DoesNotContain(f.Path, body);
             Assert.DoesNotContain("stackTrace", body, StringComparison.OrdinalIgnoreCase);
         }
         await using var check = f.Database.CreateContext();
         Assert.Equal(hash, (await check.Documents.SingleAsync()).ContentHash);
         Assert.Equal(ids, await check.DocumentFragments.Select(fragment => fragment.Id).ToArrayAsync());
-        Assert.Empty(await check.ProcessingJobs.ToArrayAsync());
+        Assert.Equal(2, await check.ProcessingJobs.CountAsync(job => job.Status == ProcessingJobState.Failed));
         Assert.False(await f.Vectors.CollectionExistsAsync(f.Collection));
     }
 
@@ -212,10 +432,18 @@ public sealed class PostgresDocumentProcessingTests
     public async Task RefreshIsQueuedThenHostedWorkerIndexesAndDeletePreservesTheFileAndAcl()
     {
         await using var f = await Fixture.Start();
+        string originalHash;
+        await using (var before = f.Database.CreateContext()) originalHash = (await before.Documents.SingleAsync()).ContentHash;
         await File.WriteAllTextAsync(f.Path, "UPDATED_RUSSIAN_Документ");
         using var refresh = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
         var job = (await refresh.Content.ReadFromJsonAsync<ProcessingJobResponse>())!;
         Assert.NotNull(refresh.Headers.Location); Assert.DoesNotContain("claimToken", await refresh.Content.ReadAsStringAsync());
+        await using (var queued = f.Database.CreateContext())
+        {
+            Assert.Equal(originalHash, (await queued.Documents.SingleAsync()).ContentHash);
+            Assert.Equal(ProcessingJobState.Queued, (await queued.ProcessingJobs.SingleAsync()).Status);
+            Assert.Null((await queued.ProcessingJobRefreshes.SingleAsync()).ContentHash);
+        }
         using var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options, NullLogger<DocumentProcessingWorker>.Instance);
         await worker.StartAsync(default);
         try
@@ -240,6 +468,46 @@ public sealed class PostgresDocumentProcessingTests
         Assert.Equal("UPDATED_RUSSIAN_Документ", await File.ReadAllTextAsync(f.Path));
         Assert.Equal(2, await check.AuditEvents.CountAsync(entry => entry.Action == "document.index_removed"));
         Assert.DoesNotContain("PRIVATE_INFERENCE_ERROR", await get.Content.ReadAsStringAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task FailedRefreshCanBeRetriedWithTheSameInputSnapshot()
+    {
+        await using var f = await Fixture.Start();
+        f.Model.Fail = true;
+        using var initial = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, initial.StatusCode);
+        var first = (await initial.Content.ReadFromJsonAsync<ProcessingJobResponse>())!;
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+            Assert.Equal(ProcessingFailure.EmbeddingUnavailable, (await db.ProcessingJobs.SingleAsync()).Failure);
+        f.Model.Fail = false;
+        using var retry = await f.Host.SendAsync(HttpMethod.Post, "/api/admin/jobs/retry", JsonSerializer.Serialize(new { jobId = first.Id }));
+        Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
+        var second = (await retry.Content.ReadFromJsonAsync<ProcessingJobResponse>())!;
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(2, second.Attempt);
+        await f.Process();
+        await using var check = f.Database.CreateContext();
+        Assert.Equal(ProcessingJobState.Succeeded, (await check.ProcessingJobs.SingleAsync(job => job.Id == second.Id)).Status);
+        var snapshots = await check.ProcessingJobRefreshes.OrderBy(item => item.JobId).ToArrayAsync();
+        Assert.Equal(2, snapshots.Length);
+        Assert.Equal(snapshots[0].InputContentHash, snapshots[1].InputContentHash);
+    }
+
+    [PostgreSqlFact]
+    public async Task FileChangedDuringIndexingCannotProduceSuccess()
+    {
+        await using var f = await Fixture.Start();
+        await File.WriteAllTextAsync(f.Path, "QUEUED_CONTENT");
+        using var queued = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        f.Model.Before = () => File.WriteAllTextAsync(f.Path, "MODIFIED_DURING_INDEXING");
+        await f.Process();
+        await using var check = f.Database.CreateContext();
+        var job = await check.ProcessingJobs.SingleAsync();
+        Assert.Equal(ProcessingJobState.Failed, job.Status);
+        Assert.Equal(ProcessingFailure.DocumentChanged, job.Failure);
     }
 
     [PostgreSqlFact]
@@ -297,13 +565,16 @@ public sealed class PostgresDocumentProcessingTests
     public async Task FailedIndexDeletionDoesNotReportSuccessAndCanBeRetried()
     {
         await using var f = await Fixture.Start(); using var queued = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
-        await f.Process(); var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>(); index.FailRemove = true;
+        await f.Process();
+        long versionBeforeRemoval;
+        await using (var db = f.Database.CreateContext()) versionBeforeRemoval = (await db.Documents.SingleAsync()).AccessVersion;
+        var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>(); index.FailRemove = true;
         using var failed = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         await using (var db = f.Database.CreateContext())
         {
             Assert.Single(await db.AuditEvents.Where(entry => entry.Action == "document.index_removal_requested").ToArrayAsync());
             Assert.Empty(await db.AuditEvents.Where(entry => entry.Action == "document.index_removed").ToArrayAsync());
-            Assert.True((await db.Documents.SingleAsync()).AccessVersion > 2);
+            Assert.True((await db.Documents.SingleAsync()).AccessVersion > versionBeforeRemoval);
         }
         index.FailRemove = false; using var retry = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
         Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode); Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
@@ -350,6 +621,14 @@ public sealed class PostgresDocumentProcessingTests
         {
             Assert.Equal(owner, (await db.Documents.SingleAsync()).OwnerId);
             Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+            var document = await db.Documents.SingleAsync();
+            var fragment = await db.DocumentFragments.SingleAsync();
+            var source = new doc_reader.Application.Models.SourceDocument(document.RelativePath, fragment.Text, id, document.ContentHash,
+                document.AccessVersion, Fragments: [new(fragment.Text, fragment.Ordinal, fragment.Id, fragment.Page, fragment.Section)],
+                ExtractionKey: document.ExtractionKey, ModifiedAtUtc: document.ModifiedAtUtc);
+            var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, new AllowedScope(), f.Vectors);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [source]));
+            Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
         }
         using var reindex = await f.Refresh(); Assert.Equal(HttpStatusCode.Accepted, reindex.StatusCode);
         await f.Process();
@@ -368,7 +647,7 @@ public sealed class PostgresDocumentProcessingTests
         internal BackendOptions Options => host.Services.GetRequiredService<BackendOptions>();
         internal string Path => System.IO.Path.Combine(Options.Storage.DocumentRoot, "input.txt");
         internal string Route => "/api/admin/documents/" + documentId;
-        internal static async Task<Fixture> Start()
+        internal static async Task<Fixture> Start(bool spreadsheet = false)
         {
             var database = await Database.CreateAsync();
             var vectors = new QdrantClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")!));
@@ -385,6 +664,11 @@ public sealed class PostgresDocumentProcessingTests
                     services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
                     services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
                     services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
+                    if (spreadsheet) services.AddSingleton<IDocumentTextExtractor>(new DocumentTextExtractor(spreadsheets: [
+                        new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 1000000, MaxRows = 1000,
+                            MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
+                        new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000,
+                            MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 })]));
                     services.AddSingleton<IDocumentIndex>(provider => new IndexProxy(new RagPipeline(provider.GetRequiredService<BackendOptions>() with { Vector = new(collection, 4) }, model, vectors)));
                 });
                 await File.WriteAllTextAsync(System.IO.Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, "input.txt"), "ORIGINAL");
@@ -410,6 +694,10 @@ public sealed class PostgresDocumentProcessingTests
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { embeddings = Enumerable.Range(0, body.RootElement.GetProperty("input").GetArrayLength()).Select(_ => new[] { 1f, 0f, 0f, 0f }).ToArray() }) };
         }
+    }
+    private sealed class AllowedScope : IDocumentScopeValidator
+    {
+        public Task ValidateAsync(IReadOnlyList<doc_reader.Application.Models.SourceDocument> documents, CancellationToken token) => Task.CompletedTask;
     }
     private sealed class IndexProxy(IDocumentIndex index) : IDocumentIndex
     {

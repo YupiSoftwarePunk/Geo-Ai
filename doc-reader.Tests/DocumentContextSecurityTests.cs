@@ -56,6 +56,21 @@ public sealed class DocumentContextSecurityTests
     }
 
     [Fact]
+    public void SeparateDocumentBudgetIncludesSerializedMetadataAndAllPassages()
+    {
+        const string question = "вопрос";
+        var passages = new[] { new ConversationContextBuilder.Passage("a.txt", new string('a', 500)),
+            new ConversationContextBuilder.Passage("b.txt", new string('b', 500)) };
+        var result = ConversationContextBuilder.Build("rules", question, [], passages, 4096, 64, 32, documentBudgetTokens: 180);
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All) };
+        var empty = JsonSerializer.Serialize(new { retrievedDocuments = Array.Empty<object>(), question }, options);
+        var added = System.Text.Encoding.UTF8.GetByteCount(result.Messages[^1].Content) - System.Text.Encoding.UTF8.GetByteCount(empty);
+        Assert.InRange(added, 1, 180);
+        Assert.True(ConversationContextBuilder.Estimate(result.Messages) + 64 + 32 <= 4096);
+    }
+
+    [Fact]
     public void RetriesWithoutHistoryWhenOnlyDocumentMetadataFitsOtherwise()
     {
         var result = ConversationContextBuilder.Build("rules", "question",

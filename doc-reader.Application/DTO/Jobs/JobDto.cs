@@ -12,6 +12,14 @@ public enum JobKind
     [JsonStringEnumMemberName("document_indexing")] DocumentIndexing
 }
 
+[JsonConverter(typeof(StringEnumConverter<JobStage>))]
+public enum JobStage
+{
+    [JsonStringEnumMemberName("extracting")] Extracting,
+    [JsonStringEnumMemberName("chunking")] Chunking,
+    [JsonStringEnumMemberName("indexing")] Indexing
+}
+
 public sealed record ProcessingJobResponse(
     Guid Id,
     JobKind Kind,
@@ -22,7 +30,8 @@ public sealed record ProcessingJobResponse(
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? FinishedAtUtc,
     IReadOnlyList<ProcessingIssue> Warnings,
-    ProcessingIssue? Failure);
+    ProcessingIssue? Failure,
+    JobStage? Stage = null);
 
 public sealed record RetryProcessingJobRequest([NotEmptyGuid] Guid JobId);
 public sealed record CreateProcessingJobRequest([NotEmptyGuid] Guid DocumentId, Guid? KnowledgeSourceId = null) : IValidatableObject

@@ -1,5 +1,8 @@
 using doc_reader.Domain.Entities;
 using doc_reader.Infrastructure.Documents;
+using doc_reader.Infrastructure.Persistence;
+using doc_reader.Application.Services;
+using doc_reader.Application.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -13,6 +16,48 @@ namespace doc_reader.Tests;
 public sealed class PostgresDocumentExtractionTests
 {
     private const string Previous = "20261104093046_MessageFragmentProvenance";
+
+    [PostgreSqlFact]
+    public async Task StructuredSpreadsheetPersistsWithDocumentAndRequiresCurrentAccess()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
+        var parser = new XlsxSpreadsheetExtractor(new XlsxExtractionOptions
+        {
+            MaxBytes = 1000000,
+            MaxUncompressedBytes = 10000000,
+            MaxArchiveEntries = 100,
+            MaxSheets = 20,
+            MaxRows = 1000,
+            MaxColumns = 100,
+            MaxCells = 10000
+        });
+        var reader = new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root),
+            extractor: new DocumentTextExtractor(spreadsheets: [parser]));
+        var snapshot = await reader.ReadAsync("laboratory.xlsx", default);
+        var owner = new AppUser { Username = "owner", NormalizedUsername = "OWNER", PasswordHash = "hash", Role = "user" };
+        var other = new AppUser { Username = "reader", NormalizedUsername = "READER", PasswordHash = "hash", Role = "user" };
+        var document = new Document { OwnerId = owner.Id, RelativePath = "laboratory.xlsx" };
+        snapshot.ApplyTo(document);
+        document.Users.Add(new DocumentUserAccess { UserId = other.Id });
+        await using (var db = isolated.CreateContext())
+        {
+            await db.Database.MigrateAsync();
+            db.Users.AddRange(owner, other); db.Documents.Add(document); await db.SaveChangesAsync();
+        }
+        await using (var db = isolated.CreateContext())
+        {
+            await db.Database.MigrateAsync();
+            var service = new DocumentCatalogService(new EfDocumentCatalogStore(db), reader);
+            var result = await service.ReadSpreadsheetAsync(other.Id, document.Id, default);
+            Assert.Equal("17", result!.Value.GetProperty("Tables")[0].GetProperty("Rows")[1].GetProperty("Cells")[1].GetProperty("RawValue").GetString());
+            await db.DocumentUserAccess.Where(item => item.DocumentId == document.Id && item.UserId == other.Id).ExecuteDeleteAsync();
+            await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => service.ReadSpreadsheetAsync(other.Id, document.Id, default));
+            Assert.NotNull(await service.ReadSpreadsheetAsync(owner.Id, document.Id, default));
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync("20261108100454_PdfOcrWarning"));
+            Assert.Equal("23514", error.SqlState);
+        }
+    }
 
     [PostgreSqlFact]
     public async Task RealDocxSectionsAndTableCoordinatesSurviveCatalogPersistence()

@@ -31,10 +31,12 @@ internal static class RagEvaluationRunner
         var manifest = JsonNode.Parse(manifestBytes)!;
         var rows = manifest["documents"]!.AsArray().ToDictionary(d => d!["id"]!.GetValue<string>(), d => d!);
         var sources = new Dictionary<string, SourceDocument>();
+        var extractorVersions = new JsonObject();
         var extractionOptions = BackendOptions.Read(new ConfigurationBuilder().Build(), root) with
         {
             Storage = new(root, root),
-            Rag = new(profile.ChunkSize, profile.Overlap, 1, profile.TopK, 1)
+            Rag = new(profile.ChunkSize, profile.Overlap, 1, profile.TopK, 1),
+            Extraction = DocumentExtractionOptions.Read(new ConfigurationBuilder().AddEnvironmentVariables().Build())
         };
         var contentReader = new DocumentContentReader(extractionOptions);
         foreach (var (id, row) in rows)
@@ -46,6 +48,7 @@ internal static class RagEvaluationRunner
             if (hash != row["sha256"]!.GetValue<string>()) throw new InvalidDataException("Corpus hash mismatch.");
             var snapshot = await contentReader.ReadAsync(file, token);
             if (snapshot.ContentHash != hash) throw new InvalidDataException("Corpus changed during reading.");
+            extractorVersions[id] = snapshot.Extraction?.ExtractorVersion;
             var fragments = snapshot.Fragments.Select((part, ordinal) => new SourceFragment(part.Text, ordinal,
                 Page: part.Page, Section: part.Section, Origin: part.Origin)).ToArray();
             sources[id] = new(file, snapshot.Text, StableId(id), hash, 1, StableId("evaluation"), fragments, snapshot.ExtractionKey);
@@ -110,6 +113,12 @@ internal static class RagEvaluationRunner
                     }
                     else if (allowed.Length > 0)
                     {
+                        // Registered documents must be explicitly indexed before retrieval.
+                        foreach (var id in allowed)
+                        {
+                            var candidate = sources[id];
+                            await pipeline!.IndexAsync(candidate, cancellation => scope.ValidateAsync([candidate], cancellation), deadline.Token);
+                        }
                         var response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
                             allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
                         answer = response.Answer;
@@ -167,6 +176,8 @@ internal static class RagEvaluationRunner
             ["corpusVersion"] = manifest["corpusVersion"]!.DeepClone(),
             ["corpusSha256"] = Convert.ToHexStringLower(SHA256.HashData(manifestBytes)),
             ["profile"] = JsonSerializer.SerializeToNode(profile),
+            ["extraction"] = JsonSerializer.SerializeToNode(extractionOptions.Extraction),
+            ["extractorVersions"] = extractorVersions,
             ["productionQualityMeasured"] = profile.Mode == "runtime",
             ["finishedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
             ["authorizationMode"] = "manifest_scope_not_database_acl",
@@ -191,7 +202,8 @@ internal static class RagEvaluationRunner
         if (!first.Keys.Order().SequenceEqual(second.Keys.Order())) throw new InvalidDataException("Reports have different question sets.");
         return new JsonObject
         {
-            ["profilesDiffer"] = !JsonNode.DeepEquals(before["profile"], after["profile"]),
+            ["profilesDiffer"] = !JsonNode.DeepEquals(before["profile"], after["profile"]) || !JsonNode.DeepEquals(before["extraction"], after["extraction"]) ||
+                !JsonNode.DeepEquals(before["extractorVersions"], after["extractorVersions"]),
             ["changes"] = new JsonArray(first.Select(pair => (JsonNode)new JsonObject
             {
                 ["id"] = pair.Key,

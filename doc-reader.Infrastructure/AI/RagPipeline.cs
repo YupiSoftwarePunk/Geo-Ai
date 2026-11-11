@@ -18,6 +18,7 @@ namespace doc_reader.Infrastructure.AI;
 public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentIndex
 {
     private readonly OllamaApiClient? _ollama;
+    private readonly OpenAiEmbeddingClient? _openAiEmbedding;
     private readonly ITextGenerationClient[] _generationWorkers;
     private readonly int[] _activeGenerations;
     private readonly object _workerGate = new();
@@ -30,25 +31,37 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     private readonly IDocumentScopeValidator? _scopeValidator;
     private readonly IInferenceExecutor _executor;
 
-    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options)) { }
+    public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options) : this(options, ModelHandler(options), embeddingHandler: EmbeddingHandler(options)) { }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator)
-        : this(options, ModelHandler(options), scopeValidator) { }
+        : this(options, ModelHandler(options), scopeValidator, embeddingHandler: EmbeddingHandler(options)) { }
 
     public RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, IDocumentScopeValidator scopeValidator, IInferenceExecutor executor)
-        : this(options, ModelHandler(options), scopeValidator, executor: executor) { }
+        : this(options, ModelHandler(options), scopeValidator, executor: executor, embeddingHandler: EmbeddingHandler(options)) { }
 
     private static HttpMessageHandler ModelHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
         new InferenceHttpHandler(options.Inference.BaseUrl is { } endpoint ? [endpoint] : options.OllamaWorkerEndpoints, options.Inference.Credential);
 
-    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null, IInferenceExecutor? executor = null)
+    private static HttpMessageHandler? EmbeddingHandler(doc_reader.Infrastructure.Configuration.BackendOptions options) =>
+        options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi
+            ? new InferenceHttpHandler([options.Endpoints.Ollama]) : null;
+
+    internal RagPipeline(doc_reader.Infrastructure.Configuration.BackendOptions options, HttpMessageHandler modelHandler, IDocumentScopeValidator? scopeValidator = null, QdrantClient? vectorClient = null, IInferenceExecutor? executor = null, HttpMessageHandler? embeddingHandler = null)
     {
         _options = options;
         _scopeValidator = scopeValidator;
         _contextLength = options.Model.ContextLength;
         _executor = executor ?? new InferenceExecutor(options.InferenceRequests);
+        if (options.Embedding.OpenAi)
+            _openAiEmbedding = new OpenAiEmbeddingClient(new HttpClient(OpenAiEmbeddingClient.CreateHandler(options.Embedding))
+            { BaseAddress = options.Embedding.BaseUrl, Timeout = options.Model.RequestTimeout }, options.Model.EmbeddingModel);
         if (options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi)
         {
+            _ollama = new OllamaApiClient(new HttpClient(embeddingHandler ?? modelHandler, disposeHandler: false)
+            {
+                BaseAddress = options.Endpoints.Ollama,
+                Timeout = options.Model.RequestTimeout
+            });
             _generationWorkers = [new OpenAiTextGenerationClient(new HttpClient(modelHandler)
             {
                 BaseAddress = options.Inference.BaseUrl,
@@ -74,16 +87,25 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
 
     private async Task EnsureCollectionAsync(CancellationToken cancellationToken = default)
     {
-        if (_ollama is null) throw new InvalidOperationException("Embedding transport is not configured for this provider.");
-        if (await _qdrant.CollectionExistsAsync(_options.Vector.Collection, cancellationToken)) return;
-        try
+        if (_ollama is null && _openAiEmbedding is null) throw new InvalidOperationException("Embedding transport is not configured for this provider.");
+        if (!await _qdrant.CollectionExistsAsync(_options.Vector.Collection, cancellationToken))
         {
-            await _qdrant.CreateCollectionAsync(
-            _options.Vector.Collection,
-            new VectorParams { Size = (ulong)_options.Vector.Dimensions, Distance = Distance.Cosine },
-            cancellationToken: cancellationToken);
+            try
+            {
+                await _qdrant.CreateCollectionAsync(
+                    _options.Vector.Collection,
+                    new VectorParams { Size = (ulong)_options.Vector.Dimensions, Distance = Distance.Cosine },
+                    cancellationToken: cancellationToken);
+            }
+            catch (Grpc.Core.RpcException exception) when (exception.StatusCode == Grpc.Core.StatusCode.AlreadyExists) { }
         }
-        catch (Grpc.Core.RpcException exception) when (exception.StatusCode == Grpc.Core.StatusCode.AlreadyExists) { }
+
+        // Check even after creation: another instance may have won the creation race.
+        // Named/multi-vector collections are not compatible with our unnamed dense vectors.
+        var collection = await _qdrant.GetCollectionInfoAsync(_options.Vector.Collection, cancellationToken);
+        var vector = collection.Config?.Params?.VectorsConfig?.Params;
+        if (vector is null || vector.Size != (ulong)_options.Vector.Dimensions || vector.Distance != Distance.Cosine)
+            throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable);
     }
 
     public Task<string> QueryDocumentsAsync(string userQuestion, IReadOnlyList<SourceDocument> documents,
@@ -100,13 +122,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         try
         {
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var corpusHash = ComputeCorpusHash(documents);
-            if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
-            {
-                await EnsureCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
-                _indexedCorpusHash = corpusHash;
-            }
+            await PrepareIndexForQueryAsync(documents, validateAccess, cancellationToken);
 
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
             prepared = await BuildIndexedContextAsync(userQuestion, documents, cancellationToken, validateAccess);
@@ -177,13 +193,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         try
         {
             await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-            var corpusHash = ComputeCorpusHash(documents);
-            if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
-            {
-                await EnsureCollectionAsync(cancellationToken);
-                await IngestDocumentsAsync(documents, cancellationToken, validateAccess);
-                _indexedCorpusHash = corpusHash;
-            }
+            await PrepareIndexForQueryAsync(documents, validateAccess, cancellationToken);
 
             var retrievalQuery = string.Join("\n", prepared.Messages.Skip(1)
                 .Select(turn => $"{turn.Role}: {turn.Content}"));
@@ -209,6 +219,47 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     internal Task IngestDocumentsAsync(IReadOnlyList<SourceDocument> documents,
         CancellationToken cancellationToken = default, Func<CancellationToken, Task>? validateAccess = null) =>
         _executor.ExecuteAsync(async token => { await IngestDocumentsCoreAsync(documents, token, validateAccess); return true; }, cancellationToken);
+
+    private async Task PrepareIndexForQueryAsync(IReadOnlyList<SourceDocument> documents,
+        Func<CancellationToken, Task>? validateAccess, CancellationToken token)
+    {
+        await EnsureCollectionAsync(token);
+        // Catalog documents are published by the worker. A search must never
+        // resurrect a removed index or publish only part of a failed refresh.
+        var registered = documents.Where(document => document.DocumentId.HasValue).ToArray();
+        foreach (var document in registered)
+        {
+            await ValidateRequestAsync(documents, validateAccess, token);
+            if (document.Fragments is null || document.Fragments.Count == 0) throw IndexUnavailable();
+            var filter = new Filter();
+            filter.Must.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
+            var count = await _qdrant.CountAsync(_options.Vector.Collection, filter, exact: true, cancellationToken: token);
+            if (count != (ulong)document.Fragments.Count) throw IndexUnavailable();
+        }
+
+        // Non-catalog documents are used by the standalone local evaluation path.
+        var transient = documents.Where(document => !document.DocumentId.HasValue).ToArray();
+        if (transient.Length == 0) return;
+        var corpusHash = ComputeCorpusHash(transient);
+        if (!string.Equals(corpusHash, _indexedCorpusHash, StringComparison.Ordinal))
+        {
+            await IngestDocumentsAsync(transient, token, validateAccess);
+            _indexedCorpusHash = corpusHash;
+        }
+        await ValidateRequestAsync(documents, validateAccess, token);
+    }
+
+    private async Task<float[][]> EmbedAsync(IReadOnlyList<string> texts, CancellationToken token)
+    {
+        if (_openAiEmbedding is not null) return await _openAiEmbedding.EmbedAsync(texts, token);
+        var result = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
+        {
+            Model = _options.Model.EmbeddingModel,
+            Input = texts.ToList(),
+            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
+        }, token);
+        return result.Embeddings.Select(vector => vector.ToArray()).ToArray();
+    }
 
     private async Task IngestDocumentsCoreAsync(
         IReadOnlyList<SourceDocument> documents,
@@ -236,15 +287,10 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         {
             cancellationToken.ThrowIfCancellationRequested();
             await Validate(cancellationToken);
-            OllamaSharp.Models.EmbedResponse embeddings;
+            float[][] embeddings;
             try
             {
-                embeddings = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
-                {
-                    Model = _options.Model.EmbeddingModel,
-                    Input = chunkBatch.Select(chunk => chunk.Fragment.Text).ToList(),
-                    Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
-                }, cancellationToken);
+                embeddings = await EmbedAsync(chunkBatch.Select(chunk => chunk.Fragment.Text).ToArray(), cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -252,17 +298,24 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                 throw new InvalidOperationException("Local inference failed to embed document text.");
             }
 
-            if (embeddings.Embeddings.Count != chunkBatch.Length)
+            if (embeddings.Length != chunkBatch.Length)
             {
                 if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
                 throw new InvalidOperationException(
-                    $"Ollama returned {embeddings.Embeddings.Count} embeddings for {chunkBatch.Length} document chunks.");
+                    "Embedding runtime returned an invalid number of vectors.");
+            }
+
+            if (embeddings.Any(vector => vector.Length != _options.Vector.Dimensions ||
+                    vector.ToArray().Any(value => !float.IsFinite(value))))
+            {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable);
+                throw new InvalidOperationException("Embedding runtime returned invalid vectors or a dimension incompatible with the configured index.");
             }
 
             var points = chunkBatch.Select((chunk, index) => new PointStruct
             {
                 Id = new PointId { Uuid = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(chunk.Key + ":" + chunk.Fragment.Ordinal))[..16]).ToString() },
-                Vectors = embeddings.Embeddings[index].ToArray(),
+                Vectors = embeddings[index],
                 Payload =
                 {
                     ["text"] = chunk.Fragment.Text,
@@ -284,6 +337,14 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
                 if (chunk.Document.ContentHash is { } hash) point.Payload["content_hash"] = hash;
                 if (chunk.Document.ExtractionKey is { } extraction) point.Payload["extraction_key"] = extraction;
                 if (chunk.Document.ModifiedAtUtc is { } modified) point.Payload["modified_at_utc"] = modified.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+                if (chunk.Document.IndexAccess is { } access)
+                {
+                    point.Payload["access_snapshot_version"] = chunk.Document.AccessVersion;
+                    point.Payload["owner_id"] = access.OwnerId.ToString();
+                    point.Payload["direct_user_ids"] = IdList(access.UserIds);
+                    point.Payload["direct_group_ids"] = IdList(access.GroupIds);
+                    point.Payload["knowledge_source_ids"] = IdList(access.KnowledgeSourceIds);
+                }
             }
 
             await Validate(cancellationToken);
@@ -303,7 +364,15 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             var obsolete = new Filter();
             obsolete.Must.Add(Conditions.MatchKeyword("document_identity", Identity(document)));
             obsolete.MustNot.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
-            await _qdrant.DeleteAsync(_options.Vector.Collection, obsolete, wait: true, cancellationToken: cancellationToken);
+            try
+            {
+                await _qdrant.DeleteAsync(_options.Vector.Collection, obsolete, wait: true, cancellationToken: cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                if (managementValidation is not null) throw new DocumentIndexException(doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable);
+                throw new InvalidOperationException("Qdrant failed to remove obsolete document embeddings.", exception);
+            }
         }
     }
 
@@ -358,17 +427,14 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         CancellationToken cancellationToken, Func<CancellationToken, Task>? validateAccess)
     {
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        var queryEmbedding = await EmbeddingClient.EmbedAsync(new OllamaSharp.Models.EmbedRequest
-        {
-            Model = _options.Model.EmbeddingModel,
-            Input = new List<string> { question },
-            Options = new OllamaSharp.Models.RequestOptions { NumGpu = _options.Model.GpuLayers }
-        }, cancellationToken);
+        var queryEmbedding = await EmbedAsync([question], cancellationToken);
+        if (queryEmbedding.Length != 1 || queryEmbedding[0].Length != _options.Vector.Dimensions || queryEmbedding[0].Any(value => !float.IsFinite(value)))
+            throw new InvalidOperationException("Embedding runtime returned an invalid query vector.");
 
         await ValidateRequestAsync(documents, validateAccess, cancellationToken);
         var searchResult = await _qdrant.QueryAsync(
             _options.Vector.Collection,
-            queryEmbedding.Embeddings[0].ToArray(),
+            queryEmbedding[0],
             filter: ScopeFilter(documents),
             limit: (ulong)_options.Rag.SearchLimit,
             scoreThreshold: _options.Rag.MinScore,
@@ -379,7 +445,8 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         var scopedPoints = searchResult.Where(point => point.Payload.TryGetValue("document_key", out var key) && sources.ContainsKey(key.StringValue)).ToArray();
         if ((searchResult.Count > 0 && scopedPoints.Length == 0) || scopedPoints.Any(point => !float.IsFinite(point.Score)))
             throw IndexUnavailable();
-        var relevant = scopedPoints.Where(point => _options.Rag.MinScore is not { } minimum || point.Score >= minimum).ToArray();
+        var relevant = scopedPoints.Where(point => _options.Rag.MinScore is not { } minimum || point.Score >= minimum)
+            .Take(_options.Rag.SearchLimit).ToArray();
         if (relevant.Length == 0)
         {
             // A score threshold can produce an empty result with a healthy index.
@@ -444,7 +511,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         if (_options.Inference.Provider == doc_reader.Infrastructure.Configuration.InferenceProvider.OpenAi && window > _contextLength)
             throw new ContextLimitExceededException();
         return ConversationContextBuilder.Build(instructions, question, history, passages, window,
-            settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, _options.Model.ContextOverheadTokens);
+            settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, _options.Model.ContextOverheadTokens, _options.Rag.ContextBudgetTokens);
     }
 
     private Task<string> GenerateConversationAnswerAsync(
@@ -478,17 +545,25 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
 
     private sealed record DocumentChunk(SourceDocument Document, SourceFragment Fragment, string Key);
 
+    private static Value IdList(IReadOnlyList<Guid> ids)
+    {
+        var values = new ListValue();
+        foreach (var id in ids) values.Values.Add(id.ToString());
+        return new Value { ListValue = values };
+    }
+
     private static string Identity(SourceDocument document) => document.DocumentId?.ToString("N") ?? document.Source;
 
     internal string IndexKey(SourceDocument document) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
         Identity(document) + "\0" + (document.ContentHash ?? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(document.Text)))) + "\0" +
-        _options.Model.EmbeddingModel + "\0" + _options.Vector.Dimensions + "\0" + _options.Rag.ChunkSize + "\0" + _options.Rag.Overlap +
+        _options.Model.EmbeddingModel + (_options.Embedding.OpenAi ? "\0openai-embedding\0" + _options.Embedding.BaseUrl : "") + "\0" + _options.Vector.Dimensions + "\0" + _options.Rag.ChunkSize + "\0" + _options.Rag.Overlap +
         "\0" + document.AccessVersion + "\0provenance-v1\0" + ProvenanceHash(document))));
 
     private static string ProvenanceHash(SourceDocument document)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { document.ExtractionKey, document.ModifiedAtUtc, HasFragments = document.Fragments is not null }));
+        if (document.IndexAccess is not null) hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(document.IndexAccess));
         if (document.Fragments is not null)
             foreach (var fragment in document.Fragments) hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(fragment));
         return Convert.ToHexStringLower(hash.GetHashAndReset());

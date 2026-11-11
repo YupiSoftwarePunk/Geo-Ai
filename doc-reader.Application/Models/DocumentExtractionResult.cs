@@ -81,9 +81,10 @@ public sealed class DocumentExtractionResult
     public IReadOnlyList<ExtractionError> Errors { get; }
     public ExtractionOutcome Outcome { get; }
     public bool CanIndex => Outcome is ExtractionOutcome.Succeeded or ExtractionOutcome.SucceededWithWarnings;
+    public SpreadsheetExtractionResult? Spreadsheet { get; }
 
     public DocumentExtractionResult(ExtractionSource source, string extractorVersion, IEnumerable<ExtractionSegment> segments,
-        IEnumerable<ExtractionWarning>? warnings = null, IEnumerable<ExtractionError>? errors = null)
+        IEnumerable<ExtractionWarning>? warnings = null, IEnumerable<ExtractionError>? errors = null, SpreadsheetExtractionResult? spreadsheet = null)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(segments);
         if (string.IsNullOrWhiteSpace(extractorVersion)) throw new ArgumentException("Extractor version is required.");
@@ -93,6 +94,9 @@ public sealed class DocumentExtractionResult
             errorList.Any(e => e is null || !Enum.IsDefined(e.Code) || e.SegmentOrdinal is < 0 || e.SegmentOrdinal >= parts.Length))
             throw new ArgumentException("Invalid extraction result metadata.");
         Source = source; ExtractorVersion = extractorVersion;
+        if (spreadsheet is not null && (spreadsheet.Source != source || spreadsheet.HasErrors))
+            throw new ArgumentException("Invalid structured spreadsheet source.");
+        Spreadsheet = spreadsheet;
         Segments = Array.AsReadOnly(parts); Warnings = Array.AsReadOnly(warningList); Errors = Array.AsReadOnly(errorList);
         Outcome = errorList.Length > 0 ? parts.Length > 0 ? ExtractionOutcome.Partial : ExtractionOutcome.Failed
             : parts.Length == 0 ? ExtractionOutcome.Empty : warningList.Length > 0 ? ExtractionOutcome.SucceededWithWarnings : ExtractionOutcome.Succeeded;

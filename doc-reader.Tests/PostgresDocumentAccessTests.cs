@@ -282,6 +282,8 @@ public sealed class PostgresDocumentAccessTests
         IReadOnlyList<SourceDocument> scopeA, scopeB;
         await using (var database = fixture.Database.CreateContext()) scopeA = await fixture.Library(database, fixture.Reader.Id).LoadAsync(default);
         await using (var database = fixture.Database.CreateContext()) scopeB = await fixture.Library(database, fixture.Other.Id).LoadAsync(default);
+        await pipelineA.IndexAsync(Assert.Single(scopeA), _ => Task.CompletedTask, default);
+        await pipelineB.IndexAsync(Assert.Single(scopeB), _ => Task.CompletedTask, default);
         var answers = await Task.WhenAll(
             pipelineA.AnswerInConversationAsync("question", [], true, scopeA),
             pipelineB.AnswerInConversationAsync("question", [], true, scopeB));
@@ -307,6 +309,7 @@ public sealed class PostgresDocumentAccessTests
         await fixture.EditAsync(service => service.ReplaceAccessAsync(fixture.Admin.Id, first.Id, [fixture.Reader.Id], [], "restore", default));
         await using (var database = fixture.Database.CreateContext()) scopeA = await fixture.Library(database, fixture.Reader.Id).LoadAsync(default);
         modelA.OnEmbed = null;
+        await pipelineA.IndexAsync(Assert.Single(scopeA), _ => Task.CompletedTask, default);
         modelA.OnChat = () => fixture.EditAsync(service => service.ReplaceAccessAsync(fixture.Admin.Id, first.Id, [], [], "revoke-during-generation", default));
         await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => pipelineA.AnswerInConversationAsync("question", [], true, scopeA));
         Assert.Equal(calls + 1, modelA.ChatCalls);

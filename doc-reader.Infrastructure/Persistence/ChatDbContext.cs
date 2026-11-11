@@ -33,6 +33,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
     public DbSet<DocumentGroupAccess> DocumentGroupAccess => Set<DocumentGroupAccess>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
+    public DbSet<ProcessingJobRefresh> ProcessingJobRefreshes => Set<ProcessingJobRefresh>();
     public DbSet<AuditUserAccess> AuditUserAccess => Set<AuditUserAccess>();
     public DbSet<AuditGroupAccess> AuditGroupAccess => Set<AuditGroupAccess>();
     public DbSet<Agent> Agents => Set<Agent>();
@@ -165,12 +166,14 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
                 table.HasCheckConstraint("CK_documents_size", "\"SizeBytes\" IS NULL OR \"SizeBytes\" >= 0");
                 table.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
                 table.HasCheckConstraint("CK_documents_extraction_metadata", "\"Extraction\" IS NULL OR jsonb_typeof(\"Extraction\") = 'object'");
+                table.HasCheckConstraint("CK_documents_spreadsheet_data", "\"SpreadsheetData\" IS NULL OR jsonb_typeof(\"SpreadsheetData\") = 'object'");
             });
             entity.HasKey(document => document.Id);
             entity.Property(document => document.RelativePath).HasColumnType("text").IsRequired();
             entity.HasIndex(document => document.RelativePath).IsUnique();
             entity.Property(document => document.ContentHash).HasMaxLength(64).IsRequired();
             entity.Property(document => document.AccessVersion).IsConcurrencyToken();
+            entity.Property(document => document.SpreadsheetData).HasColumnType("jsonb");
             entity.Property(document => document.Extraction)
                 .HasConversion(value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
                     value => System.Text.Json.JsonSerializer.Deserialize<DocumentExtractionMetadata>(value, (System.Text.Json.JsonSerializerOptions?)null))

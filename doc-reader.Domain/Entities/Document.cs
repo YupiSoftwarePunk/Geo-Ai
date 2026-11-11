@@ -12,6 +12,9 @@ public sealed class Document
     public DateTime? ModifiedAtUtc { get; set; }
     public string? ExtractionKey { get; set; }
     public DocumentExtractionMetadata? Extraction { get; set; }
+    // Internal extracted snapshot; access is governed by the parent document ACL.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SpreadsheetData { get; set; }
     public bool IsEnabled { get; set; } = true;
     public long AccessVersion { get; set; } = 1;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

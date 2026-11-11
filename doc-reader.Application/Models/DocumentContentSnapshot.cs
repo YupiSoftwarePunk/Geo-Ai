@@ -6,13 +6,14 @@ public sealed record DocumentFragmentSnapshot(string Text, int? Page = null, str
 
 public sealed record DocumentContentSnapshot(string Text, string ContentHash, string FileName, string MediaType,
     long SizeBytes, DateTime ModifiedAtUtc, string ExtractionKey, IReadOnlyList<DocumentFragmentSnapshot> Fragments,
-    DocumentExtractionMetadata? Extraction = null)
+    DocumentExtractionMetadata? Extraction = null, string? SpreadsheetData = null)
 {
     public void ApplyTo(Document document)
     {
         document.ContentHash = ContentHash; document.FileName = FileName; document.MediaType = MediaType;
         document.SizeBytes = SizeBytes; document.ModifiedAtUtc = ModifiedAtUtc; document.ExtractionKey = ExtractionKey;
         document.Extraction = Extraction;
+        document.SpreadsheetData = SpreadsheetData;
         document.Fragments = Fragments.Select((fragment, ordinal) => new DocumentFragment
         {
             Id = DocumentFragment.CreateId(document.Id, ExtractionKey, ordinal),

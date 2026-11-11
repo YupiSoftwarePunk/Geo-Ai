@@ -5614,7 +5614,8 @@
           "startedAtUtc",
           "finishedAtUtc",
           "warnings",
-          "failure"
+          "failure",
+          "stage"
         ],
         "type": "object",
         "properties": {
@@ -5711,6 +5712,14 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "stage": {
+            "enum": [
+              "extracting",
+              "chunking",
+              "indexing",
+              null
             ]
           }
         }

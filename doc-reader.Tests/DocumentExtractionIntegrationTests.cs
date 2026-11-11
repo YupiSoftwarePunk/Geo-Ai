@@ -14,6 +14,26 @@ namespace doc_reader.Tests;
 public sealed class DocumentExtractionIntegrationTests
 {
     [Fact]
+    public async Task ChunkingBoundaryRunsBeforeSplittingAndPreservesAccessFailures()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
+        var reader = new DocumentContentReader(Options(root));
+        var calls = 0;
+        var snapshot = await reader.ReadAsync("glossary.txt", _ => { calls++; return Task.CompletedTask; }, default);
+        Assert.Equal(1, calls);
+        Assert.NotEmpty(snapshot.Fragments);
+        await Assert.ThrowsAsync<DocumentFileChangedException>(() => reader.ReadAsync("glossary.txt",
+            _ => throw new DocumentFileChangedException(), default));
+        using var cancellation = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ReadAsync("glossary.txt", token =>
+        {
+            cancellation.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }, cancellation.Token));
+    }
+
+    [Fact]
     public void ChunkBoundariesAndOverlapNeverSplitUnicodeSurrogatePairs()
     {
         const string text = "а😀б🙂в";
@@ -103,6 +123,66 @@ public sealed class DocumentExtractionIntegrationTests
             });
         }
         finally { directory.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData("density.csv", "2.65", 2, 2)]
+    [InlineData("laboratory.xlsx", "17", 2, 3)]
+    public async Task ExplicitSpreadsheetParserFlowsThroughReaderAndPreservesVersionedCoordinates(string file, string value, int row, int column)
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
+        ISpreadsheetExtractor[] parsers = [
+            new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 1000000, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
+            new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000, MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 })];
+        var reader = new DocumentContentReader(Options(root), extractor: new DocumentTextExtractor(spreadsheets: parsers));
+        var snapshot = await reader.ReadAsync(file, default);
+        var fragment = Assert.Single(snapshot.Fragments, item => item.Text == value);
+        var table = Assert.IsType<DocumentTableLocation>(fragment.Origin!.Table);
+        Assert.Equal(row, table.StartRow);
+        Assert.Equal(column, table.StartColumn);
+        Assert.Equal(row, table.EndRow);
+        Assert.Equal(column, table.EndColumn);
+        var document = new Document { Id = Guid.NewGuid() };
+        snapshot.ApplyTo(document);
+        var saved = Assert.Single(document.Fragments, item => item.Text == value);
+        Assert.Equal(table, saved.Origin!.Table);
+        Assert.Equal(snapshot.ContentHash, saved.ContentHash);
+        Assert.Equal(snapshot.ExtractionKey, saved.ExtractionKey);
+        Assert.NotNull(snapshot.SpreadsheetData);
+        Assert.Equal(snapshot.SpreadsheetData, document.SpreadsheetData);
+        Assert.Contains(value, snapshot.SpreadsheetData);
+        var legacy = await new DocumentContentReader(Options(root)).ReadAsync(file, default);
+        Assert.NotEqual(legacy.ExtractionKey, snapshot.ExtractionKey);
+    }
+
+    [Fact]
+    public async Task ConfiguredSpreadsheetProcessingUsesExplicitLimitsAndLeavesOtherFilesCompatible()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["DOCUMENT_SPREADSHEET_ENABLED"] = "true",
+            ["DOCUMENT_SPREADSHEET_MAX_BYTES"] = "1000000",
+            ["DOCUMENT_SPREADSHEET_MAX_ROWS"] = "1000",
+            ["DOCUMENT_SPREADSHEET_MAX_COLUMNS"] = "100",
+            ["DOCUMENT_SPREADSHEET_MAX_CELLS"] = "10000",
+            ["DOCUMENT_SPREADSHEET_MAX_UNCOMPRESSED_BYTES"] = "10000000",
+            ["DOCUMENT_SPREADSHEET_MAX_ARCHIVE_ENTRIES"] = "100",
+            ["DOCUMENT_SPREADSHEET_MAX_SHEETS"] = "20",
+            ["DOCUMENT_CSV_DELIMITER"] = "semicolon"
+        };
+        var configured = DocumentExtractionOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
+        var options = Options(root) with { Extraction = configured };
+        var reader = new DocumentContentReader(options);
+        var csv = await reader.ReadAsync("density.csv", default);
+        var xlsx = await reader.ReadAsync("laboratory.xlsx", default);
+        var text = await reader.ReadAsync("glossary.txt", default);
+        Assert.NotNull(csv.SpreadsheetData);
+        Assert.NotNull(xlsx.SpreadsheetData);
+        Assert.Null(text.SpreadsheetData);
+        Assert.Contains(csv.Fragments, item => item.Origin?.Table?.StartRow == 2);
+        values.Remove("DOCUMENT_SPREADSHEET_MAX_BYTES");
+        Assert.Throws<ApplicationConfigurationException>(() => DocumentExtractionOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build()));
     }
 
     [Fact]

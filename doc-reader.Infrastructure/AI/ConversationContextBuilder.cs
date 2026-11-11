@@ -30,9 +30,9 @@ internal static class ConversationContextBuilder
     }
 
     internal static Context Build(string instructions, string question, IReadOnlyList<ConversationTurn> history,
-        IReadOnlyList<Passage> passages, int window, int outputTokens, int overheadTokens)
+        IReadOnlyList<Passage> passages, int window, int outputTokens, int overheadTokens, int? documentBudgetTokens = null)
     {
-        if (window <= 0 || outputTokens <= 0 || overheadTokens < 0) throw new ContextLimitExceededException();
+        if (window <= 0 || outputTokens <= 0 || overheadTokens < 0 || documentBudgetTokens is <= 0) throw new ContextLimitExceededException();
         var available = (long)window - outputTokens - overheadTokens;
         var system = passages.Count == 0 ? instructions : instructions + "\n\n" + DocumentPolicy;
         var documents = new List<DocumentData>();
@@ -63,11 +63,13 @@ internal static class ConversationContextBuilder
         }
         var sources = new List<string>();
         var references = new List<DocumentFragmentReference>();
+        long documentRemaining = documentBudgetTokens ?? long.MaxValue;
         foreach (var passage in passages)
         {
             if (string.IsNullOrWhiteSpace(passage.Text)) continue;
             var source = doc_reader.Application.Services.DocumentLinks.DisplayName(passage.Source);
-            var text = Prefix(passage.Text, remaining);
+            var documentAllowance = Math.Min(remaining, documentRemaining);
+            var text = Prefix(passage.Text, documentAllowance);
             // Budget the serialized representation too: quotes/control characters can expand in JSON.
             long low = 0, high = Encoding.UTF8.GetByteCount(text);
             string? accepted = null;
@@ -78,7 +80,7 @@ internal static class ConversationContextBuilder
                 documents.Add(new(source, candidate, passage.Reference?.ChunkId, passage.Reference?.Page, passage.Reference?.Section));
                 var serialized = UserContent();
                 documents.RemoveAt(documents.Count - 1);
-                if (Encoding.UTF8.GetByteCount(serialized) - Encoding.UTF8.GetByteCount(content) <= remaining)
+                if (Encoding.UTF8.GetByteCount(serialized) - Encoding.UTF8.GetByteCount(content) <= documentAllowance)
                 {
                     accepted = candidate;
                     low = budget + 1;
@@ -88,14 +90,16 @@ internal static class ConversationContextBuilder
             if (string.IsNullOrWhiteSpace(accepted)) continue;
             documents.Add(new(source, accepted, passage.Reference?.ChunkId, passage.Reference?.Page, passage.Reference?.Section));
             var updated = UserContent();
-            remaining -= Encoding.UTF8.GetByteCount(updated) - Encoding.UTF8.GetByteCount(content);
+            var added = Encoding.UTF8.GetByteCount(updated) - Encoding.UTF8.GetByteCount(content);
+            remaining -= added;
+            documentRemaining -= added;
             content = updated;
             sources.Add(passage.Source);
             if (passage.Reference is { } reference) references.Add(reference with { IsTruncated = accepted.Length < passage.Text.Length });
         }
         if (passages.Count > 0 && sources.Count == 0)
         {
-            if (selected.Count > 0) return Build(instructions, question, [], passages, window, outputTokens, overheadTokens);
+            if (selected.Count > 0) return Build(instructions, question, [], passages, window, outputTokens, overheadTokens, documentBudgetTokens);
             throw new ContextLimitExceededException();
         }
         // Retain a contiguous suffix of complete exchanges; never send an orphan assistant turn.

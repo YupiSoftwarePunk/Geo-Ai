@@ -18,7 +18,8 @@ public sealed class EfAgentDocumentStore(ChatDbContext database) : IAgentDocumen
                 database.KnowledgeSourceDepartments.Any(scope => scope.KnowledgeSourceId == link.KnowledgeSourceId &&
                     database.UserDepartments.Any(member => member.UserId == userId && member.DepartmentId == scope.DepartmentId))))));
     public async Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, Guid versionId, CancellationToken token) =>
-        await Allowed(userId, versionId).OrderBy(document => document.Id).ToArrayAsync(token);
+        await Allowed(userId, versionId).Include(document => document.Users).Include(document => document.Groups)
+            .Include(document => document.KnowledgeSources).AsSplitQuery().OrderBy(document => document.Id).ToArrayAsync(token);
     public async Task EnsureReadableAsync(Guid userId, Guid versionId, IReadOnlyCollection<Guid> ids, CancellationToken token)
     {
         var unique = ids.Distinct().ToArray();

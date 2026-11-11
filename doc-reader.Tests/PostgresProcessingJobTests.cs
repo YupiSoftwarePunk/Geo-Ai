@@ -18,6 +18,80 @@ public sealed class PostgresProcessingJobTests
     private const string Previous = "20261028113313_DocumentMetadataFragmentsAndSources";
 
     [PostgreSqlFact]
+    public async Task ExpiredClaimCannotAdvanceOrSucceedBeforeRecoverySweep()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.EnqueueAsync();
+        var options = DocumentExtractionIntegrationTests.Options(Path.GetTempPath());
+        options = options with { InferenceRequests = options.InferenceRequests with { RequestTimeout = TimeSpan.FromMilliseconds(100) } };
+        ProcessingJobClaim claim;
+        await using (var db = fixture.Database.CreateContext())
+            claim = (await new EfProcessingJobStore(db, options: options).ClaimNextAsync(default))!;
+        await Task.Delay(250);
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var store = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), new EfProcessingJobStore(db));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.SetStageAsync(claim, ProcessingJobStage.Indexing, default));
+        }
+        var completed = await fixture.CompleteAsync(claim, null);
+        Assert.Equal(ProcessingJobState.Failed, completed.Status);
+        Assert.Equal(ProcessingFailure.ProcessingFailed, completed.Failure);
+        Assert.Null(completed.Stage);
+    }
+
+    [PostgreSqlFact]
+    public async Task StageUpdatesRequireCurrentClaimAndAccess()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var job = await fixture.EnqueueAsync();
+        var claim = (await fixture.ClaimAsync())!;
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var store = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), new EfProcessingJobStore(db));
+            await Assert.ThrowsAsync<DocumentFileChangedException>(() => store.SetStageAsync(claim with { Token = Guid.NewGuid() }, ProcessingJobStage.Extracting, default));
+            await store.SetStageAsync(claim, ProcessingJobStage.Extracting, default);
+            await store.SetStageAsync(claim, ProcessingJobStage.Indexing, default);
+        }
+        await using (var db = fixture.Database.CreateContext())
+        {
+            Assert.Equal(ProcessingJobStage.Indexing, (await db.ProcessingJobs.SingleAsync(row => row.Id == job.Id)).Stage);
+            await db.GroupMemberships.Where(member => member.GroupId == fixture.Group.Id && member.UserId == fixture.Manager.Id).ExecuteDeleteAsync();
+        }
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var store = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), new EfProcessingJobStore(db));
+            await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => store.SetStageAsync(claim, ProcessingJobStage.Extracting, default));
+        }
+        Assert.Equal(ProcessingFailure.AccessRevoked, (await fixture.CompleteAsync(claim, null)).Failure);
+        await using var check = fixture.Database.CreateContext();
+        Assert.Null((await check.ProcessingJobs.SingleAsync(row => row.Id == job.Id)).Stage);
+    }
+
+    [PostgreSqlFact]
+    public async Task StagePersistsOnlyWhileProcessingAndClearsOnCompletion()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var queued = await fixture.EnqueueAsync();
+        await using (var read = fixture.Database.CreateContext())
+            Assert.Null((await read.ProcessingJobs.SingleAsync(job => job.Id == queued.Id)).Stage);
+
+        var claim = (await fixture.ClaimAsync())!;
+        await using (var edit = fixture.Database.CreateContext())
+        {
+            var job = await edit.ProcessingJobs.SingleAsync(row => row.Id == queued.Id);
+            job.SetStage(ProcessingJobStage.Extracting);
+            await edit.SaveChangesAsync();
+        }
+        await using (var read = fixture.Database.CreateContext())
+            Assert.Equal(ProcessingJobStage.Extracting, (await read.ProcessingJobs.SingleAsync(job => job.Id == queued.Id)).Stage);
+
+        var completed = await fixture.CompleteAsync(claim, ProcessingFailure.IndexUnavailable);
+        Assert.Null(completed.Stage);
+        await fixture.Database.AssertDatabaseErrorAsync(database => database.ProcessingJobs.Where(job => job.Id == queued.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(job => job.Stage, ProcessingJobStage.Indexing)), PostgresErrorCodes.CheckViolation);
+    }
+
+    [PostgreSqlFact]
     public async Task FailureRetryAndIdempotentCompletionPreserveAttemptsAndSafeResults()
     {
         await using var fixture = await Fixture.CreateAsync();

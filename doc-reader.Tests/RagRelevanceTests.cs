@@ -104,6 +104,20 @@ public sealed class RagRelevanceTests
     }
 
     [Fact]
+    public async Task SearchLimitRemainsEnforcedWhenProviderReturnsTooManyPoints()
+    {
+        using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
+        var options = Options(null) with { Rag = new(12, 0, 24, 2, 12) };
+        var pipeline = new RagPipeline(options, model, new Scope(), vectors.Client);
+        await pipeline.AnswerInConversationAsync("question", [], true,
+            [new("source.txt", string.Concat(Enumerable.Repeat("порода ", 18)))]);
+        using var body = JsonDocument.Parse(model.Generation!);
+        var content = body.RootElement.GetProperty("messages").EnumerateArray().Last().GetProperty("content").GetString()!;
+        using var message = JsonDocument.Parse(content);
+        Assert.Equal(2, message.RootElement.GetProperty("retrievedDocuments").GetArrayLength());
+    }
+
+    [Fact]
     public async Task AgentNoEvidenceDoesNotInvokeGeneration()
     {
         using var vectors = new Vectors { Empty = true };

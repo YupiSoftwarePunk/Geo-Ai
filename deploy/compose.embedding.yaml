@@ -1,11 +1,19 @@
 # Apply after compose.yaml and deploy/compose.vllm.yaml; Compose >= 2.30.0.
-# The app transport/index migration is a separate backend task.
+# This opt-in profile uses a separate collection for the pinned embedding model.
 services:
   app:
     networks: !override [frontend, database, vector, embedding]
     group_add: ["65532"]
     secrets:
       - embedding_api_key
+    environment:
+      EMBEDDING_PROVIDER: openai
+      EMBEDDING_BASE_URL: http://embedding:8080/v1/
+      EMBEDDING_MODEL: geo-ai-embedding
+      EMBEDDING_API_KEY_FILE: /run/secrets/embedding_api_key
+      EMBEDDING_DIMENSIONS: "1024"
+      EMBEDDING_BATCH_SIZE: "4"
+      QDRANT_COLLECTION: ${TEI_QDRANT_COLLECTION:?Set a separate empty collection for the TEI model}
 
   embedding-verify:
     image: python:3.12.12-slim-bookworm@sha256:2986c55feb36e6cae00fa1fefb454283e4b33f35e75ff8bdd123b134130be301

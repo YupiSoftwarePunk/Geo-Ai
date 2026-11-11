@@ -171,7 +171,7 @@ public sealed class ConcurrentGenerationTests
         var vectors = new VectorInvoker();
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
         var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = "2" }).Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
+        { ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = "2", ["EMBEDDING_DIMENSIONS"] = "2" }).Build(), Path.GetTempPath()), handler, new AllowedScope(), client);
         Task<string> Run(string name) => conversation
             ? Chat(name) : pipeline.QueryDocumentsAsync("question", [new(name + ".txt", name + " context")], timeout.Token);
         async Task<string> Chat(string name)
@@ -218,24 +218,45 @@ public sealed class ConcurrentGenerationTests
     internal sealed class VectorInvoker : CallInvoker
     {
         private bool _exists;
+        private VectorParams? _vectorParameters;
         private PointStruct[] _points = [];
         public int IndexBuilds { get; private set; }
+        internal VectorInvoker(VectorParams? existing = null) { _exists = existing is not null; _vectorParameters = existing; }
         public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method,
             string? host, CallOptions options, TRequest request)
         {
             object response = request switch
             {
                 CollectionExistsRequest => new CollectionExistsResponse { Result = new CollectionExists { Exists = _exists } },
-                CreateCollection => Create(),
+                CreateCollection create => Create(create),
+                GetCollectionInfoRequest => new GetCollectionInfoResponse
+                {
+                    Result = new CollectionInfo
+                    {
+                        Config = new CollectionConfig
+                        {
+                            Params = new CollectionParams
+                            { VectorsConfig = new VectorsConfig { Params = _vectorParameters } }
+                        }
+                    }
+                },
                 DeleteCollection => new CollectionOperationResponse { Result = true },
                 UpsertPoints points => Upsert(points),
                 DeletePoints => new PointsOperationResponse { Result = new UpdateResult { Status = UpdateStatus.Completed } },
+                CountPoints count => new CountResponse
+                {
+                    Result = new CountResult
+                    {
+                        Count = (ulong)_points.Count(point =>
+                    point.Payload.TryGetValue("document_key", out var key) && key.StringValue == count.Filter.Must[0].Field.Match.Keyword)
+                    }
+                },
                 QueryPoints => Query(),
                 _ => throw new InvalidOperationException("Unexpected vector operation: " + method.Name)
             };
             return new(Task.FromResult((TResponse)response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
         }
-        private CollectionOperationResponse Create() { _exists = true; _points = []; return new() { Result = true }; }
+        private CollectionOperationResponse Create(CreateCollection request) { _exists = true; _points = []; _vectorParameters = request.VectorsConfig.Params; return new() { Result = true }; }
         private PointsOperationResponse Upsert(UpsertPoints points) { _points = points.Points.ToArray(); IndexBuilds++; return new() { Result = new UpdateResult { Status = UpdateStatus.Completed } }; }
         private QueryResponse Query()
         {
