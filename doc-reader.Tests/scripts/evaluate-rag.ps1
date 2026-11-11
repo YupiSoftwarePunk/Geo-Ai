@@ -5,11 +5,12 @@ param(
     [Parameter(Mandatory)][string]$Report,
     [string]$PreviousReport,
     [switch]$AllowRuntime,
-    [switch]$TemporaryQdrant
+    [switch]$TemporaryQdrant,
+    [string]$QuestionId
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$names = @('GEO_AI_RAG_EVALUATION_PROFILE', 'GEO_AI_RAG_EVALUATION_REPORT', 'GEO_AI_RAG_EVALUATION_PREVIOUS', 'GEO_AI_ALLOW_RUNTIME_EVALUATION', 'QDRANT_HOST', 'QDRANT_GRPC_PORT')
+$names = @('GEO_AI_RAG_EVALUATION_PROFILE', 'GEO_AI_RAG_EVALUATION_REPORT', 'GEO_AI_RAG_EVALUATION_PREVIOUS', 'GEO_AI_ALLOW_RUNTIME_EVALUATION', 'GEO_AI_RAG_EVALUATION_QUESTION', 'QDRANT_HOST', 'QDRANT_GRPC_PORT')
 $saved = @{}
 foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 $temporaryName = $null
@@ -23,6 +24,9 @@ try {
         throw 'Report must differ from the profile and previous report paths.'
     }
     $env:GEO_AI_ALLOW_RUNTIME_EVALUATION = if ($AllowRuntime) { '1' } else { $null }
+    if ($QuestionId -and $QuestionId -notmatch '^[a-z0-9-]+$') { throw 'Invalid question ID.' }
+    if ($QuestionId -and $PreviousReport) { throw 'A scoped run cannot be compared with a full report.' }
+    $env:GEO_AI_RAG_EVALUATION_QUESTION = if ($QuestionId) { $QuestionId } else { $null }
     if ($TemporaryQdrant) {
         if (-not $AllowRuntime) { throw '-TemporaryQdrant requires -AllowRuntime.' }
         $temporaryName = 'geo-ai-rag-evaluation-' + [Guid]::NewGuid().ToString('N')

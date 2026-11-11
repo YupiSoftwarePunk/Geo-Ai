@@ -21,7 +21,7 @@ internal static class RagEvaluationRunner
         string ModelRevision, string EmbeddingRevision, string RuntimeRevision,
         string SearchMode = "semantic", string Reranker = "none", bool VerifyEvidenceRelevance = false);
 
-    internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default)
+    internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default, string? singleQuestionId = null)
     {
         if (profile.Mode is not ("diagnostic" or "runtime") || profile.SearchMode is not ("semantic" or "fulltext" or "hybrid") ||
             profile.Reranker is not ("none" or "lexical") || profile.Mode == "diagnostic" && (profile.SearchMode != "semantic" || profile.Reranker != "none" || profile.VerifyEvidenceRelevance) ||
@@ -32,6 +32,9 @@ internal static class RagEvaluationRunner
             throw new ArgumentException("Invalid evaluation profile.");
         var manifestBytes = await File.ReadAllBytesAsync(Path.Combine(root, "manifest.json"), token);
         var manifest = JsonNode.Parse(manifestBytes)!;
+        var allQuestions = manifest["questions"]!.AsArray();
+        var questions = allQuestions.Where(question => singleQuestionId is null || question!["id"]!.GetValue<string>() == singleQuestionId).ToArray();
+        if (singleQuestionId is not null && questions.Length != 1) throw new ArgumentException("Unknown evaluation question.");
         var rows = manifest["documents"]!.AsArray().ToDictionary(d => d!["id"]!.GetValue<string>(), d => d!);
         var sources = new Dictionary<string, SourceDocument>();
         var extractorVersions = new JsonObject();
@@ -92,7 +95,7 @@ internal static class RagEvaluationRunner
                 vectors = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
                 pipeline = new RagPipeline(options, scope);
             }
-            foreach (var question in manifest["questions"]!.AsArray())
+            foreach (var question in questions)
             {
                 using var process = Process.GetCurrentProcess();
                 process.Refresh();
@@ -247,8 +250,10 @@ internal static class RagEvaluationRunner
             ["memoryScope"] = "runner_process_working_set_samples_excludes_external_runtime_and_qdrant",
             ["collection"] = profile.Mode == "runtime" ? collection : null,
             ["cleanup"] = cleanup,
-            ["complete"] = results.Count == manifest["questions"]!.AsArray().Count,
-            ["passed"] = results.Count == manifest["questions"]!.AsArray().Count && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["complete"] = singleQuestionId is null && results.Count == allQuestions.Count,
+            ["scopePassed"] = results.Count == questions.Length && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["passed"] = singleQuestionId is null && results.Count == allQuestions.Count && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["questionFilter"] = singleQuestionId,
             ["results"] = results
         };
     }

@@ -23,6 +23,19 @@ public sealed class OpenAiTextGenerationClientTests
         using var body = JsonDocument.Parse(handler.Body!);
         Assert.Equal("json_object", body.RootElement.GetProperty("response_format").GetProperty("type").GetString());
     }
+
+    [Fact]
+    public async Task StructuredChatPassesStrictSchema()
+    {
+        using var handler = new Handler();
+        using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1:8000/v1/") };
+        await new OpenAiTextGenerationClient(http, 4096).ChatAsync([new("user", "question")], new("model", 1024, JsonOutput: true, JsonSchema: ValidatedEvidenceAnswer.RelevanceSchema), default);
+        using var body = JsonDocument.Parse(handler.Body!);
+        var format = body.RootElement.GetProperty("response_format");
+        Assert.Equal("json_schema", format.GetProperty("type").GetString());
+        Assert.True(format.GetProperty("json_schema").GetProperty("strict").GetBoolean());
+        Assert.Equal("boolean", format.GetProperty("json_schema").GetProperty("schema").GetProperty("properties").GetProperty("supported").GetProperty("type").GetString());
+    }
     private static IConfiguration Configuration(params (string Key, string? Value)[] changes)
     {
         var values = new Dictionary<string, string?>

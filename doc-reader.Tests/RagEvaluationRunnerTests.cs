@@ -42,6 +42,17 @@ public sealed class RagEvaluationRunnerTests
     }
 
     [Fact]
+    public async Task ScopedRunCannotBeMistakenForFullAcceptance()
+    {
+        var report = await RagEvaluationRunner.RunAsync(Root, Diagnostic, singleQuestionId: "q-scenario-versions");
+        Assert.Single(report["results"]!.AsArray());
+        Assert.False(report["complete"]!.GetValue<bool>());
+        Assert.False(report["passed"]!.GetValue<bool>());
+        Assert.Equal("q-scenario-versions", report["questionFilter"]!.GetValue<string>());
+        await Assert.ThrowsAsync<ArgumentException>(() => RagEvaluationRunner.RunAsync(Root, Diagnostic, singleQuestionId: "missing"));
+    }
+
+    [Fact]
     public async Task ExplicitEvaluationEntryPoint()
     {
         var profilePath = Environment.GetEnvironmentVariable("GEO_AI_RAG_EVALUATION_PROFILE");
@@ -50,7 +61,8 @@ public sealed class RagEvaluationRunnerTests
         var profile = JsonSerializer.Deserialize<RagEvaluationRunner.Profile>(await File.ReadAllTextAsync(profilePath))!;
         if (profile.Mode == "runtime" && Environment.GetEnvironmentVariable("GEO_AI_ALLOW_RUNTIME_EVALUATION") != "1")
             throw new InvalidOperationException("Runtime evaluation requires explicit opt-in.");
-        var report = await RagEvaluationRunner.RunAsync(Root, profile);
+        var questionId = Environment.GetEnvironmentVariable("GEO_AI_RAG_EVALUATION_QUESTION");
+        var report = await RagEvaluationRunner.RunAsync(Root, profile, singleQuestionId: string.IsNullOrWhiteSpace(questionId) ? null : questionId);
         var directory = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(reportPath, report.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -58,6 +70,6 @@ public sealed class RagEvaluationRunnerTests
         if (!string.IsNullOrWhiteSpace(previous))
             await File.WriteAllTextAsync(reportPath + ".comparison.json", RagEvaluationRunner.Compare(JsonNode.Parse(await File.ReadAllTextAsync(previous))!, report)
                 .ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        Assert.True(report["passed"]!.GetValue<bool>(), "Evaluation failed; inspect the written report.");
+        Assert.True(report[string.IsNullOrWhiteSpace(questionId) ? "passed" : "scopePassed"]!.GetValue<bool>(), "Evaluation failed; inspect the written report.");
     }
 }

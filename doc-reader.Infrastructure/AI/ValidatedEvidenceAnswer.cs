@@ -9,6 +9,8 @@ internal static class ValidatedEvidenceAnswer
     internal const string NoEvidence = "В доступных документах не найдено подтверждающих источников.";
     internal const string Unverified = "Не удалось проверить выдержки модели. Уточните запрос или повторите попытку.";
     internal const string ConflictingVersions = "В источниках возможны противоречия или несовместимые версии. Уточните актуальные данные.";
+    internal const string CitationSchema = """{"type":"object","properties":{"conflict":{"type":"boolean"},"citations":{"type":"array","items":{"type":"object","properties":{"chunkId":{"type":"string"},"quote":{"type":"string"}},"required":["chunkId","quote"],"additionalProperties":false}}},"required":["conflict","citations"],"additionalProperties":false}""";
+    internal const string RelevanceSchema = """{"type":"object","properties":{"supported":{"type":"boolean"}},"required":["supported"],"additionalProperties":false}""";
 
     internal static bool HasConflictingVersions(IReadOnlyList<doc_reader.Domain.Entities.DocumentFragmentReference> fragments) =>
         fragments.GroupBy(fragment => fragment.DocumentId).Any(group =>
@@ -30,18 +32,19 @@ internal static class ValidatedEvidenceAnswer
     internal static (string Answer, HashSet<Guid> ChunkIds) Validate(string output, IReadOnlyList<(Guid ChunkId, string Text)> evidence, out string diagnostic)
     {
         var rejected = (Unverified, new HashSet<Guid>());
-        diagnostic = "invalid_schema";
+        diagnostic = "invalid_schema_root";
         try
         {
             using var json = ParseModelJson(output);
-            if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("citations", out var citations) ||
-                citations.ValueKind != JsonValueKind.Array) return rejected;
+            if (json.RootElement.ValueKind != JsonValueKind.Object) return rejected;
             if (json.RootElement.TryGetProperty("conflict", out var conflict))
             {
-                if (conflict.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return rejected;
+                if (conflict.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) { diagnostic = "invalid_schema_conflict"; return rejected; }
                 // Treat a model warning conservatively; absence of a warning does not prove consistency.
                 if (conflict.GetBoolean()) { diagnostic = "conflict"; return (ConflictingVersions, new HashSet<Guid>()); }
             }
+            if (!json.RootElement.TryGetProperty("citations", out var citations) || citations.ValueKind != JsonValueKind.Array)
+            { diagnostic = "invalid_schema_citations"; return rejected; }
             var verified = new List<string>();
             var ids = new HashSet<Guid>();
             var uniqueQuotes = new HashSet<(Guid ChunkId, string Quote)>();
@@ -50,7 +53,7 @@ internal static class ValidatedEvidenceAnswer
                 if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("chunkId", out var idElement) ||
                     idElement.ValueKind != JsonValueKind.String || !Guid.TryParse(idElement.GetString(), out var id) ||
                     !item.TryGetProperty("quote", out var quoteElement) || quoteElement.ValueKind != JsonValueKind.String)
-                    return rejected;
+                { diagnostic = "invalid_schema_citation_item"; return rejected; }
                 var quote = quoteElement.GetString();
                 if (!evidence.Any(e => e.ChunkId == id)) { diagnostic = "unknown_fragment"; return rejected; }
                 if (string.IsNullOrWhiteSpace(quote) || !evidence.Any(e => e.ChunkId == id && e.Text.Contains(quote, StringComparison.Ordinal)))

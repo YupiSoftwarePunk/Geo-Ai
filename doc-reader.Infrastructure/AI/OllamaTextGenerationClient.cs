@@ -38,7 +38,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
         {
             Model = options.Model,
             Messages = messages.Select(message => new Message(new ChatRole(message.Role), message.Content)).ToArray(),
-            Format = options.JsonOutput ? "json" : null,
+            Format = options.JsonSchema is not null ? System.Text.Json.Nodes.JsonNode.Parse(options.JsonSchema) : options.JsonOutput ? "json" : null,
             Stream = onDelta is not null,
             Think = runtime.Think,
             KeepAlive = runtime.KeepAlive,

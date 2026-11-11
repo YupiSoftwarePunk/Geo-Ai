@@ -138,10 +138,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         if (prepared is null) return NoEvidenceAnswer;
         if (ValidatedEvidenceAnswer.HasConflictingVersions(prepared.Fragments) || ValidatedEvidenceAnswer.HasConflictingFamilies(documents, prepared.Fragments))
             return ValidatedEvidenceAnswer.ConflictingVersions;
-        var answer = await GenerateConversationAnswerAsync(prepared, null, cancellationToken, jsonOutput: true);
-        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        var validated = ValidatedEvidenceAnswer.Validate(answer, prepared.Evidence, out var diagnostic);
-        EvaluationValidationObserver?.Invoke(diagnostic);
+        var (answer, validated) = await GenerateVerifiedCitationsAsync(prepared, documents, validateAccess, null, null, cancellationToken);
         if (validated.ChunkIds.Count > 0) EvaluationQuoteObserver?.Invoke(ValidatedEvidenceAnswer.ReadVerifiedQuotes(answer));
         if (validated.ChunkIds.Count > 0 && _options.Rag.VerifyEvidenceRelevance &&
             !await VerifyEvidenceRelevanceAsync(userQuestion, ValidatedEvidenceAnswer.ReadVerifiedQuotes(answer), prepared.Evidence, null, null, cancellationToken))
@@ -229,10 +226,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             return new ChatAnswer(ValidatedEvidenceAnswer.ConflictingVersions, false, documents.Count, Array.Empty<string>());
         }
         EvaluationContextObserver?.Invoke(prepared.Evidence);
-        var answer = await GenerateConversationAnswerAsync(prepared, contextTokens, cancellationToken, settings, jsonOutput: true);
-        await ValidateRequestAsync(documents, validateAccess, cancellationToken);
-        var validated = ValidatedEvidenceAnswer.Validate(answer, prepared.Evidence, out var diagnostic);
-        EvaluationValidationObserver?.Invoke(diagnostic);
+        var (answer, validated) = await GenerateVerifiedCitationsAsync(prepared, documents, validateAccess, contextTokens, settings, cancellationToken);
         if (validated.ChunkIds.Count > 0) EvaluationQuoteObserver?.Invoke(ValidatedEvidenceAnswer.ReadVerifiedQuotes(answer));
         if (validated.ChunkIds.Count > 0 && _options.Rag.VerifyEvidenceRelevance &&
             !await VerifyEvidenceRelevanceAsync(userQuestion, ValidatedEvidenceAnswer.ReadVerifiedQuotes(answer), prepared.Evidence, contextTokens, settings, cancellationToken))
@@ -637,10 +631,27 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
 
     private Task<string> GenerateConversationAnswerAsync(
         ConversationContextBuilder.Context context, int? contextTokens,
-        CancellationToken cancellationToken, AgentGenerationSettings? settings = null, Func<string, CancellationToken, Task>? onDelta = null, bool jsonOutput = false)
+        CancellationToken cancellationToken, AgentGenerationSettings? settings = null, Func<string, CancellationToken, Task>? onDelta = null, bool jsonOutput = false, string? jsonSchema = null)
     {
         return WithGenerationWorkerAsync(client => client.ChatAsync(context.Messages, new(settings?.Model ?? _options.Model.ChatModel,
-            settings?.ContextTokens ?? contextTokens ?? _contextLength, settings?.Temperature, settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, jsonOutput), cancellationToken, onDelta));
+            settings?.ContextTokens ?? contextTokens ?? _contextLength, settings?.Temperature, settings?.MaxOutputTokens ?? _options.Model.MaxOutputTokens, jsonOutput, jsonSchema), cancellationToken, onDelta));
+    }
+
+    private async Task<(string Output, (string Answer, HashSet<Guid> ChunkIds) Validated)> GenerateVerifiedCitationsAsync(
+        ConversationContextBuilder.Context context, IReadOnlyList<SourceDocument> documents,
+        Func<CancellationToken, Task>? validateAccess, int? contextTokens, AgentGenerationSettings? settings, CancellationToken cancellationToken)
+    {
+        // One retry is limited to malformed structure; invented IDs and altered quotes never trigger a retry or bypass validation.
+        for (var attempt = 0; ; attempt++)
+        {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            var output = await GenerateConversationAnswerAsync(context, contextTokens, cancellationToken, settings,
+                jsonOutput: true, jsonSchema: ValidatedEvidenceAnswer.CitationSchema);
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            var result = ValidatedEvidenceAnswer.Validate(output, context.Evidence, out var diagnostic);
+            EvaluationValidationObserver?.Invoke(diagnostic);
+            if (attempt != 0 || diagnostic != "invalid_json" && !diagnostic.StartsWith("invalid_schema_", StringComparison.Ordinal)) return (output, result);
+        }
     }
 
     private async Task<bool> VerifyEvidenceRelevanceAsync(string question, IReadOnlyList<(Guid ChunkId, string Quote)> quotes,
@@ -657,7 +668,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         var context = BuildConversationContext(input, [], instructions, passages, contextTokens, settings);
         if (quotes.Any(quote => !context.Evidence.Any(fragment => fragment.ChunkId == quote.ChunkId && fragment.Text.Contains(quote.Quote, StringComparison.Ordinal))))
         { EvaluationValidationObserver?.Invoke("relevance_insufficient_context"); return false; }
-        var output = await GenerateConversationAnswerAsync(context, contextTokens, cancellationToken, settings, jsonOutput: true);
+        var output = await GenerateConversationAnswerAsync(context, contextTokens, cancellationToken, settings, jsonOutput: true, jsonSchema: ValidatedEvidenceAnswer.RelevanceSchema);
         try
         {
             using var parsed = ValidatedEvidenceAnswer.ParseModelJson(output);
