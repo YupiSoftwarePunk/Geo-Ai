@@ -31,7 +31,7 @@ GPU data is normally unavailable in CPU-only deployments.
 | Database unavailable | Check `postgres` readiness, container health and restart count. Review Docker storage space and confirm the app and PostgreSQL share the expected network. Inspect credential configuration locally and use readiness to verify the result. |
 | Qdrant unavailable | Check `qdrant` readiness. For the bundled deployment, inspect the app container state and check space on the Qdrant storage volume. For a separate Qdrant instance, check reachability and storage on that host. |
 | Disk fills | Run `df -Pk` on the Linux Docker host for the Docker data filesystem and check free space on the PostgreSQL, Qdrant and model volumes. Inspect the container's effective logging policy with `docker inspect --format '{{json .HostConfig.LogConfig}}' <container>`. |
-| NAS documents stop working | Verify the expected NAS filesystem is mounted at the configured host path using `findmnt` on Linux. Then check readability and traversal at `/app/documents` from the app container. Check export ACLs and the host mount before rebuilding the index. |
+| NAS documents stop working | Check the host CIFS mount and the app's NAS probe before rebuilding the index. Follow the [NAS outage and recovery procedure](nas.md#diagnose-and-recover). |
 
 For fault drills, use a disposable deployment with synthetic data. Capture
 the baseline report, inject one dependency failure at a time, and compare

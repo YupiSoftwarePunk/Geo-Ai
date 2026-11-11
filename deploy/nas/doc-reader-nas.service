@@ -1,0 +1,25 @@
+[Unit]
+Description=Start the Doc Reader stack with the Synology document library
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+PartOf=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/doc-reader
+EnvironmentFile=/etc/doc-reader/nas-deployment.env
+# Reading the marker triggers the host automount. Require a read-only CIFS filesystem
+# as well, so a stale marker in a local directory cannot pass the host check.
+ExecStartPre=/usr/bin/timeout -k 5s 35s /bin/sh deploy/nas/check-library.sh ${NAS_LIBRARY_PATH}
+ExecStartPre=/usr/bin/timeout -k 5s 10s /usr/bin/findmnt --noheadings --target ${NAS_LIBRARY_PATH} --types cifs --options ro --output FSTYPE
+ExecStart=/usr/bin/docker compose up -d --no-build
+ExecStop=/usr/bin/docker compose stop
+TimeoutStartSec=45min
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=multi-user.target
