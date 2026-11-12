@@ -25,6 +25,7 @@ public static class DependencyInjection
         services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddSingleton<IDocumentIndex>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
+        services.AddSingleton<IGeologicalDraftSummarizer>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
         services.AddScoped<ISamplingContextStore, EfSamplingContextStore>();
         services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();

@@ -95,6 +95,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | GET | `/api/agent-chats/{chatId}/export` | — | 200 text/plain; UTF-8, attachment |
 | POST | `/api/agent-chats/{chatId}/messages` | `{"prompt":"Привет","useDocuments":false}` | 200 ChatMessageResponse |
 | GET | `/api/agent-chats/{chatId}/messages` | — | 200 ChatMessageResponse[], limit/beforeMessageId |
+| POST | `/api/agent-chats/{chatId}/geological-drafts` | `{"goal":"report","documentIds":["40000000-0000-0000-0000-000000000001"],"includeSamplingAnalysis":false}` | 200 черновик с проверяемыми ссылками; доступ ограничен владельцем диалога и ACL источников |
 | POST | `/api/agent-chats/{chatId}/tools/{toolName}` | `{"confirmed":true,"arguments":{"operation":"add","left":1,"right":2}}` (`toolName=calculator`) | 200 `{"result":3}`; `sampling_analysis` — см. `SamplingAnalysis.md` |
 | POST | `/api/auth/logout` | — | 204 JSON |
 | POST | `/api/chats` | `{"title":"Диалог из HTTP-фикстуры"}` | 201 ChatSummaryResponse |

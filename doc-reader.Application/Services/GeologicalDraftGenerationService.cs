@@ -10,7 +10,8 @@ namespace doc_reader.Application.Services;
 
 public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, IAgentDocumentLibrary documents,
     IGenerationAccessValidator access, ICurrentUser user, IGeologicalDraftInspector inspector, GeologicalDraftLimits limits,
-    ISamplingContextStore samplingContexts, IToolAccessValidator tools, SamplingAnalysisService sampling)
+    ISamplingContextStore samplingContexts, IToolAccessValidator tools, SamplingAnalysisService sampling,
+    IGeologicalDraftSummarizer summarizer)
 {
     private const string Missing = "[ДАННЫЕ ОТСУТСТВУЮТ — ТРЕБУЕТСЯ ДОПОЛНИТЕЛЬНЫЙ ИСТОЧНИК]";
     private const string Review = "[ТРЕБУЕТ ПРОВЕРКИ СПЕЦИАЛИСТОМ]";
@@ -21,6 +22,14 @@ public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, 
         ("Интервалы опробования", "Какой интервал глубины?", new(@"интервал\p{L}*|глубин\p{L}*|керн\p{L}*|depth", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)),
         ("Результаты опробования", "Какое содержание?", new(@"содержани\p{L}*|концентрац\p{L}*|\bgrade\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking))
     ];
+
+    private static readonly (string Title, string Question, Regex Pattern) Features =
+        ("Геологические особенности и фации", "Какие особенности пород и фаций указаны?", new(@"геолог\p{L}*|пород\p{L}*|фаци\p{L}*|facies|litholog\p{L}*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
+    private static readonly (string Title, string Question, Regex Pattern) Structure =
+        ("Структура месторождения", "Какие структурные особенности приведены?", new(@"структур\p{L}*|разлом\p{L}*|складк\p{L}*|structure|fault", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
+    private static readonly (string Title, string Question, Regex Pattern) Methodology =
+        ("Методика исследований", "Какая методика исследований использована?", new(@"методик\p{L}*|метод\p{L}*|исследован\p{L}*|methodolog\p{L}*|method", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking));
+    private static readonly Regex Numbers = new(@"[-+]?\d+(?:[.,]\d+)?", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     public async Task<GeologicalDraft?> GenerateAsync(Guid chatId, GeologicalDraftRequest request, CancellationToken token)
     {
@@ -57,14 +66,59 @@ public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, 
             .GroupBy(document => document.VersionFamilyId!.Value)
             .Any(group => group.Select(document => document.ContentHash).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any());
         var sections = new List<GeologicalDraftSection>();
-        foreach (var section in Sections)
+        var template = request.Goal switch
+        {
+            "description" => new[] { Features, Sections[1], Sections[2], Sections[3] },
+            "report" => new[] { Features, Structure, Methodology, Sections[0], Sections[1], Sections[2], Sections[3] },
+            _ => Sections
+        };
+        async Task Validate(CancellationToken cancellation)
+        {
+            await access.ValidateAgentAsync(user.UserId, user.SessionId, chatId, version.Id, cancellation);
+            await documents.ValidateAsync(version.Id, selected, cancellation);
+        }
+        foreach (var section in template)
         {
             var candidates = facts.Where(item => section.Pattern.IsMatch(item.Text)).ToArray();
             var diagnostic = conflictingVersions ? "В выбранных источниках обнаружены несовместимые версии документа." :
                 candidates.Length == 0 ? Missing : inspector.Check(section.Question, candidates);
-            sections.Add(new(section.Title, diagnostic is null
-                ? candidates.Select(item => new GeologicalDraftStatement(item.Text, item.Citation)).ToArray() : [],
-                diagnostic is null ? null : Missing, diagnostic is null ? [Review] : [Review, diagnostic]));
+            GeologicalDraftStatement[] statements = [];
+            if (diagnostic is null && request.Goal == "summary")
+            {
+                await Validate(token);
+                var settings = new AgentGenerationSettings(version.Model, version.SystemInstructions, version.ResponseFormat,
+                    version.ContextTokens, version.Temperature, version.MaxOutputTokens, version.RequiresDocumentGrounding);
+                var synthesis = await summarizer.SynthesizeAsync(settings, section.Question, candidates, selected, Validate, token);
+                await Validate(token);
+                if (synthesis is null || string.IsNullOrWhiteSpace(synthesis.Text) || synthesis.Evidence.Count == 0)
+                    diagnostic = "Не удалось проверить смысловое резюме этого раздела.";
+                else
+                {
+                    var verified = new List<GeologicalDraftEvidence>();
+                    foreach (var (id, quote) in synthesis.Evidence)
+                    {
+                        var source = candidates.SingleOrDefault(candidate => candidate.Citation.FragmentId == id);
+                        if (source is null || string.IsNullOrWhiteSpace(quote) || !source.Text.Contains(quote, StringComparison.Ordinal))
+                            throw new InvalidOperationException("Draft summary contains an unverified citation.");
+                        verified.Add(new(quote, source.Citation));
+                    }
+                    var supportedNumbers = verified.SelectMany(item => Numbers.Matches(item.Text).Select(match => match.Value.Replace(',', '.'))).ToHashSet(StringComparer.Ordinal);
+                    if (Numbers.Matches(synthesis.Text).Any(match => !supportedNumbers.Contains(match.Value.Replace(',', '.'))))
+                        diagnostic = "Резюме содержит число, отсутствующее в проверенных выдержках.";
+                    else
+                    {
+                        diagnostic = inspector.Check(section.Question, verified);
+                        if (diagnostic is null)
+                        {
+                            var citations = verified.Select(item => item.Citation).Distinct().ToArray();
+                            statements = [new GeologicalDraftStatement(synthesis.Text, citations[0]) { Citations = citations }];
+                        }
+                    }
+                }
+            }
+            else if (diagnostic is null) statements = candidates.Select(item => new GeologicalDraftStatement(item.Text, item.Citation)).ToArray();
+            sections.Add(new(section.Title, statements, diagnostic is null ? null : Missing,
+                diagnostic is null ? [Review] : [Review, diagnostic]));
         }
         SamplingAnalysisResult? analysis = null;
         if (request.IncludeSamplingAnalysis)
@@ -80,10 +134,13 @@ public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, 
             if (analysis.ExtractionKey != document.ExtractionKey) throw new ResourceAccessDeniedException();
             await tools.ValidateAsync(user.UserId, user.SessionId, chatId, "sampling_analysis", token);
         }
+        if (request.Goal == "report")
+            sections.Add(new("Программный анализ опробования", [], analysis is null ? Missing : null,
+                analysis is null ? [Review, "Подтверждённый расчёт не выбран."] : [Review, "Расчёт и исходные ячейки приведены в samplingAnalysis."]));
         await documents.ValidateAsync(version.Id, selected, token);
         await access.ValidateAgentAsync(user.UserId, user.SessionId, chatId, version.Id, token);
         return new(request.Goal, sections, analysis,
-            ["Выдержки приведены дословно; их применимость, актуальность и полнота не установлены.",
+            ["Синтез и выдержки требуют проверки по источникам; их применимость, актуальность и полнота не установлены.",
              "Черновик не является утверждённым геологическим документом."], true);
     }
 }

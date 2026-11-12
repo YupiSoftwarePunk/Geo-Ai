@@ -16,6 +16,7 @@ namespace doc_reader.Api.Controllers;
 public sealed class GeologicalDraftsController(GeologicalDraftGenerationService drafts) : ControllerBase
 {
     [HttpPost]
+    [EndpointSummary("Создать черновик геологического документа по доступным источникам")]
     [ProducesResponseType<GeologicalDraft>(200)]
     [ProducesResponseType<ApiErrorResponse>(400)]
     [ProducesResponseType<ApiErrorResponse>(403)]
