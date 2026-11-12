@@ -40,3 +40,6 @@ readiness before and after recovery. Save the failed HTTP response's
 can occur when a request never reached the API, the ID was never emitted in
 a retained log line, or the line rotated out. For readiness failures, the
 response also carries the dependency status and request ID together.
+
+See the [DO-11 load pilot](load-pilot.md) for concurrent traffic and indexing
+profiles and the local RTX 3060 results.
