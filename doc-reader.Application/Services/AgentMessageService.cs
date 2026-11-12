@@ -62,7 +62,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
             var answer = version.RequiresDocumentGrounding && corpus.Count == 0
                 ? new ChatAnswer("В доступных документах не найдено подтверждающих источников.", false, 0, [])
                 : await generator.AnswerForAgentAsync(new(version.Model, version.SystemInstructions, version.ResponseFormat,
-                version.ContextTokens, version.Temperature, version.MaxOutputTokens), prompt,
+                version.ContextTokens, version.Temperature, version.MaxOutputTokens, version.RequiresDocumentGrounding), prompt,
                 history.Select(message => new ConversationTurn(message.Role == ChatMessageRole.User ? "user" : "assistant", message.Content)).ToArray(),
                 useDocuments, corpus, Validate, token);
             await Validate(token);

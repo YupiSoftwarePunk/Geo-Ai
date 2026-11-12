@@ -225,6 +225,13 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
             if (onDelta is not null) await onDelta(ValidatedEvidenceAnswer.ConflictingVersions, cancellationToken);
             return new ChatAnswer(ValidatedEvidenceAnswer.ConflictingVersions, false, documents.Count, Array.Empty<string>());
         }
+        if (settings?.RequireDomainEvidenceChecks == true &&
+            GeologicalEvidenceGuard.Check(userQuestion, prepared.Evidence, prepared.Fragments) is { } limitation)
+        {
+            await ValidateRequestAsync(documents, validateAccess, cancellationToken);
+            if (onDelta is not null) await onDelta(limitation, cancellationToken);
+            return new ChatAnswer(limitation, false, documents.Count, Array.Empty<string>());
+        }
         EvaluationContextObserver?.Invoke(prepared.Evidence);
         var (answer, validated) = await GenerateVerifiedCitationsAsync(prepared, documents, validateAccess, contextTokens, settings, cancellationToken);
         if (validated.ChunkIds.Count > 0) EvaluationQuoteObserver?.Invoke(ValidatedEvidenceAnswer.ReadVerifiedQuotes(answer));
