@@ -4,6 +4,9 @@ A local document assistant with a React frontend, an ASP.NET Core (.NET 10)
 backend, PostgreSQL for accounts and chat history, Ollama for AI inference,
 and Qdrant for document vectors.
 
+See [PostgreSQL backups](docs/postgres-backup.md) for the Linux backup schedule,
+encrypted storage, and archive verification.
+
 For backend-only startup, health endpoints, request IDs and isolated diagnostics tests,
 see [the backend guide](doc-reader/README.md).
 Compose keeps the backend private by default. For local HTTP tools, opt in with
