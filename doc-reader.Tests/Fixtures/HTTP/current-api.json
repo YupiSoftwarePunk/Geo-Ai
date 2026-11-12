@@ -155,6 +155,45 @@
       }
     },
     {
+      "id": "agent-tools.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/agent-chats/{chatId}/tools/{toolName}",
+      "operationId": "AgentTools_Execute",
+      "request": {
+        "method": "POST",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/tools/calculator",
+        "headers": {
+          "X-Request-ID": "fixture-agent-tools-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "confirmed": true,
+          "arguments": {
+            "operation": "add",
+            "left": 1,
+            "right": 2
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-agent-tools-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-agent-tools-unauthorized"
+        }
+      }
+    },
+    {
       "id": "document-files.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/document-files",
@@ -1548,7 +1587,9 @@
           "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
           "Content-Type": "application/json; charset=utf-8"
         },
-        "body": { "versionFamilyId": null }
+        "body": {
+          "versionFamilyId": null
+        }
       },
       "response": {
         "status": 400,
@@ -1563,7 +1604,11 @@
           "status": 400,
           "code": "validation_failed",
           "requestId": "fixture-documents-admin-invalid-version-family",
-          "errors": { "documentId": [ "Недопустимое значение поля." ] }
+          "errors": {
+            "documentId": [
+              "Недопустимое значение поля."
+            ]
+          }
         }
       }
     },

@@ -31,9 +31,11 @@ internal sealed class OpenAiTextGenerationClient(HttpClient http, int contextLen
             var choices = body.RootElement.GetProperty("choices");
             if (choices.GetArrayLength() != 1) throw InvalidResponse();
             var choice = choices[0]; var message = choice.GetProperty("message");
+            ToolInvocationPolicy.RejectIfRequested(
+                message.TryGetProperty("tool_calls", out var tools) && tools.ValueKind != JsonValueKind.Null &&
+                    (tools.ValueKind != JsonValueKind.Array || tools.GetArrayLength() != 0) ||
+                message.TryGetProperty("function_call", out var function) && function.ValueKind != JsonValueKind.Null);
             if (choice.GetProperty("finish_reason").GetString() != "stop" || message.GetProperty("role").GetString() != "assistant" ||
-                message.TryGetProperty("tool_calls", out var tools) && tools.ValueKind != JsonValueKind.Null && tools.GetArrayLength() != 0 ||
-                message.TryGetProperty("function_call", out var function) && function.ValueKind != JsonValueKind.Null ||
                 message.TryGetProperty("refusal", out var refusal) && refusal.ValueKind != JsonValueKind.Null && !string.IsNullOrEmpty(refusal.GetString())) throw InvalidResponse();
             var answer = message.GetProperty("content").GetString();
             if (string.IsNullOrWhiteSpace(answer)) throw InvalidResponse();

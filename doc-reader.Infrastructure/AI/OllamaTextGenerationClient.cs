@@ -46,7 +46,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
         }, token), token))
         {
             if (response?.Done == true) completed = true;
-            if (response?.Message?.ToolCalls?.Any() == true) throw new InvalidOperationException("External tools are unavailable.");
+            ToolInvocationPolicy.RejectIfRequested(response?.Message?.ToolCalls?.Any() == true);
             if (!string.IsNullOrEmpty(response?.Message?.Content))
             {
                 result.Append(response.Message.Content);

@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<IAgentChatStore, EfAgentChatStore>();
         services.AddScoped<IAccountStore, EfAccountStore>();
         services.AddSingleton<IGenerationAccessValidator, GenerationAccessValidator>();
+        services.AddSingleton<IToolAccessValidator, ToolAccessValidator>();
         services.AddScoped<IUserPasswordHasher, UserPasswordHasher>();
         services.AddServiceHealth(probes, options);
         return services;

@@ -1,0 +1,38 @@
+using System.Text.Json;
+using doc_reader.Api.Errors;
+using doc_reader.Application.Authorization;
+using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.DTO.Validation;
+using doc_reader.Application.Exceptions;
+using doc_reader.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace doc_reader.Api.Controllers;
+
+// The authenticated, CSRF-protected request is the user's explicit action.
+// Model output is never dispatched through this endpoint by the backend.
+[ApiController]
+[Authorize(Policy = Permissions.UseAssignedAgents)]
+[Route("api/agent-chats/{chatId}/tools")]
+public sealed class AgentToolsController(ToolExecutionService tools) : ControllerBase
+{
+    public sealed record ToolRequest(bool Confirmed, JsonElement Arguments);
+    public sealed record ToolResponse(JsonElement Result);
+
+    [HttpPost("{toolName}")]
+    [EndpointSummary("Выполнить подтверждённый пользователем разрешённый инструмент агента")]
+    [ProducesResponseType<ToolResponse>(200)]
+    [ProducesResponseType<ApiErrorResponse>(400)]
+    [ProducesResponseType<ApiErrorResponse>(403)]
+    public async Task<IActionResult> Execute([NotEmptyGuid] Guid chatId, string toolName, ToolRequest request, CancellationToken token)
+    {
+        try
+        {
+            var result = await tools.ExecuteConfirmedAsync(chatId, toolName, request.Arguments, request.Confirmed, token);
+            return Ok(new ToolResponse(result));
+        }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+        catch (ArgumentException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed); }
+    }
+}

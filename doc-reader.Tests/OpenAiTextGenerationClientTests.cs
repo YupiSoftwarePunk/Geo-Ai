@@ -91,11 +91,34 @@ public sealed class OpenAiTextGenerationClientTests
     [InlineData("{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":\"partial\"}}]}")]
     [InlineData("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"\"}}]}")]
     [InlineData("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"answer\",\"tool_calls\":[{}]}}]}")]
+    [InlineData("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"answer\",\"tool_calls\":{}}}]}")]
+    [InlineData("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"answer\",\"function_call\":{\"name\":\"calculator\",\"arguments\":\"{}\"}}}]}")]
+    [InlineData("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"answer\",\"tool_calls\":[{\"function\":{\"name\":\"execute_command\",\"arguments\":\"not-json\"}}]}}]}")]
     public async Task RejectsMalformedEmptyPartialOrToolResponses(string response)
     {
         using var handler = new Handler { Response = response }; using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1/v1/") };
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenAiTextGenerationClient(http, 4096).GenerateAsync("Привет", new("model", 4096), default));
         Assert.DoesNotContain("PROVIDER_SECRET", error.ToString()); Assert.Null(error.InnerException);
+    }
+    [Theory]
+    [InlineData("calculator", "{\"unexpected\":true}")]
+    [InlineData("execute_command", "{\"command\":\"whoami\"}")]
+    [InlineData("send_document", "{}")]
+    [InlineData("change_plc", "{}")]
+    [InlineData("make_payment", "{}")]
+    public async Task RejectsToolCallsBeforeReturningAnyModelContent(string name, string arguments)
+    {
+        var response = JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new
+        {
+            role = "assistant", content = "unsafe model content", tool_calls = new[] { new { function = new { name, arguments } } }
+        } } } });
+        using var handler = new Handler { Response = response };
+        using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1/v1/") };
+        var deltas = new List<string>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new OpenAiTextGenerationClient(http, 4096).ChatAsync(
+            [new("user", "question")], new("model", 4096), default,
+            (delta, _) => { deltas.Add(delta); return Task.CompletedTask; }));
+        Assert.Empty(deltas);
     }
     [Fact]
     public async Task CancellationReleasesRequestAndNextCallSucceeds()
