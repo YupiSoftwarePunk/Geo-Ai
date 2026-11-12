@@ -3,7 +3,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Pan } from "./components/Pan";
 import { Activity, BookOpen, Bot, ClipboardList, Files, MessageSquare, SlidersHorizontal, UserRound, Users } from "lucide-react";
 import { ChatPage } from "./pages/ChatPage";
-import { TutorialPage } from "./pages/TutorialPage";
 import { LoginPage } from "./pages/LoginPage";
 import { AccountPage } from "./pages/AccountPage";
 import { AgentsPage } from "./pages/AgentsPage";
@@ -27,6 +26,8 @@ const adminStatusPath = "/admin/status";
 const AdminSettingsPage = lazy(async () => ({ default: (await import("./pages/AdminSettingsPage")).AdminSettingsPage }));
 const adminSettingsPath = "/admin/settings";
 const agentsPath = "/agents";
+const guidePath = "/guide";
+const TutorialPage = lazy(async () => ({ default: (await import("./pages/TutorialPage")).TutorialPage }));
 const chatRoles: readonly Account["role"][] = ["user", "department_head", "knowledge_admin", "admin"];
 
 function App() {
@@ -176,7 +177,7 @@ function SignedInApp({
     };
     window.addEventListener("popstate", update);
     if (window.location.pathname === "/" || window.location.pathname === "/login") {
-      window.history.replaceState(null, "", "/guide");
+      window.history.replaceState(null, "", guidePath);
       update();
     }
     return () => window.removeEventListener("popstate", update);
@@ -196,7 +197,7 @@ function SignedInApp({
     { path: agentsPath, title: "Агенты", icon: <Bot className="size-10 p-1" />,
       page: <AgentsPage onOpenChat={id => navigate(`${agentsPath}/chats/${encodeURIComponent(id)}`)} />,
       denied: agentsDenied },
-    { path: "/guide", title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: <TutorialPage /> },
+    { path: guidePath, title: "Руководство", icon: <BookOpen className="size-10 p-1" />, page: null },
     { path: adminPath, title: "Аккаунты", icon: <Users className="size-10 p-1" />,
       page: <Suspense fallback={<LoadingState>Загрузка аккаунтов…</LoadingState>}>
         <AccountsPage currentAccountId={account.id} />
@@ -231,10 +232,13 @@ function SignedInApp({
       page: <AccountPage account={account} onLogout={onLogout} /> },
   ];
   const allowedRoutes = routes.filter((route) => !route.denied);
+  const guide = <Suspense fallback={<LoadingState>Загрузка руководства…</LoadingState>}>
+    <TutorialPage role={account.role} screens={allowedRoutes} onNavigate={navigate} />
+  </Suspense>;
   const pages = allowedRoutes.map((route, id) => ({
     id, title: route.title, icon: route.icon, isDetailed: false,
     isSelected: route.path === path || (route.path === agentsPath && !!agentChatId), onClick: () => navigate(route.path),
-    containedPage: route.page,
+    containedPage: route.path === guidePath ? guide : route.page,
   }));
   const activeRoute = routes.find((route) => route.path === path);
   const routeError = agentChatId ? agentsDenied : activeRoute?.denied ?? (activeRoute ? undefined : "Страница не найдена.");
@@ -245,14 +249,14 @@ function SignedInApp({
         <div className="workspace-panel flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {routeError && <section className="p-5">
           <ErrorState message={routeError} />
-          <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
+          <button type="button" className="primary-button" onClick={() => navigate(guidePath)}>На главную</button>
         </section>}
         {agentChatId && !agentsDenied && !sessionPending && <AgentChatPage key={agentChatId} chatId={agentChatId} />}
         {allowedRoutes.filter((route) => [adminAgentsPath, adminDocumentsPath, adminSettingsPath].includes(route.path) ? path === route.path : [adminPath, adminAuditPath, adminStatusPath, agentsPath].includes(route.path)
           ? path === route.path && !sessionPending
           : visited.has(route.path) || route.path === path).map((route) => (
           <div key={route.path} className={"flex min-h-0 min-w-0 flex-1 " + (path !== route.path ? "hidden" : "")}>
-            {route.page}
+            {route.path === guidePath ? guide : route.page}
           </div>
         ))}
         </div>
