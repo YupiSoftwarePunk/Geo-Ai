@@ -24,6 +24,12 @@ internal static class EvidenceModelFixture
                     !document.TryGetProperty("text", out var text) || string.IsNullOrWhiteSpace(text.GetString())) continue;
                 citations.Add(new { chunkId = id.GetString(), quote = text.GetString() });
             }
+            if (system?.Contains("Write a concise factual synthesis", StringComparison.Ordinal) == true)
+            {
+                var first = documents.EnumerateArray().FirstOrDefault();
+                var text = first.ValueKind == JsonValueKind.Object && first.TryGetProperty("text", out var excerpt) ? excerpt.GetString() ?? "" : "";
+                return JsonSerializer.Serialize(new { text, conflict = false, citations });
+            }
             return JsonSerializer.Serialize(new { conflict = false, citations });
         }
         catch (JsonException) { return fallback; }

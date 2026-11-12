@@ -37,6 +37,7 @@ public sealed class HttpFixtureTests
         await Capture(host, "health.ready", "dependencies-healthy", HttpMethod.Get, "/health/ready", "/health/ready");
         await Capture(host, "auth.csrf", "anonymous", HttpMethod.Get, "/api/auth/csrf", "/api/auth/csrf");
         await Capture(host, "chats.unauthorized", "anonymous", HttpMethod.Get, "/api/chats", "/api/chats");
+        await Capture(host, "geological-drafts.unauthorized", "anonymous", HttpMethod.Post, $"/api/agent-chats/{ChatId}/geological-drafts", "/api/agent-chats/{chatId}/geological-drafts", """{"goal":"report","documentIds":["40000000-0000-0000-0000-000000000001"]}""");
         await Capture(host, "agent-tools.unauthorized", "anonymous", HttpMethod.Post, $"/api/agent-chats/{ChatId}/tools/calculator", "/api/agent-chats/{chatId}/tools/{toolName}", """{"confirmed":true,"arguments":{"operation":"add","left":1,"right":2}}""");
         await Capture(host, "agent-profiles.unauthorized", "anonymous", HttpMethod.Post, "/api/admin/agents/profiles/geologist", "/api/admin/agents/profiles/{profile}", """{"model":{"model":"local"},"knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}""");
         await Capture(host, "document-files.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/document-files", "/api/admin/document-files");

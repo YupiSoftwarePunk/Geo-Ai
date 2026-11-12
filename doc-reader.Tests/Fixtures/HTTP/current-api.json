@@ -155,6 +155,43 @@
       }
     },
     {
+      "id": "geological-drafts.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/agent-chats/{chatId}/geological-drafts",
+      "operationId": "GeologicalDrafts_Create",
+      "request": {
+        "method": "POST",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/geological-drafts",
+        "headers": {
+          "X-Request-ID": "fixture-geological-drafts-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "goal": "report",
+          "documentIds": [
+            "40000000-0000-0000-0000-000000000001"
+          ]
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-geological-drafts-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-geological-drafts-unauthorized"
+        }
+      }
+    },
+    {
       "id": "agent-tools.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/agent-chats/{chatId}/tools/{toolName}",

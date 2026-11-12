@@ -19,7 +19,7 @@ public sealed class FixtureEndpointHttpTests
         var count = 0;
         foreach (var path in current["paths"]!.AsObject()) foreach (var method in path.Value!.AsObject())
             { Assert.Contains("| " + method.Key.ToUpperInvariant() + " | `" + path.Key + "` |", reference); count++; }
-        Assert.Equal(87, count);
+        Assert.Equal(88, count);
         var legacy = JsonNode.Parse(await host.Client.GetStringAsync("/openapi/fixtures.json"))!;
         Assert.True(legacy["paths"] is null || legacy["paths"]!.AsObject().Count == 0);
     }
