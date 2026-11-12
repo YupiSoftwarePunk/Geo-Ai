@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text.Json;
+using doc_reader.Application.Contracts;
 
 namespace doc_reader.Application.Services;
 
@@ -10,6 +11,8 @@ public sealed class ToolCatalog
     private readonly FrozenDictionary<string, IToolHandler> handlers;
 
     public ToolCatalog() : this([new CalculatorToolHandler()]) { }
+    public ToolCatalog(SamplingAnalysisService sampling, IAgentMessageStore agents, IAgentDocumentStore documents)
+        : this([new CalculatorToolHandler(), new SamplingAnalysisToolHandler(sampling, agents, documents)]) { }
 
     internal ToolCatalog(IEnumerable<IToolHandler> approvedHandlers)
     {
@@ -30,11 +33,17 @@ public sealed class ToolCatalog
 internal interface IToolHandler
 {
     string Name { get; }
-    JsonElement Execute(JsonElement arguments);
+    Task<JsonElement> ExecuteAsync(JsonElement arguments, ToolExecutionContext context, CancellationToken token);
 }
+
+internal sealed record ToolExecutionContext(Guid UserId, Guid ChatId);
 
 internal sealed class CalculatorToolHandler : IToolHandler
 {
     public string Name => "calculator";
-    public JsonElement Execute(JsonElement arguments) => JsonSerializer.SerializeToElement(CalculatorTool.Calculate(arguments));
+    public Task<JsonElement> ExecuteAsync(JsonElement arguments, ToolExecutionContext context, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(JsonSerializer.SerializeToElement(CalculatorTool.Calculate(arguments)));
+    }
 }

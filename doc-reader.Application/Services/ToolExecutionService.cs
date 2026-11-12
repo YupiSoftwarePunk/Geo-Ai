@@ -18,7 +18,7 @@ public sealed class ToolExecutionService(ICurrentUser currentUser, IToolAccessVa
 
         await access.ValidateAsync(currentUser.UserId, currentUser.SessionId, chatId, toolName, token);
         token.ThrowIfCancellationRequested();
-        var result = handler.Execute(arguments);
+        var result = await handler.ExecuteAsync(arguments, new(currentUser.UserId, chatId), token);
         await access.ValidateAsync(currentUser.UserId, currentUser.SessionId, chatId, toolName, token);
         return result;
     }

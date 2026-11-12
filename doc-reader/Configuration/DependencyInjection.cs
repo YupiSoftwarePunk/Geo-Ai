@@ -57,6 +57,10 @@ public static class DependencyInjection
         builder.Services.AddScoped<KnowledgeSourceService>();
         builder.Services.AddScoped<ProcessingJobService>();
         builder.Services.AddScoped<DocumentCatalogService>();
+        builder.Services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            int.TryParse(builder.Configuration["SAMPLING_ANALYSIS_MAX_ROWS"], out var limit) ? limit : null));
+        builder.Services.AddScoped(provider => new ToolCatalog(provider.GetRequiredService<SamplingAnalysisService>(),
+            provider.GetRequiredService<IAgentMessageStore>(), provider.GetRequiredService<IAgentDocumentStore>()));
         builder.Services.AddScoped<DocumentDownloadService>();
         builder.Services.AddScoped<AuditService>();
         builder.Services.AddScoped<DepartmentService>();

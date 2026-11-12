@@ -95,7 +95,8 @@ public sealed class ToolExecutionServiceTests
     {
         public string Name { get; init; } = "test_tool";
         public int Calls { get; private set; }
-        public JsonElement Execute(JsonElement arguments) { Calls++; return JsonSerializer.SerializeToElement("ok"); }
+        public Task<JsonElement> ExecuteAsync(JsonElement arguments, ToolExecutionContext context, CancellationToken token)
+        { Calls++; return Task.FromResult(JsonSerializer.SerializeToElement("ok")); }
     }
 
     private sealed class User : ICurrentUser

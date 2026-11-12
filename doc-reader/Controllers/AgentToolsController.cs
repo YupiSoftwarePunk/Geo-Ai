@@ -33,6 +33,6 @@ public sealed class AgentToolsController(ToolExecutionService tools) : Controlle
             return Ok(new ToolResponse(result));
         }
         catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
-        catch (ArgumentException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed); }
+        catch (ArgumentException) { return ApiErrors.ToResult(HttpContext, toolName == "sampling_analysis" ? ApiErrors.SamplingValidationFailed : ApiErrors.ValidationFailed); }
     }
 }
