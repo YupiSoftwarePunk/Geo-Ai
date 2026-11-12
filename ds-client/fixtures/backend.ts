@@ -61,6 +61,7 @@ export function fixtureBackend(): Plugin {
         }
         else if (path === '/api/agents' && method === 'GET') id = 'agents.empty';
         else if (path === '/api/admin/audit-events' && method === 'GET') id = 'audit.empty';
+        else if (path === '/api/admin/status' && method === 'GET') id = 'system.status';
         else if (path === '/api/users' && method === 'GET') id = 'users.page-first';
         else if (path === '/api/chats') id = method === 'POST' ? 'chats.create' : mode === 'empty' ? 'chats.page-empty' : 'chats.page-first';
         else if (/^\/api\/chats\/[^/]+\/messages$/.test(path)) {

@@ -1,7 +1,7 @@
 "use client";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pan } from "./components/Pan";
-import { BookOpen, Bot, ClipboardList, Files, MessageSquare, UserRound, Users } from "lucide-react";
+import { Activity, BookOpen, Bot, ClipboardList, Files, MessageSquare, SlidersHorizontal, UserRound, Users } from "lucide-react";
 import { ChatPage } from "./pages/ChatPage";
 import { TutorialPage } from "./pages/TutorialPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -22,6 +22,10 @@ const AdminDocumentsPage = lazy(async () => ({ default: (await import("./pages/A
 const adminDocumentsPath = "/admin/documents";
 const AdminAuditPage = lazy(async () => ({ default: (await import("./pages/AdminAuditPage")).AdminAuditPage }));
 const adminAuditPath = "/admin/audit-events";
+const AdminStatusPage = lazy(async () => ({ default: (await import("./pages/AdminStatusPage")).AdminStatusPage }));
+const adminStatusPath = "/admin/status";
+const AdminSettingsPage = lazy(async () => ({ default: (await import("./pages/AdminSettingsPage")).AdminSettingsPage }));
+const adminSettingsPath = "/admin/settings";
 const agentsPath = "/agents";
 const chatRoles: readonly Account["role"][] = ["user", "department_head", "knowledge_admin", "admin"];
 
@@ -75,7 +79,9 @@ function App() {
       if (currentAccount.current) void checkSession();
     };
     const onNavigation = () => {
-      if ([adminPath, adminAgentsPath, adminDocumentsPath, adminAuditPath].includes(window.location.pathname)) checkSignedInSession();
+      if ([adminPath, adminAgentsPath, adminDocumentsPath, adminAuditPath, adminStatusPath, adminSettingsPath].includes(window.location.pathname)) {
+        checkSignedInSession();
+      }
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") checkSignedInSession();
@@ -211,6 +217,16 @@ function SignedInApp({
         <AdminAuditPage />
       </Suspense>,
       denied: ["admin", "auditor"].includes(account.role) ? undefined : "У вашей роли нет доступа к журналу аудита." },
+    { path: adminStatusPath, title: "Состояние сервисов", icon: <Activity className="size-10 p-1" />,
+      page: <Suspense fallback={<LoadingState>Загрузка панели состояния…</LoadingState>}>
+        <AdminStatusPage />
+      </Suspense>,
+      denied: account.role === "admin" ? undefined : "Доступ разрешён только администратору." },
+    { path: adminSettingsPath, title: "Эксплуатационные лимиты", icon: <SlidersHorizontal className="size-10 p-1" />,
+      page: <AdminSessionGate pending={sessionPending}><Suspense fallback={<LoadingState>Загрузка настроек…</LoadingState>}>
+        <AdminSettingsPage />
+      </Suspense></AdminSessionGate>,
+      denied: account.role === "admin" ? undefined : "Доступ разрешён только администратору." },
     { path: "/account", title: "Мой аккаунт", icon: <UserRound className="size-10 p-1" />,
       page: <AccountPage account={account} onLogout={onLogout} /> },
   ];
@@ -232,7 +248,7 @@ function SignedInApp({
           <button type="button" className="primary-button" onClick={() => navigate("/guide")}>На главную</button>
         </section>}
         {agentChatId && !agentsDenied && !sessionPending && <AgentChatPage key={agentChatId} chatId={agentChatId} />}
-        {allowedRoutes.filter((route) => [adminAgentsPath, adminDocumentsPath].includes(route.path) ? path === route.path : [adminPath, adminAuditPath, agentsPath].includes(route.path)
+        {allowedRoutes.filter((route) => [adminAgentsPath, adminDocumentsPath, adminSettingsPath].includes(route.path) ? path === route.path : [adminPath, adminAuditPath, adminStatusPath, agentsPath].includes(route.path)
           ? path === route.path && !sessionPending
           : visited.has(route.path) || route.path === path).map((route) => (
           <div key={route.path} className={"flex min-h-0 min-w-0 flex-1 " + (path !== route.path ? "hidden" : "")}>
