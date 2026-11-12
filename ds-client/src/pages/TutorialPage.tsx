@@ -41,7 +41,7 @@ export function TutorialPage({ role, screens, onNavigate }: {
         <p className="mt-1 text-sm">Ваша роль — {roleLabels[role]}.</p>
       </div>
     </header>
-    <div className="tutorial-content min-h-0 flex-1 overflow-y-auto">
+    <div className="tutorial-content min-h-0 flex-1 overflow-y-auto" role="region" aria-label="Содержание руководства" tabIndex={0}>
       <div className="mx-auto grid max-w-5xl gap-6">
         {chat && <section aria-labelledby="guide-chat" className="grid gap-3">
           <h3 id="guide-chat" className="text-xl font-semibold">Как пользоваться чатом</h3>

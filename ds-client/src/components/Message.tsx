@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react";
 import { lazy, Suspense, useId, useState } from "react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import type { DocumentSource } from "../api/types";
@@ -8,6 +8,12 @@ import { MessageSources } from "./MessageSources";
 import { LoadingState } from "./AsyncState";
 
 const GeologistReportDraft = lazy(async () => ({ default: (await import("./GeologistReportDraft")).GeologistReportDraft }));
+const scrollableMarkdown: Components = {
+  table: ({ node: _node, ...props }) => <div className="message-table-scroll" role="region" aria-label="Таблица ответа" tabIndex={0}>
+    <table {...props} />
+  </div>,
+  pre: ({ node: _node, ...props }) => <pre {...props} tabIndex={0} aria-label="Блок кода" />,
+};
 
 export interface IMessage {
   source: "AI" | "user";
@@ -50,6 +56,7 @@ export const Message: React.FC<IMessage> = ({
 
   const messageContent = <div className="message-markdown min-w-0 max-w-full">
     <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
+      ...scrollableMarkdown,
       // Model-provided images must not initiate requests to third-party services.
       img: ({ alt }) => <span>{alt || "Изображение"}</span>,
       // Only links in the server's structured source data can open files.

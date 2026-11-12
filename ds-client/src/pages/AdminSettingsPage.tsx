@@ -109,6 +109,11 @@ export function AdminSettingsPage() {
     setFieldErrors(messages);
     if (Object.keys(messages).length > 0) {
       setError("Проверьте значения полей.");
+      const firstInvalid = fields.find(([field]) => messages[field])?.[0];
+      if (firstInvalid) {
+        const input = event.currentTarget.elements.namedItem(firstInvalid);
+        if (input instanceof HTMLInputElement) input.focus();
+      }
       return;
     }
     setError("");
@@ -130,7 +135,7 @@ export function AdminSettingsPage() {
             const message = fieldErrors[field];
             return <div key={field} className="grid gap-1">
               <label htmlFor={id} className="text-sm font-semibold">{label}</label>
-              <input id={id} value={draft[field]} inputMode="numeric" autoComplete="off"
+              <input id={id} name={field} value={draft[field]} inputMode="numeric" autoComplete="off"
                 placeholder="По умолчанию" aria-invalid={!!message}
                 aria-describedby={message ? `${id}-range ${id}-error` : `${id}-range`}
                 className="w-full max-w-sm"

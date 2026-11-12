@@ -105,6 +105,40 @@ show the assertion and step, with a screenshot and a trace of browser actions
 and API traffic. The machine-readable report is `test-results/results.json`.
 Frontend CI uploads the HTML report and test results as `frontend-browser-reports`.
 
+### Browser and keyboard matrix
+
+FE-18 verification on 2026-11-12 used the following Windows headless browsers
+against the local fixtures. The desktop sizes are CSS viewport dimensions.
+
+| Browser | Version | Desktop viewports passed | Supplemental narrow viewport passed |
+| --- | --- | --- | --- |
+| Google Chrome | 157.0.8103.78 | 1024×768, 1366×768, 1920×1080 | 390×844 |
+| Microsoft Edge | 157.0.4341.46 | 1024×768, 1366×768, 1920×1080 | 390×844 |
+| Playwright Firefox | 157.0 | 1024×768, 1366×768, 1920×1080 | 390×844 |
+
+The checks cover keyboard sign-in and error recovery, account creation and
+limits forms, long chat answers, horizontal keyboard scrolling inside tables,
+and versioned source downloads. The narrow check also covers leaving the
+navigation overlay with Escape and Tab.
+
+With Chrome and Edge installed, run from `ds-client`:
+
+```sh
+npx playwright install firefox
+npm run test:e2e:matrix
+```
+
+The matrix writes `playwright-matrix.local/html/index.html` and
+`playwright-matrix.local/results/matrix.json`. The JSON records the launched
+browser version for each case. The [Playwright browser guide](https://playwright.dev/docs/browsers)
+describes the branded Chrome and Edge channels and the patched Firefox build.
+
+The task did not supply an agreed browser list. The 390×844 viewport is a
+supplemental responsive check because mobile support is desirable. Real mobile
+devices, Safari, screen readers, and the deployed backend were outside this
+verification. Firefox may shorten very long downloaded filenames. Source
+access and version checks still apply to those downloads.
+
 Production types derive from the OpenAPI snapshot; `npm run api:generate`
 updates them and the build rejects stale generated output. See
 `contracts/README.md` and `src/api/README.md` for contract maintenance.
