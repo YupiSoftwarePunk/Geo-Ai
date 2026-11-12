@@ -7,7 +7,7 @@ import { ChatConversation } from "./ChatPage";
 
 export function AgentChatPage({ chatId }: { chatId: string }) {
   const [chat, setChat] = useState<AgentChatResponse>();
-  const [samplingEnabled, setSamplingEnabled] = useState(false);
+  const [isGeologist, setIsGeologist] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -19,14 +19,14 @@ export function AgentChatPage({ chatId }: { chatId: string }) {
       setChat(result);
       // The public agent DTO exposes the template's display name. Tool authorization stays on the server.
       const agent = await agentsApi.getAgent(result.agentId, signal).catch(() => undefined);
-      if (!controller.signal.aborted) setSamplingEnabled(agent?.status === "active" && agent.name.trim() === "Геолог");
+      if (!controller.signal.aborted) setIsGeologist(agent?.status === "active" && agent.name.trim() === "Геолог");
     }).catch(error => {
       if (!controller.signal.aborted) setError(apiErrorText(error));
     });
     return () => controller.abort();
   }, [attempt, chatId]);
 
-  if (chat) return <ChatConversation initialChat={chat} samplingEnabled={samplingEnabled} />;
+  if (chat) return <ChatConversation initialChat={chat} isGeologist={isGeologist} />;
   return <div className="p-5">
     {error ? <ErrorState message={error} onRetry={() => {
       setError("");

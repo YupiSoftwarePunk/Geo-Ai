@@ -97,13 +97,13 @@ export const ChatPage = () => {
   </div>;
 };
 
-export const ChatConversation = ({ initialChat, historyTitle, historyBusy = false, onActivity, onHistoryChanged, samplingEnabled = false }: {
+export const ChatConversation = ({ initialChat, historyTitle, historyBusy = false, onActivity, onHistoryChanged, isGeologist = false }: {
   initialChat?: ChatSummaryResponse | AgentChatResponse | null;
   historyTitle?: { id: string; title: string };
   historyBusy?: boolean;
   onActivity?: (activity: { chatId: string | undefined; hasDraft: boolean; busy: boolean; unavailable: boolean }) => void;
   onHistoryChanged?: () => void;
-  samplingEnabled?: boolean;
+  isGeologist?: boolean;
 }) => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
   const [chatId, setChatId] = useState<string | undefined>(initialChat?.id);
@@ -378,7 +378,7 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
       >
         {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
         {unavailable && <p role="status">Диалог удалён или недоступен. Выберите другой диалог в истории.</p>}
-        {samplingEnabled && chatId && !unavailable && <Suspense fallback={<LoadingState>Загрузка анализа таблиц…</LoadingState>}>
+        {isGeologist && chatId && !unavailable && <Suspense fallback={<LoadingState>Загрузка анализа таблиц…</LoadingState>}>
           <SamplingAnalysisPanel chatId={chatId}
           disabled={loading || loadingOlder || messageBeingSent || needsRefresh} onBusyChange={setRunningAnalysis}
           onCompleted={assistantId => {
@@ -461,6 +461,8 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
             documentsSearched={message.documentsSearched}
             documentLinks={message.documentLinks}
             showEvidence={message.status === "completed"}
+            canReviewReport={isGeologist && message.role === "assistant" && message.status === "completed"
+              && message.id !== analysisMessageId && !!message.content.trim()}
           />
         ))}
         {(messageBeingSent || (needsRefresh && sendingPrompt)) && (
@@ -477,7 +479,8 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
             usedDocuments={unconfirmedReply.usedDocuments}
             sources={unconfirmedReply.sources}
             documentsSearched={unconfirmedReply.documentsSearched}
-            documentLinks={unconfirmedReply.documentLinks} showEvidence={unconfirmedReply.status === "completed"} />
+            documentLinks={unconfirmedReply.documentLinks} showEvidence={unconfirmedReply.status === "completed"}
+            canReviewReport={isGeologist && unconfirmedReply.status === "completed" && !!unconfirmedReply.content.trim()} />
         )}
         {streamingReply && (
           <Message

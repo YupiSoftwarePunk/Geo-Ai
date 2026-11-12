@@ -68,18 +68,19 @@ function SourceCard({ source, link }: { source: DocumentSource; link: ReturnType
   </li>;
 }
 
-export function MessageSources({ links, names, usedDocuments, documentsSearched }: {
+export function MessageSources({ links, names, usedDocuments, documentsSearched, initiallyOpen = false }: {
   links: DocumentSource[];
   names: string[];
   usedDocuments: boolean;
   documentsSearched: number;
+  initiallyOpen?: boolean;
 }) {
   const searched = usedDocuments || documentsSearched > 0;
   const downloads = links.map(source => ({ source, link: documentDownload(source) }));
   const hasConflict = downloads.some(({ link }) => link.state === "conflict");
   return <div className="border-t border-(--input-border) pt-2 text-xs">
     {links.length === 0 && <p>Нет подтверждённых ссылок на документы.</p>}
-    {(links.length > 0 || names.length > 0 || searched) && <details>
+    {(links.length > 0 || names.length > 0 || searched) && <details open={initiallyOpen}>
       <summary className="cursor-pointer select-none">
         Источники и ограничения{links.length > 0 && ` (${links.length})`}
         {hasConflict && <span className="font-semibold text-red-700"> · Конфликт версий</span>}
