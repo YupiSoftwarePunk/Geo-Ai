@@ -86,14 +86,25 @@ proof that planned routes exist. Planned contracts are not wired into the UI.
 
 ## Browser checks
 
+Install the locked dependencies with `npm ci` and install Chromium once.
+Run the suite from `ds-client` with `npm run test:e2e`.
+
 ```sh
 npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright starts an isolated fixture server on port 5175 and checks success,
-API failure/request IDs, empty state, route history, admin guard, login/CSRF,
-logout, expired sessions and non-JSON retry. No database or model is required.
+Playwright starts an isolated fixture server on port 5175. The suite uses
+checked-in BE-02 responses and scenario-specific fixtures for sign-in, agent
+selection, chat history, sources, Geologist tools and drafts, and administrative
+operations. It covers model failure, empty responses, access denial and recovery.
+The suite requires no database, model service or production credentials.
+
+Open the HTML report with `npx playwright show-report`. Failed browser tests
+show the assertion and step, with a screenshot and a trace of browser actions
+and API traffic. The machine-readable report is `test-results/results.json`.
+Frontend CI uploads the HTML report and test results as `frontend-browser-reports`.
+
 Production types derive from the OpenAPI snapshot; `npm run api:generate`
 updates them and the build rejects stale generated output. See
 `contracts/README.md` and `src/api/README.md` for contract maintenance.
