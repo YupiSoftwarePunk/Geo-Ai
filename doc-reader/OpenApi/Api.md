@@ -79,6 +79,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | DELETE | `/api/admin/knowledge-sources/{sourceId}` | — | 204 без тела |
 | GET | `/api/admin/agents` | — | 200 AgentConfigurationResponse[] |
 | POST | `/api/admin/agents` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 201 AgentConfigurationResponse |
+| POST | `/api/admin/agents/profiles/{profile}` | `{"model":{"model":"local"},"knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}` | 201 черновик AgentConfigurationResponse; profile = general или geologist |
 | GET | `/api/admin/agents/{agentId}` | — | 200 AgentConfigurationResponse |
 | PUT | `/api/admin/agents/{agentId}` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 200 AgentConfigurationResponse |
 | DELETE | `/api/admin/agents/{agentId}` | — | 204 JSON |

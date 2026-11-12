@@ -17,6 +17,24 @@ namespace doc_reader.Api.Controllers;
 [ApiController, Authorize(Policy = Permissions.ManageAgents), Route("api/admin/agents")]
 public sealed class AdminAgentsController(AgentConfigurationService agents, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
 {
+    public sealed record CreateProfileRequest(AgentModelSettings Model, IReadOnlyList<Guid> KnowledgeSourceIds, AccessPolicy Access);
+
+    [HttpPost("profiles/{profile}")]
+    [EndpointSummary("Создать черновик агента из профиля с явно указанными источниками и назначениями")]
+    [ProducesResponseType<AgentConfigurationResponse>(201)]
+    [ProducesResponseType<ApiErrorResponse>(400)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> CreateProfile(string profile, CreateProfileRequest request, CancellationToken token)
+    {
+        if (request.Model is null || request.KnowledgeSourceIds is null || request.Access is null)
+            return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed);
+        SaveAgentRequest configuration;
+        try { configuration = AgentProfileTemplates.Create(profile, request.Model, request.KnowledgeSourceIds, request.Access); }
+        catch (ArgumentException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed); }
+        var version = await agents.SaveAsync(currentUser.UserId, null, configuration, HttpContext.TraceIdentifier, token);
+        return CreatedAtAction(nameof(Get), new { agentId = version.AgentId }, AgentConfigurationService.ToConfiguration(version));
+    }
+
     [HttpPut("{agentId}/access")]
     [EndpointSummary("Заменить назначения пользователей и групп агенту")]
     [ProducesResponseType<AccessPolicy>(200)]

@@ -22,6 +22,51 @@ public sealed class PostgresAgentAdministrationHttpTests
     [PostgreSqlFact] public Task RealCrudIgnoresDisabledFixtureMode() => VerifyAsync(false);
     [PostgreSqlFact] public Task RealCrudIgnoresEnabledFixtureMode() => VerifyAsync(true);
 
+    [PostgreSqlFact]
+    public async Task ProfilesCreateAuditedDraftsWithExplicitDifferentSourcesAndSharedModel()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var admin = User("admin"); var reader = User("user");
+        Guid generalSource, geologySource;
+        await using (var database = isolated.CreateContext())
+        {
+            await database.Database.MigrateAsync(); database.Users.AddRange(admin, reader); await database.SaveChangesAsync();
+            var sources = new doc_reader.Application.Services.KnowledgeSourceService(new EfKnowledgeSourceStore(database));
+            generalSource = (await sources.SaveAsync(admin.Id, null, "general", "", true, [], [], "profile-seed", default)).Id;
+            geologySource = (await sources.SaveAsync(admin.Id, null, "geology", "", true, [], [], "profile-seed", default)).Id;
+        }
+        await using var host = await Host.StartAsync(configureServices: services =>
+        {
+            services.AddScoped(_ => isolated.CreateContext());
+            services.AddScoped<IAccountStore, EfAccountStore>();
+            services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
+            services.AddScoped<IAgentChatStore, EfAgentChatStore>();
+            services.AddScoped<IChatStore, EfChatStore>();
+        });
+        using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", JsonSerializer.Serialize(new { username = admin.Username, password = "AGENT_ADMIN_TEST_PASSWORD" })))
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        async Task<AgentConfigurationResponse> Create(string profile, Guid source)
+        {
+            var body = JsonSerializer.Serialize(new { model = new { model = "shared-local" }, knowledgeSourceIds = new[] { source }, access = new { userIds = new[] { reader.Id }, groupIds = Array.Empty<Guid>() } });
+            using var response = await host.SendAsync(HttpMethod.Post, "/api/admin/agents/profiles/" + profile, body);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<AgentConfigurationResponse>())!;
+        }
+        var general = await Create("general", generalSource);
+        var geologist = await Create("geologist", geologySource);
+        Assert.NotEqual(general.Id, geologist.Id);
+        Assert.Equal(AgentStatus.Draft, general.Status); Assert.Equal(AgentStatus.Draft, geologist.Status);
+        Assert.Equal("1", general.InstructionsVersion); Assert.Equal("1", geologist.InstructionsVersion);
+        Assert.Equal(admin.Id, general.UpdatedByUserId); Assert.Equal(admin.Id, geologist.UpdatedByUserId);
+        Assert.Equal("shared-local", general.Model.Model); Assert.Equal(general.Model, geologist.Model);
+        Assert.Equal(new[] { generalSource }, general.KnowledgeSourceIds);
+        Assert.Equal(new[] { geologySource }, geologist.KnowledgeSourceIds);
+        Assert.Contains("координаты", geologist.SystemInstructions);
+        await using var check = isolated.CreateContext();
+        Assert.Equal(2, await check.AuditEvents.CountAsync(entry => entry.EntityType == "agent" && entry.ActorUserId == admin.Id));
+        Assert.Equal(2, await check.AgentVersions.CountAsync(version => version.AgentId == general.Id || version.AgentId == geologist.Id));
+    }
+
     private static async Task VerifyAsync(bool fixtures)
     {
         await using var isolated = await Database.CreateAsync();

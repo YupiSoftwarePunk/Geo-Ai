@@ -194,6 +194,47 @@
       }
     },
     {
+      "id": "agent-profiles.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/profiles/{profile}",
+      "operationId": "AdminAgents_CreateProfile",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/agents/profiles/geologist",
+        "headers": {
+          "X-Request-ID": "fixture-agent-profiles-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "model": {
+            "model": "local"
+          },
+          "knowledgeSourceIds": [],
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-agent-profiles-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-agent-profiles-unauthorized"
+        }
+      }
+    },
+    {
       "id": "document-files.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/document-files",
