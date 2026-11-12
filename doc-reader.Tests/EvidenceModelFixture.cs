@@ -8,6 +8,9 @@ internal static class EvidenceModelFixture
     internal static string Respond(JsonElement messages, string fallback)
     {
         if (messages.GetArrayLength() == 0) return fallback;
+        var system = messages[0].GetProperty("content").GetString();
+        if (system?.Contains("Assess whether the selected verbatim quotes", StringComparison.Ordinal) == true)
+            return "{\"supported\":true}";
         var content = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString();
         if (string.IsNullOrWhiteSpace(content)) return fallback;
         try

@@ -197,7 +197,7 @@ public sealed class ConversationContextTests
 
     internal sealed class Model : HttpMessageHandler
     {
-        internal string? Generation, LastEmbedding, ResponseOverride;
+        internal string? Generation, LastEmbedding, ResponseOverride, RelevanceOverride;
         internal int GenerationCalls, EmbedCalls;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -212,7 +212,10 @@ public sealed class ConversationContextTests
             Generation = text; GenerationCalls++;
             if (request.RequestUri.AbsolutePath == "/api/generate") return Json("""{"response":"ответ","done":true}""");
             using var generation = JsonDocument.Parse(text);
-            var answer = ResponseOverride ?? EvidenceModelFixture.Respond(generation.RootElement.GetProperty("messages"), "ответ");
+            var messages = generation.RootElement.GetProperty("messages");
+            var system = messages[0].GetProperty("content").GetString();
+            var answer = RelevanceOverride is not null && system?.Contains("Assess whether the selected verbatim quotes", StringComparison.Ordinal) == true
+                ? RelevanceOverride : ResponseOverride ?? EvidenceModelFixture.Respond(messages, "ответ");
             return Json(request.RequestUri.AbsolutePath.StartsWith("/v1/")
                 ? JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { role = "assistant", content = answer } } } })
                 : JsonSerializer.Serialize(new { message = new { role = "assistant", content = answer }, done = true }));

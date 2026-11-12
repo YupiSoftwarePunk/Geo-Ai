@@ -51,4 +51,34 @@ public sealed class GeologicalEvidenceGuardTests
         Assert.Equal(GeologicalEvidenceGuard.Ambiguous,
             GeologicalEvidenceGuard.Check("Какое содержание металла?", [(Chunk, "Содержание: 2 г/т\nСодержание: 2 %")], [Reference()]));
     }
+
+    [Theory]
+    [InlineData("Запасы: 10 т\nЗапасы: 10 ft")]
+    [InlineData("Запасы: 10 м3\nЗапасы: 10 кг")]
+    [InlineData("Содержание: 2 g/t\nСодержание: 2 %")]
+    [InlineData("Запасы: 10 т\nЗапасы: 20 тонн")]
+    public void HeterogeneousMeasurementsRequireClarification(string text)
+    {
+        var question = text.StartsWith("Содержание") ? "Каково содержание?" : "Каковы запасы?";
+        Assert.Equal(GeologicalEvidenceGuard.Ambiguous, GeologicalEvidenceGuard.Check(question, [(Chunk, text)], [Reference()]));
+    }
+
+    [Theory]
+    [InlineData("Запасы месторождения Альфа за 2023 год?", "Месторождение Бета, 2023: запасы 10 т")]
+    [InlineData("Запасы месторождения Альфа за 2023 год?", "Месторождение Альфа, 2022: запасы 10 т")]
+    [InlineData("Запасы месторождения Альфа за 2023 год?", "Месторождение Альфа, 2023\nЗапасы 10 т")]
+    [InlineData("Запасы на этапе 2?", "На этапе 1 запасы 10 т")]
+    [InlineData("Запасы золота?", "Запасы меди: 10 т")]
+    [InlineData("Запасы за прошлый год?", "Запасы 2023: 10 т")]
+    [InlineData("Каковы запасы в интервале 100–200 м?", "В интервале 200–300 м запасы 10 т")]
+    public void MissingRequestedEntityPeriodOrIntervalFailsClosed(string question, string text)
+    {
+        Assert.Equal(GeologicalEvidenceGuard.Insufficient, GeologicalEvidenceGuard.Check(question, [(Chunk, text)], [Reference()]));
+    }
+
+    [Fact]
+    public void EquivalentAliasesDoNotCreateConflict()
+    {
+        Assert.Null(GeologicalEvidenceGuard.Check("Каковы запасы?", [(Chunk, "Запасы: 10 т\nЗапасы: 10 тонн")], [Reference()]));
+    }
 }

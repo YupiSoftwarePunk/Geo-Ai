@@ -16,6 +16,9 @@ using doc_reader.Infrastructure.Documents;
 using doc_reader.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Qdrant.Client;
+using Qdrant.Client.Grpc;
+using Document = doc_reader.Domain.Entities.Document;
 using Xunit;
 using Database = doc_reader.Tests.PostgresIdentityMigrationTests.IsolatedDatabase;
 using Host = doc_reader.Tests.ApiErrorHttpTests.TestHost;
@@ -35,6 +38,69 @@ public sealed class PostgresAgentMessageTests
     [PostgreSqlFact] public Task GeneralProfileCannotBypassGrounding() => VerifyAsync("user", grounded: true, profile: "general");
     [PostgreSqlFact] public Task GeologistProfileCannotBypassGrounding() => VerifyAsync("user", grounded: true, profile: "geologist");
     [PostgreSqlFact] public Task GroundedAgentRequestsClarificationForConflictingReserves() => VerifyAsync("user", grounded: true, domainConflict: true);
+
+    [PostgreSqlFact]
+    public async Task AgentCorporaRemainMutuallyIsolatedInDatabaseAndVectorFilters()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var actor = User("corpus-actor", "user"); var publisher = User("corpus-publisher", "admin");
+        Guid generalSource, geologySource;
+        await using (var database = isolated.CreateContext())
+        {
+            await database.Database.MigrateAsync(); database.Users.AddRange(actor, publisher); await database.SaveChangesAsync();
+            var sources = new KnowledgeSourceService(new EfKnowledgeSourceStore(database));
+            generalSource = (await sources.SaveAsync(publisher.Id, null, "general-only", "", true, [], [], "corpus-test", default)).Id;
+            geologySource = (await sources.SaveAsync(publisher.Id, null, "geology-only", "", true, [], [], "corpus-test", default)).Id;
+        }
+        var template = PostgresAgentConfigurationTests.Request([actor.Id], [], [generalSource]);
+        AgentVersion general, geologist;
+        await using (var database = isolated.CreateContext())
+        {
+            var service = new AgentConfigurationService(new EfAgentConfigurationStore(database));
+            general = await service.SaveAsync(publisher.Id, null, AgentProfileTemplates.Create("general", template.Model, [generalSource], template.Access) with { Status = AgentStatus.Active }, "corpus", default);
+            geologist = await service.SaveAsync(publisher.Id, null, AgentProfileTemplates.Create("geologist", template.Model, [geologySource], template.Access) with { Status = AgentStatus.Active }, "corpus", default);
+            database.Documents.AddRange(
+                new Document { OwnerId = publisher.Id, RelativePath = "general.txt", ContentHash = new string('a', 64), Users = [new() { UserId = actor.Id }], KnowledgeSources = [new() { KnowledgeSourceId = generalSource }] },
+                new Document { OwnerId = publisher.Id, RelativePath = "geology.txt", ContentHash = new string('b', 64), Users = [new() { UserId = actor.Id }], KnowledgeSources = [new() { KnowledgeSourceId = geologySource }] });
+            await database.SaveChangesAsync();
+        }
+        await using (var database = isolated.CreateContext())
+        {
+            var store = new EfAgentDocumentStore(database);
+            var generalDoc = Assert.Single(await store.ReadableAsync(actor.Id, general.Id, default));
+            var geologyDoc = Assert.Single(await store.ReadableAsync(actor.Id, geologist.Id, default));
+            Assert.Equal("general.txt", generalDoc.RelativePath); Assert.Equal("geology.txt", geologyDoc.RelativePath);
+            await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ResourceAccessDeniedException>(() => store.EnsureReadableAsync(actor.Id, general.Id, [geologyDoc.Id], default));
+            await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ResourceAccessDeniedException>(() => store.EnsureReadableAsync(actor.Id, geologist.Id, [generalDoc.Id], default));
+            var options = BackendOptions.Read(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Path.GetTempPath());
+            using var model = new ConversationContextTests.Model();
+            var pipeline = new RagPipeline(options, model);
+            SourceDocument Source(Document doc) => new(doc.RelativePath, "", doc.Id, doc.ContentHash, doc.AccessVersion, actor.Id);
+            var generalKey = pipeline.IndexKey(Source(generalDoc)); var geologyKey = pipeline.IndexKey(Source(geologyDoc));
+            var generalFilter = pipeline.ScopeFilter([Source(generalDoc)]); var geologyFilter = pipeline.ScopeFilter([Source(geologyDoc)]);
+            Assert.Equal(generalKey, Assert.Single(generalFilter.Should).Field.Match.Keyword);
+            Assert.Equal(geologyKey, Assert.Single(geologyFilter.Should).Field.Match.Keyword);
+            Assert.NotEqual(generalKey, geologyKey);
+            var port = int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")!);
+            var collection = "agent-profile-isolation-" + Guid.NewGuid().ToString("N");
+            using var vectors = new QdrantClient("127.0.0.1", port);
+            try
+            {
+                await vectors.CreateCollectionAsync(collection, new VectorParams { Size = 4, Distance = Distance.Cosine });
+                PointStruct Point(string key, string text) => new() { Id = new PointId { Uuid = Guid.NewGuid().ToString() },
+                    Vectors = new float[] { 1, 0, 0, 0 }, Payload = { ["document_key"] = key, ["text"] = text } };
+                await vectors.UpsertAsync(collection, [Point(generalKey, "GENERAL_EXCLUSIVE"), Point(geologyKey, "GEOLOGY_EXCLUSIVE")], wait: true);
+                var generalHits = await vectors.QueryAsync(collection, new float[] { 1, 0, 0, 0 }, filter: generalFilter, limit: 10, payloadSelector: true);
+                var geologyHits = await vectors.QueryAsync(collection, new float[] { 1, 0, 0, 0 }, filter: geologyFilter, limit: 10, payloadSelector: true);
+                Assert.Equal("GENERAL_EXCLUSIVE", Assert.Single(generalHits).Payload["text"].StringValue);
+                Assert.Equal("GEOLOGY_EXCLUSIVE", Assert.Single(geologyHits).Payload["text"].StringValue);
+            }
+            finally
+            {
+                if (await vectors.CollectionExistsAsync(collection)) await vectors.DeleteCollectionAsync(collection);
+            }
+        }
+    }
 
     [PostgreSqlFact]
     public async Task CalculatorUsesRealDatabaseAssignmentsAndObservesRevocationBeforeValidation()
