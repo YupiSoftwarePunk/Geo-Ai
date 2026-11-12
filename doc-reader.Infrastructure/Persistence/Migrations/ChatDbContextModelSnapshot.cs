@@ -1120,6 +1120,32 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("agent_grounding_policies", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentSamplingContext", b =>
+                {
+                    b.Property<Guid>("ChatId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExtractionKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("ChatId");
+
+                    b.HasIndex("DocumentId");
+
+                    b.ToTable("agent_sampling_contexts", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AgentDepartment", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Agent", null)
@@ -1534,6 +1560,21 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.HasOne("doc_reader.Domain.Entities.Agent", null)
                         .WithMany()
                         .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentSamplingContext", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Chat", null)
+                        .WithMany()
+                        .HasForeignKey("ChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

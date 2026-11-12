@@ -95,6 +95,27 @@ public sealed class ConversationContextTests
     }
 
     [Fact]
+    public async Task ConfirmedSamplingResultBypassesRetrievalAndRejectsAlteredModelNumbers()
+    {
+        var analysis = new doc_reader.Application.Services.SamplingTableAnalyzer().Analyze(
+            SamplingTableAnalyzerTests.Snapshot(), SamplingTableAnalyzerTests.Request());
+        var data = JsonSerializer.SerializeToElement(analysis, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        using var model = new Model { ResponseOverride = "{\"difference\":999}" };
+        var pipeline = new RagPipeline(Options(false), model, new Scope());
+        var source = new SourceDocument("samples.xlsx", "", analysis.Criteria.DocumentId, analysis.Criteria.ContentHash);
+        var answer = await pipeline.AnswerForAgentAsync(new("local", "rules", "text", 16000, 0, 512, SamplingResult: data),
+            "Покажи расчёт", [], true, [source], _ => Task.CompletedTask, default);
+        Assert.True(answer.UsedDocuments);
+        Assert.Contains("\"difference\": 7", answer.Answer);
+        Assert.DoesNotContain("999", answer.Answer);
+        Assert.Equal(0, model.EmbedCalls);
+        using var request = JsonDocument.Parse(model.Generation!);
+        var prompt = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        using var user = JsonDocument.Parse(prompt);
+        Assert.Equal(7m, user.RootElement.GetProperty("confirmedSamplingAnalysis").GetProperty("comparison").GetProperty("difference").GetDecimal());
+    }
+
+    [Fact]
     public void LongDocumentsDoNotStarveTheLatestFollowUpExchange()
     {
         var result = ConversationContextBuilder.Build("rules", "поясни это", [new("user", "что за порода?"), new("assistant", "гранит")],

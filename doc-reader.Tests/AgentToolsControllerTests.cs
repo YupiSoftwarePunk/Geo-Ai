@@ -31,7 +31,7 @@ public sealed class AgentToolsControllerTests
         Assert.Equal(StatusCodes.Status403Forbidden, response.StatusCode);
     }
 
-    private static AgentToolsController Controller(Access access) => new(new ToolExecutionService(new User(), access))
+    private static AgentToolsController Controller(Access access) => new(new ToolExecutionService(new User(), access), null!)
     { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 
     private sealed class User : ICurrentUser

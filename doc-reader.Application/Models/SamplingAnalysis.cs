@@ -25,4 +25,7 @@ public sealed record SamplingAnalysisResult(string Method, IReadOnlyList<string>
     string GroupValue, IReadOnlyList<SamplingCellReference> GroupCells,
     string IntervalUnit, string ValueUnit, string NumberFormat, int MaxRows, decimal? AnomalyMinimum, decimal? AnomalyMaximum, IReadOnlyList<SamplingGap> Gaps,
     IReadOnlyList<SamplingMissingValue> MissingValues, IReadOnlyList<SamplingAnomaly> Anomalies, IReadOnlyList<SamplingSequenceBreak> SequenceBreaks,
-    SamplingComparison? Comparison);
+    SamplingComparison? Comparison)
+{
+    public string? ExtractionKey { get; init; }
+}

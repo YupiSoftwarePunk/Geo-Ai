@@ -5,6 +5,8 @@ using doc_reader.Application.Services;
 using doc_reader.Domain.Entities;
 using doc_reader.Infrastructure.Authentication;
 using doc_reader.Infrastructure.Persistence;
+using doc_reader.Infrastructure.AI;
+using doc_reader.Infrastructure.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
@@ -54,8 +56,10 @@ public sealed class PostgresSamplingAnalysisTests
         {
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>();
-            services.AddScoped<IAgentMessageStore, EfAgentMessageStore>(); services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
+            services.AddScoped<IAgentMessageStore, EfAgentMessageStore>(); services.AddScoped<ISamplingContextStore, EfSamplingContextStore>(); services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();
+            services.AddSingleton<IAgentAnswerGenerator>(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>(),
+                new ConversationContextTests.Model { ResponseOverride = "untrusted model text 999" }, provider.GetRequiredService<IDocumentScopeValidator>()));
             services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 3));
         });
         using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"sampling-user","password":"SYNTHETIC_SAMPLING_PASSWORD"}"""))
@@ -67,6 +71,19 @@ public sealed class PostgresSamplingAnalysisTests
             Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
             using var payload = JsonDocument.Parse(await ok.Content.ReadAsStringAsync());
             Assert.Equal(7m, payload.RootElement.GetProperty("result").GetProperty("comparison").GetProperty("difference").GetDecimal());
+            var assistant = payload.RootElement.GetProperty("assistantMessage").GetProperty("content").GetString();
+            Assert.NotNull(assistant);
+            Assert.Contains("\"difference\": 7", assistant);
+            Assert.DoesNotContain("999", assistant);
+        }
+        await using (var database = isolated.CreateContext())
+        {
+            var stored = await new EfSamplingContextStore(database).ReadAsync(reader.Id, chat.Id, default);
+            Assert.NotNull(stored);
+            Assert.Equal(document.Id, stored.DocumentId);
+            Assert.Equal(SamplingTableAnalyzerTests.Hash, stored.ContentHash);
+            Assert.Equal(7m, stored.Result.GetProperty("comparison").GetProperty("difference").GetDecimal());
+            Assert.Null(await new EfSamplingContextStore(database).ReadAsync(owner.Id, chat.Id, default));
         }
         using (var invalidUnit = await host.SendAsync(HttpMethod.Post, path, Body(SamplingTableAnalyzerTests.Request() with { ValueUnit = "г/т" })))
         {

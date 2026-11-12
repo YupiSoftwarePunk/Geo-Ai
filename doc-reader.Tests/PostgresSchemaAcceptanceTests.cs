@@ -26,7 +26,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await using var database = isolated.CreateContext();
         Assert.Empty(await database.Database.GetAppliedMigrationsAsync());
         await ApplyPublishedSqlTwiceAsync(database);
-        Assert.Equal(21, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(22, (await database.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal(5, await database.Roles.CountAsync());
         await VerifyAsync(database, await CaptureAsync(database));
     }
@@ -140,7 +140,7 @@ public sealed class PostgresSchemaAcceptanceTests
         await LegacyDocuments.InsertAsync(database, document);
         await LegacyChatMessages.InsertAsync(database, messages);
         await database.Roles.Where(role => role.Id == "user").ExecuteUpdateAsync(setters => setters.SetProperty(role => role.Description, "Сохранить изменённый справочник"));
-        var legacyTables = Tables(database).Except(["agent_grounding_policies", "system_settings", "chat_message_requests", "processing_jobs", "processing_job_refreshes", "audit_user_access", "audit_group_access",
+        var legacyTables = Tables(database).Except(["agent_sampling_contexts", "agent_grounding_policies", "system_settings", "chat_message_requests", "processing_jobs", "processing_job_refreshes", "audit_user_access", "audit_group_access",
             "departments", "user_departments", "agent_departments", "knowledge_source_departments", "document_departments",
             "department_shared_agents", "department_shared_sources", "department_shared_documents"]).ToArray();
         var before = await DataDigestAsync(database, legacyTables, legacyShape: true);
@@ -190,7 +190,7 @@ public sealed class PostgresSchemaAcceptanceTests
             new ChatMessageRequest { ChatId = bound.Id, Key = Guid.NewGuid(), BodyHash = key, Status = MessageRequestStatus.Failed, Failure = MessageRequestFailure.DeadlineExceeded, CreatedAtUtc = Stamp });
         await database.SaveChangesAsync();
         await new EfSystemAdministrationStore(database).SaveAsync(admin.Id, new SaveSystemSettingsRequest(1048576, 600, 2), "acceptance-settings", default);
-        Assert.Equal(21, (await database.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(22, (await database.Database.GetAppliedMigrationsAsync()).Count());
         return await CaptureAsync(database);
     }
 

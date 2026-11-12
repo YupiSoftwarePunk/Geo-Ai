@@ -2,6 +2,7 @@ using System.Text.Json;
 using doc_reader.Api.Errors;
 using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Errors;
+using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Validation;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
@@ -15,10 +16,10 @@ namespace doc_reader.Api.Controllers;
 [ApiController]
 [Authorize(Policy = Permissions.UseAssignedAgents)]
 [Route("api/agent-chats/{chatId}/tools")]
-public sealed class AgentToolsController(ToolExecutionService tools) : ControllerBase
+public sealed class AgentToolsController(ToolExecutionService tools, AgentMessageService messages) : ControllerBase
 {
     public sealed record ToolRequest(bool Confirmed, JsonElement Arguments);
-    public sealed record ToolResponse(JsonElement Result);
+    public sealed record ToolResponse(JsonElement Result, ChatMessageResponse? AssistantMessage = null);
 
     [HttpPost("{toolName}")]
     [EndpointSummary("Выполнить подтверждённый пользователем разрешённый инструмент агента")]
@@ -30,6 +31,12 @@ public sealed class AgentToolsController(ToolExecutionService tools) : Controlle
         try
         {
             var result = await tools.ExecuteConfirmedAsync(chatId, toolName, request.Arguments, request.Confirmed, token);
+            if (toolName == "sampling_analysis")
+            {
+                var answer = await messages.SendSamplingResultAsync(chatId, "Представь результат подтверждённого анализа таблицы опробования и его ограничения.", result, token);
+                if (answer is null) throw new ResourceAccessDeniedException();
+                return Ok(new ToolResponse(result, answer));
+            }
             return Ok(new ToolResponse(result));
         }
         catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }

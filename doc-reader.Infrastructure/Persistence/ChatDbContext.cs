@@ -58,6 +58,15 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
         });
         MessageRequestSchema.Configure(modelBuilder);
         AgentSchema.Configure(modelBuilder);
+        modelBuilder.Entity<AgentSamplingContext>(entity =>
+        {
+            entity.ToTable("agent_sampling_contexts");
+            entity.HasKey(item => item.ChatId);
+            entity.Property(item => item.ContentHash).HasColumnType("text").IsRequired();
+            entity.Property(item => item.Result).HasColumnType("jsonb").IsRequired();
+            entity.HasOne<Chat>().WithMany().HasForeignKey(item => item.ChatId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Document>().WithMany().HasForeignKey(item => item.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
         ProcessingJobSchema.Configure(modelBuilder);
         DepartmentSchema.Configure(modelBuilder);
         var allowedRoles = "IN (" + string.Join(", ", SystemRoles.All.Select(role => "'" + role + "'")) + ")";

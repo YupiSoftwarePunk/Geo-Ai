@@ -32,7 +32,7 @@ public sealed class SamplingAnalysisService(IDocumentCatalogStore store, int? ma
         var tables = raw.Tables.Select(table => new ExtractedSpreadsheetTable(table.Id, table.SheetName,
             table.Rows.Select(row => new SpreadsheetRow(row.Number, row.Cells)), table.Columns, table.Delimiter)).ToArray();
         var snapshot = new SpreadsheetExtractionResult(raw.Source, raw.ExtractorVersion, tables, raw.Diagnostics);
-        var result = new SamplingTableAnalyzer().Analyze(snapshot, request);
+        var result = new SamplingTableAnalyzer().Analyze(snapshot, request) with { ExtractionKey = document.ExtractionKey };
         await store.ValidateAsync(userId, [scope], token);
         return result;
     }

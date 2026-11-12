@@ -10,7 +10,7 @@ namespace doc_reader.Application.Services;
 
 public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
     IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor,
-    MessageRequestService? requests = null)
+    MessageRequestService? requests = null, IToolAccessValidator? toolAccess = null, IAgentDocumentStore? agentDocuments = null)
 {
     private static ChatMessageLock Locks => ChatMessageLock.Shared;
 
@@ -22,7 +22,16 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
             : Generate(token);
     }
 
-    private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token)
+    public Task<ChatMessageResponse?> SendSamplingResultAsync(Guid chatId, string prompt, System.Text.Json.JsonElement result, CancellationToken token)
+    {
+        var criteria = result.GetProperty("criteria");
+        var key = result.TryGetProperty("extractionKey", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
+        var sampling = new StoredSamplingContext(criteria.GetProperty("documentId").GetGuid(),
+            criteria.GetProperty("contentHash").GetString() ?? throw new InvalidOperationException("Invalid sampling result."), key, result.Clone());
+        return executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, true, inner, sampling), token);
+    }
+
+    private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, StoredSamplingContext? confirmedSampling = null)
     {
         using var lease = await Locks.AcquireAsync(chatId, token);
         var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
@@ -30,6 +39,13 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         var version = conversation.Version;
         useDocuments |= version.RequiresDocumentGrounding;
         await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
+        var sampling = confirmedSampling;
+        if (sampling is not null)
+        {
+            await (toolAccess ?? throw new InvalidOperationException("Tool access validation is not configured."))
+                .ValidateAsync(currentUser.UserId, currentUser.SessionId, chatId, "sampling_analysis", token);
+            useDocuments = true;
+        }
         var history = await ConversationHistory.ReadablePairsAsync(
             await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token),
             (messages, cancellation) => documents.FilterHistoryAsync(version.Id, messages, cancellation), token);
@@ -41,7 +57,20 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         try
         {
             IReadOnlyList<SourceDocument> corpus;
-            try { corpus = useDocuments ? await documents.LoadAsync(version.Id, token) : Array.Empty<SourceDocument>(); }
+            try
+            {
+                if (sampling is not null)
+                {
+                    var rows = await (agentDocuments ?? throw new InvalidOperationException("Agent document storage is not configured."))
+                        .ReadableAsync(currentUser.UserId, version.Id, token);
+                    var row = rows.SingleOrDefault(item => item.Id == sampling.DocumentId &&
+                        string.Equals(item.ContentHash, sampling.ContentHash, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(item.ExtractionKey, sampling.ExtractionKey, StringComparison.Ordinal));
+                    corpus = row is null ? [] : [new SourceDocument(row.RelativePath, "", row.Id, row.ContentHash, row.AccessVersion,
+                        currentUser.UserId, ExtractionKey: row.ExtractionKey, RequireExtractionKey: true)];
+                }
+                else corpus = useDocuments ? await documents.LoadAsync(version.Id, token) : Array.Empty<SourceDocument>();
+            }
             catch (ResourceAccessDeniedException) when (version.RequiresDocumentGrounding)
             {
                 // A grounded agent must not fall back to model memory when no sources remain.
@@ -50,27 +79,37 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
                 corpus = [];
             }
             if (useDocuments && corpus.Count == 0 && !version.RequiresDocumentGrounding) throw new NoReadableDocumentsException("No readable agent documents.");
+            if (sampling is not null && !corpus.Any(document => document.DocumentId == sampling.DocumentId &&
+                    string.Equals(document.ContentHash, sampling.ContentHash, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(document.ExtractionKey, sampling.ExtractionKey, StringComparison.Ordinal)))
+            {
+                throw new ResourceAccessDeniedException();
+            }
             async Task Validate(CancellationToken cancellation)
             {
                 await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, cancellation);
                 await documents.ValidateHistoryAsync(version.Id, history, cancellation);
                 if (corpus.Count > 0) await documents.ValidateAsync(version.Id, corpus, cancellation);
+                if (sampling is not null) await toolAccess!.ValidateAsync(currentUser.UserId, currentUser.SessionId, chatId, "sampling_analysis", cancellation);
             }
             await Validate(token);
-            var inherited = history.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId).Distinct().ToArray();
+            var inherited = history.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId)
+                .Concat(sampling is null ? [] : [sampling.DocumentId]).Distinct().ToArray();
             AddReferences(inherited);
             var answer = version.RequiresDocumentGrounding && corpus.Count == 0
                 ? new ChatAnswer("В доступных документах не найдено подтверждающих источников.", false, 0, [])
                 : await generator.AnswerForAgentAsync(new(version.Model, version.SystemInstructions, version.ResponseFormat,
-                version.ContextTokens, version.Temperature, version.MaxOutputTokens, version.RequiresDocumentGrounding), prompt,
+                version.ContextTokens, version.Temperature, version.MaxOutputTokens, version.RequiresDocumentGrounding, sampling?.Result), prompt,
                 history.Select(message => new ConversationTurn(message.Role == ChatMessageRole.User ? "user" : "assistant", message.Content)).ToArray(),
                 useDocuments, corpus, Validate, token);
             await Validate(token);
             if (string.IsNullOrWhiteSpace(answer.Answer)) throw new InvalidOperationException("Empty model answer.");
             if (answer.Sources.Any(source => !corpus.Any(document => document.Source == source))) throw new ResourceAccessDeniedException();
-            DocumentLinks.FromSources(answer.Sources, corpus, answer.Fragments);
-            AddReferences(corpus.Where(document => answer.Sources.Contains(document.Source)).Select(document => document.DocumentId!.Value).Except(inherited).Distinct());
-            assistant.Sources = answer.Sources.ToArray();
+            var responseSources = answer.Sources.Concat(sampling is not null && answer.UsedDocuments
+                ? corpus.Where(document => document.DocumentId == sampling.DocumentId).Select(document => document.Source) : []).Distinct(StringComparer.Ordinal).ToArray();
+            DocumentLinks.FromSources(responseSources, corpus, answer.Fragments);
+            AddReferences(corpus.Where(document => responseSources.Contains(document.Source)).Select(document => document.DocumentId!.Value).Except(inherited).Distinct());
+            assistant.Sources = responseSources;
             assistant.SourceFragments = answer.Fragments.ToArray();
             var documentLinks = await links.GetDocumentLinksAsync([assistant], token);
             assistant.Content = answer.Answer;
