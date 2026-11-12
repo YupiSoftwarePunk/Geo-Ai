@@ -18,6 +18,8 @@ public sealed class EfAgentMessageStore(ChatDbContext database) : IAgentMessageS
         var pinned = await database.AgentVersions.AsNoTracking().Include(version => version.KnowledgeSources)
             .SingleOrDefaultAsync(version => version.Id == chat.AgentVersionId && version.AgentId == chat.AgentId && version.Status == AgentState.Active, token);
         if (pinned is null) return null;
+        pinned.RequiresDocumentGrounding = await database.Set<AgentGroundingPolicy>().AsNoTracking()
+            .AnyAsync(policy => policy.AgentId == pinned.AgentId, token);
         var tracked = await database.Chats.SingleOrDefaultAsync(row => row.Id == chatId && row.UserId == ownerId && row.AgentVersionId == pinned.Id, token);
         return tracked is null ? null : new(tracked, pinned);
     }

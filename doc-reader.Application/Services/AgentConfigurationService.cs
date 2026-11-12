@@ -105,6 +105,7 @@ public sealed class AgentConfigurationService(IAgentConfigurationStore store)
                 _ => throw new ArgumentException("Invalid agent status.")
             },
             SystemInstructions = request.SystemInstructions,
+            RequiresDocumentGrounding = request.RequiresDocumentGrounding,
             Model = request.Model.Model.Trim(),
             ContextTokens = request.Model.ContextTokens,
             Temperature = request.Model.Temperature,

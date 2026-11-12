@@ -1110,6 +1110,16 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("user_departments", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentGroundingPolicy", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentId");
+
+                    b.ToTable("agent_grounding_policies", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AgentDepartment", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Agent", null)
@@ -1515,6 +1525,15 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.HasOne("doc_reader.Domain.Entities.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentGroundingPolicy", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

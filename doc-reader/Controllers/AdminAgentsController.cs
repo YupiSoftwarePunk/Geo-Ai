@@ -81,8 +81,11 @@ public sealed class AdminAgentsController(AgentConfigurationService agents, ICur
     [ProducesResponseType<AgentConfigurationResponse>(200)]
     [ProducesResponseType<ApiErrorResponse>(404)]
     [ProducesResponseType<ApiErrorResponse>(409)]
-    public async Task<IActionResult> Update([NotEmptyGuid] Guid agentId, SaveAgentRequest request, CancellationToken token) =>
-        Ok(AgentConfigurationService.ToConfiguration(await agents.SaveAsync(currentUser.UserId, agentId, request, HttpContext.TraceIdentifier, token)));
+    public async Task<IActionResult> Update([NotEmptyGuid] Guid agentId, SaveAgentRequest request, CancellationToken token)
+    {
+        try { return Ok(AgentConfigurationService.ToConfiguration(await agents.SaveAsync(currentUser.UserId, agentId, request, HttpContext.TraceIdentifier, token))); }
+        catch (AgentInUseException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+    }
 
     [HttpDelete("{agentId}")]
     [EndpointSummary("Удалить агента без диалогов, сохранив аудит")]

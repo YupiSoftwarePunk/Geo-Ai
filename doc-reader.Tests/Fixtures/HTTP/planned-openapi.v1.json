@@ -5983,6 +5983,9 @@
           "responseFormat": {
             "pattern": "\\S",
             "type": "string"
+          },
+          "requiresDocumentGrounding": {
+            "type": "boolean"
           }
         }
       },

@@ -20,6 +20,7 @@ public static class AgentProfileTemplates
             _ => throw new ArgumentException("Unknown agent profile.", nameof(profile))
         };
         return new SaveAgentRequest(name, description, AgentStatus.Draft, instructions, model,
-            sources.ToArray(), [], access, "Текст с обоснованием, источниками и ограничениями при необходимости.");
+            sources.ToArray(), [], access, "Текст с обоснованием, источниками и ограничениями при необходимости.")
+            { RequiresDocumentGrounding = true };
     }
 }

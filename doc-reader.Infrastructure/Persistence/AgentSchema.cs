@@ -27,6 +27,7 @@ internal static class AgentSchema
                 table.HasCheckConstraint("CK_agent_versions_parameters", "(\"ContextTokens\" IS NULL OR \"ContextTokens\" > 0) AND (\"MaxOutputTokens\" IS NULL OR \"MaxOutputTokens\" > 0) AND (\"Temperature\" IS NULL OR (\"Temperature\" >= 0 AND \"Temperature\" < 'Infinity'::float8))");
             });
             entity.HasKey(version => version.Id);
+            entity.Ignore(version => version.RequiresDocumentGrounding);
             entity.HasIndex(version => new { version.AgentId, version.Number }).IsUnique();
             entity.HasAlternateKey(version => new { version.AgentId, version.Id });
             entity.Property(version => version.Status).HasConversion<string>();
@@ -40,6 +41,12 @@ internal static class AgentSchema
             entity.Property(version => version.GroupIds).HasColumnType("uuid[]").IsRequired();
             entity.HasOne<AppUser>().WithMany().HasForeignKey(version => version.UpdatedByUserId).OnDelete(DeleteBehavior.Restrict);
             entity.HasMany(version => version.KnowledgeSources).WithOne().HasForeignKey(source => source.AgentVersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<AgentGroundingPolicy>(entity =>
+        {
+            entity.ToTable("agent_grounding_policies");
+            entity.HasKey(policy => policy.AgentId);
+            entity.HasOne<Agent>().WithMany().HasForeignKey(policy => policy.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AgentUserAccess>(entity =>
         {

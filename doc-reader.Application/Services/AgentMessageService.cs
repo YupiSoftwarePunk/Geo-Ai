@@ -28,6 +28,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
         if (conversation is null) return null;
         var version = conversation.Version;
+        useDocuments |= version.RequiresDocumentGrounding;
         await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
         var history = await ConversationHistory.ReadablePairsAsync(
             await store.GetHistoryAsync(currentUser.UserId, chatId, 0, historyOptions.MaxMessages, token),
@@ -39,8 +40,16 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         await store.SaveAsync(token);
         try
         {
-            var corpus = useDocuments ? await documents.LoadAsync(version.Id, token) : Array.Empty<SourceDocument>();
-            if (useDocuments && corpus.Count == 0) throw new NoReadableDocumentsException("No readable agent documents.");
+            IReadOnlyList<SourceDocument> corpus;
+            try { corpus = useDocuments ? await documents.LoadAsync(version.Id, token) : Array.Empty<SourceDocument>(); }
+            catch (ResourceAccessDeniedException) when (version.RequiresDocumentGrounding)
+            {
+                // A grounded agent must not fall back to model memory when no sources remain.
+                // Recheck the session/agent before returning an insufficiency response.
+                await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
+                corpus = [];
+            }
+            if (useDocuments && corpus.Count == 0 && !version.RequiresDocumentGrounding) throw new NoReadableDocumentsException("No readable agent documents.");
             async Task Validate(CancellationToken cancellation)
             {
                 await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, cancellation);
@@ -50,7 +59,9 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
             await Validate(token);
             var inherited = history.SelectMany(message => message.DocumentReferences).Select(reference => reference.DocumentId).Distinct().ToArray();
             AddReferences(inherited);
-            var answer = await generator.AnswerForAgentAsync(new(version.Model, version.SystemInstructions, version.ResponseFormat,
+            var answer = version.RequiresDocumentGrounding && corpus.Count == 0
+                ? new ChatAnswer("В доступных документах не найдено подтверждающих источников.", false, 0, [])
+                : await generator.AnswerForAgentAsync(new(version.Model, version.SystemInstructions, version.ResponseFormat,
                 version.ContextTokens, version.Temperature, version.MaxOutputTokens), prompt,
                 history.Select(message => new ConversationTurn(message.Role == ChatMessageRole.User ? "user" : "assistant", message.Content)).ToArray(),
                 useDocuments, corpus, Validate, token);

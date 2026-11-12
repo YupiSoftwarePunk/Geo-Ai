@@ -18,6 +18,8 @@ public sealed class AgentProfileTemplatesTests
         Assert.Equal("Геолог", geologist.Name);
         Assert.Equal(AgentStatus.Draft, general.Status);
         Assert.Equal(AgentStatus.Draft, geologist.Status);
+        Assert.True(general.RequiresDocumentGrounding);
+        Assert.True(geologist.RequiresDocumentGrounding);
         Assert.Equal(model, general.Model); Assert.Equal(model, geologist.Model);
         Assert.Equal(new[] { generalSource }, general.KnowledgeSourceIds);
         Assert.Equal(new[] { geologicalSource }, geologist.KnowledgeSourceIds);

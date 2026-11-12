@@ -31,6 +31,7 @@ public sealed class PostgresAgentMessageTests
     [PostgreSqlFact] public Task SystemAdministratorMessages() => VerifyAsync("admin");
     [PostgreSqlFact] public Task AuditorCannotSendMessages() => VerifyAsync("auditor");
     [PostgreSqlFact] public Task IndexedRestrictedInjectionCannotReachAgentContextOrLinks() => VerifyAsync("user", true);
+    [PostgreSqlFact] public Task GroundedAgentCannotBypassDocumentsOrFallBackAfterRevocation() => VerifyAsync("user", grounded: true);
 
     [PostgreSqlFact]
     public async Task CalculatorUsesRealDatabaseAssignmentsAndObservesRevocationBeforeValidation()
@@ -85,7 +86,7 @@ public sealed class PostgresAgentMessageTests
         using (var denied = await host.SendAsync(HttpMethod.Post, path, invalid)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
-    private static async Task VerifyAsync(string role, bool indexRestricted = false)
+    private static async Task VerifyAsync(string role, bool indexRestricted = false, bool grounded = false)
     {
         await using var isolated = await Database.CreateAsync();
         var actor = User("actor", role); var publisher = User("publisher", "admin");
@@ -103,7 +104,7 @@ public sealed class PostgresAgentMessageTests
             database.DepartmentSharedSources.AddRange(new() { KnowledgeSourceId = sourceId }, new() { KnowledgeSourceId = otherSourceId });
             await database.SaveChangesAsync();
         }
-        var request = PostgresAgentConfigurationTests.Request([], [group.Id], [sourceId]);
+        var request = PostgresAgentConfigurationTests.Request([], [group.Id], [sourceId]) with { RequiresDocumentGrounding = grounded };
         async Task<AgentVersion> Configure(Guid? id, SaveAgentRequest configuration)
         {
             await using var database = isolated.CreateContext();
@@ -180,6 +181,29 @@ public sealed class PostgresAgentMessageTests
                 Assert.NotNull(restrictedSource);
                 Assert.True(await pipeline.IndexAsync(restrictedSource, token => catalog.ValidateAsync(publisher.Id, [restrictedSource], token), default) > 0);
             }
+        }
+        if (grounded)
+        {
+            using (var response = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"Какие сведения есть в документе?","useDocuments":false}"""))
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var answer = (await response.Content.ReadFromJsonAsync<ChatMessageResponse>())!;
+                Assert.True(answer.UsedDocuments);
+                Assert.Equal(allowed.Id, Assert.Single(answer.DocumentLinks).DocumentId);
+                Assert.Contains("PINNED_ALLOWED_TEXT", model.Prompts.Last());
+            }
+            await using (var database = isolated.CreateContext())
+                await database.DocumentUserAccess.Where(access => access.DocumentId == allowed.Id && access.UserId == actor.Id).ExecuteDeleteAsync();
+            var callsBeforeRevocation = model.GenerationCalls;
+            using (var response = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"Назови запасы","useDocuments":false}"""))
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var answer = (await response.Content.ReadFromJsonAsync<ChatMessageResponse>())!;
+                Assert.Contains("не найдено подтверждающих источников", answer.Content);
+                Assert.Empty(answer.DocumentLinks);
+            }
+            Assert.Equal(callsBeforeRevocation, model.GenerationCalls);
+            return;
         }
         using (var invalid = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"   "}""")) await Error(invalid, 400);
         foreach (var id in new[] { foreign.Id, ordinary.Id, Guid.NewGuid() })

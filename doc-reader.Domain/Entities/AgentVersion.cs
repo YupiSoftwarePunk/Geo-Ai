@@ -12,6 +12,7 @@ public sealed class AgentVersion
     public string Description { get; set; } = "";
     public AgentState Status { get; set; }
     public string SystemInstructions { get; set; } = "";
+    public bool RequiresDocumentGrounding { get; set; }
     public string Model { get; set; } = "";
     public int? ContextTokens { get; set; }
     public double? Temperature { get; set; }
