@@ -56,6 +56,7 @@
 | GET | `/health/ready` | real | Без сессии | Нет пользовательского содержимого |
 | PATCH | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
 | PATCH | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
+| POST | `/api/admin/agents/profiles/{profile}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/documents/{documentId}/refresh` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права |
@@ -65,6 +66,7 @@
 | POST | `/api/admin/jobs` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |
 | POST | `/api/admin/knowledge-sources` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | POST | `/api/agent-chats/{chatId}/messages` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия/роль, текущий ACL/область агента, закреплённая версия и её источники; повторная проверка документов |
+| POST | `/api/agent-chats/{chatId}/tools/{toolName}` | real | user, department_head, knowledge_admin, admin | Владелец, живая сессия и актуальное назначение агента; разрешённый инструмент в закреплённой и текущей версии; подтверждение пользователя |
 | POST | `/api/agent-chats` | real | user, department_head, knowledge_admin, admin | Создание для текущего пользователя: ACL и область активного агента; атомарная привязка версии |
 | POST | `/api/auth/login` | real | Без сессии | Учётная запись / действующая сессия |
 | POST | `/api/auth/logout` | real | user, department_head, knowledge_admin, admin, auditor | Учётная запись / действующая сессия |
@@ -80,6 +82,7 @@
 | PUT | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/documents/{documentId}/enabled` | real | knowledge_admin, admin | Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит |
 | PUT | `/api/admin/documents/{documentId}/sources` | real | admin | Только admin; полная замена связей, проверка FK, блокировка документа, версия доступа и атомарный аудит |
+| PUT | `/api/admin/documents/{documentId}/version-family` | real | admin | Только admin; блокировка документа, версия доступа и атомарный аудит |
 | PUT | `/api/admin/groups/{groupId}/members` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
 | PUT | `/api/admin/knowledge-sources/{sourceId}/access` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |

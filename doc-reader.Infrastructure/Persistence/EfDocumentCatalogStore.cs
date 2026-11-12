@@ -144,11 +144,30 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         AddAudit(actorId, document.Id, "document.registered", requestId, new
         {
             document.OwnerId,
+            document.VersionFamilyId,
             Users = users,
             Groups = groups,
             SourceIds = document.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray()
         });
         await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    public async Task SetVersionFamilyAsync(Guid actorId, Guid documentId, Guid? familyId, string requestId, CancellationToken token)
+    {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || familyId == Guid.Empty || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
+            throw new ArgumentException("Invalid document version family.");
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        await AuthorizeWriterAsync(actorId, token);
+        var document = await LockDocumentAsync(documentId, token);
+        if (document.VersionFamilyId != familyId)
+        {
+            var oldFamilyId = document.VersionFamilyId;
+            document.VersionFamilyId = familyId;
+            document.AccessVersion = checked(document.AccessVersion + 1);
+            AddAudit(actorId, documentId, "document.version_family_changed", requestId, new { OldFamilyId = oldFamilyId, FamilyId = familyId });
+            await database.SaveChangesAsync(token);
+        }
         await transaction.CommitAsync(token);
     }
 

@@ -113,6 +113,15 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         return Ok(await documents.ReplaceSourcesAsync(currentUser.UserId, documentId, request.KnowledgeSourceIds, HttpContext.TraceIdentifier, token));
     }
 
+    [HttpPut("{documentId}/version-family")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [Authorize(Roles = SystemRoles.SystemAdmin)]
+    [EndpointSummary("Назначить или удалить явное семейство версий документа")]
+    [ProducesResponseType<DocumentAdministrationResponse>(200)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> SetVersionFamily([NotEmptyGuid] Guid documentId, SetDocumentVersionFamilyRequest request, CancellationToken token) =>
+        Ok(await documents.SetVersionFamilyAsync(currentUser.UserId, documentId, request.VersionFamilyId, HttpContext.TraceIdentifier, token));
+
     [HttpPost("{documentId}/refresh")]
     [ApiExplorerSettings(GroupName = "v1")]
     [EndpointSummary("Обновить снимок документа и поставить индексацию в очередь")]

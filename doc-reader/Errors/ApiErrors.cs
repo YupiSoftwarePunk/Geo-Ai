@@ -28,6 +28,7 @@ public static class ApiErrors
     public static readonly Definition UserOwnsDocuments = new(409, "user_owns_documents", "Перед удалением пользователя необходимо передать владение документами.");
     public static readonly Definition UserHasConfigurationHistory = new(409, "user_has_configuration_history", "Пользователь указан автором сохранённой конфигурации. Удаление требует согласованной политики хранения истории.");
     public static readonly Definition ValidationFailed = new(400, "validation_failed", "Проверьте поля запроса.");
+    public static readonly Definition SamplingValidationFailed = new(400, "sampling_validation_failed", "Проверьте столбцы, числа, единицы и критерии; неоднозначные или отсутствующие единицы необходимо уточнить.");
     public static readonly Definition InvalidCsrfToken = new(400, "invalid_csrf_token", "Недействительный токен защиты запроса. Обновите страницу.");
     public static readonly Definition NoReadableDocuments = new(400, "no_readable_documents", "No readable documents were found in the documents directory.");
     public static readonly Definition AuthenticationRequired = new(401, "authentication_required", "Требуется вход в систему.");

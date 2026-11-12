@@ -62,9 +62,9 @@ public sealed class PostgresAgentSearchIsolationTests
         Assert.Empty(await store.ReadableAsync(outsider.Id, secondVersion.Id, default));
         SourceDocument ToSource(Document row, string text, Guid user) => new(row.RelativePath, text, row.Id, row.ContentHash, row.AccessVersion,
             user, [new(text, 0)], IndexAccess: DocumentIndexAccessSnapshot.From(row));
-        var a = ToSource(Assert.Single(scopeA), "FIRST_AGENT_EVIDENCE", reader.Id);
-        var b = ToSource(Assert.Single(scopeB), "SECOND_AGENT_EVIDENCE", reader.Id);
-        var forbidden = ToSource(Assert.Single(await store.ReadableAsync(outsider.Id, firstVersion.Id, default)), "HIDDEN_DOCUMENT_SECRET", outsider.Id);
+        var a = ToSource(Assert.Single(scopeA), "FIRST_AGENT_EVIDENCE порода", reader.Id);
+        var b = ToSource(Assert.Single(scopeB), "SECOND_AGENT_EVIDENCE порода", reader.Id);
+        var forbidden = ToSource(Assert.Single(await store.ReadableAsync(outsider.Id, firstVersion.Id, default)), "HIDDEN_DOCUMENT_SECRET порода", outsider.Id);
         var options = BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()) with
         {
             Vector = new("agent-scope-" + Guid.NewGuid().ToString("N"), 4),
@@ -80,17 +80,24 @@ public sealed class PostgresAgentSearchIsolationTests
             await pipeline.IndexAsync(b, token => store.ValidateAsync(reader.Id, secondVersion.Id, [b], token), default);
             await pipeline.IndexAsync(forbidden, token => store.ValidateAsync(outsider.Id, firstVersion.Id, [forbidden], token), default);
             var settings = new AgentGenerationSettings("local", "rules", "text", 4096, null, 512);
-            var answerA = await pipeline.AnswerForAgentAsync(settings, "одинаковый вопрос", [], true, [a], token => store.ValidateAsync(reader.Id, firstVersion.Id, [a], token), default);
-            Assert.Equal(new[] { "a.txt" }, answerA.Sources);
-            Assert.Contains("FIRST_AGENT_EVIDENCE", model.Prompts[^1]);
-            Assert.DoesNotContain("SECOND_AGENT_EVIDENCE", model.Prompts[^1]);
-            Assert.DoesNotContain("HIDDEN_DOCUMENT_SECRET", model.Prompts[^1]);
-            Assert.DoesNotContain("hidden.txt", model.Prompts[^1]);
-            var answerB = await pipeline.AnswerForAgentAsync(settings, "одинаковый вопрос", [], true, [b], token => store.ValidateAsync(reader.Id, secondVersion.Id, [b], token), default);
-            Assert.Equal(new[] { "b.txt" }, answerB.Sources);
-            Assert.Contains("SECOND_AGENT_EVIDENCE", model.Prompts[^1]);
-            Assert.DoesNotContain("FIRST_AGENT_EVIDENCE", model.Prompts[^1]);
-            Assert.DoesNotContain("HIDDEN_DOCUMENT_SECRET", model.Prompts[^1]);
+            foreach (var mode in new[] { "semantic", "fulltext", "hybrid" })
+                foreach (var reranker in new[] { "none", "lexical" })
+                {
+                    var search = new RagPipeline(options with { Rag = options.Rag with { SearchMode = mode, Reranker = reranker } }, model, new Scope(), vectors);
+                    var answerA = await search.AnswerForAgentAsync(settings, "порода", [], true, [a], token => store.ValidateAsync(reader.Id, firstVersion.Id, [a], token), default);
+                    Assert.Equal(new[] { "a.txt" }, answerA.Sources);
+                    Assert.Contains("FIRST_AGENT_EVIDENCE", model.Prompts[^1]);
+                    Assert.DoesNotContain("SECOND_AGENT_EVIDENCE", model.Prompts[^1]);
+                    Assert.DoesNotContain("HIDDEN_DOCUMENT_SECRET", model.Prompts[^1]);
+                    Assert.DoesNotContain("hidden.txt", model.Prompts[^1]);
+                    Assert.Single(answerA.Fragments);
+                    var answerB = await search.AnswerForAgentAsync(settings, "порода", [], true, [b], token => store.ValidateAsync(reader.Id, secondVersion.Id, [b], token), default);
+                    Assert.Equal(new[] { "b.txt" }, answerB.Sources);
+                    Assert.Contains("SECOND_AGENT_EVIDENCE", model.Prompts[^1]);
+                    Assert.DoesNotContain("FIRST_AGENT_EVIDENCE", model.Prompts[^1]);
+                    Assert.DoesNotContain("HIDDEN_DOCUMENT_SECRET", model.Prompts[^1]);
+                    Assert.Single(answerB.Fragments);
+                }
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => store.ValidateAsync(reader.Id, secondVersion.Id, [a], default));
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => store.ValidateAsync(outsider.Id, firstVersion.Id, [a], default));
         }

@@ -650,12 +650,17 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.Property<string>("SpreadsheetData")
                         .HasColumnType("jsonb");
 
+                    b.Property<Guid?>("VersionFamilyId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerId");
 
                     b.HasIndex("RelativePath")
                         .IsUnique();
+
+                    b.HasIndex("VersionFamilyId");
 
                     b.ToTable("documents", null, t =>
                         {
@@ -670,6 +675,8 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_documents_spreadsheet_data", "\"SpreadsheetData\" IS NULL OR jsonb_typeof(\"SpreadsheetData\") = 'object'");
 
                             t.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+
+                            t.HasCheckConstraint("CK_documents_version_family", "\"VersionFamilyId\" IS NULL OR \"VersionFamilyId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                         });
                 });
 
@@ -1103,6 +1110,42 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.ToTable("user_departments", (string)null);
                 });
 
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentGroundingPolicy", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AgentId");
+
+                    b.ToTable("agent_grounding_policies", (string)null);
+                });
+
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentSamplingContext", b =>
+                {
+                    b.Property<Guid>("ChatId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExtractionKey")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("ChatId");
+
+                    b.HasIndex("DocumentId");
+
+                    b.ToTable("agent_sampling_contexts", (string)null);
+                });
+
             modelBuilder.Entity("doc_reader.Domain.Entities.AgentDepartment", b =>
                 {
                     b.HasOne("doc_reader.Domain.Entities.Agent", null)
@@ -1508,6 +1551,30 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
                     b.HasOne("doc_reader.Domain.Entities.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentGroundingPolicy", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("doc_reader.Infrastructure.Persistence.AgentSamplingContext", b =>
+                {
+                    b.HasOne("doc_reader.Domain.Entities.Chat", null)
+                        .WithMany()
+                        .HasForeignKey("ChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("doc_reader.Domain.Entities.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

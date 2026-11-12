@@ -19,16 +19,23 @@ internal sealed class OpenAiTextGenerationClient(HttpClient http, int contextLen
             throw new InvalidOperationException("Unsupported local inference parameters.");
         try
         {
-            using var content = JsonContent.Create(new { model = options.Model, messages, stream = false, temperature = options.Temperature, max_tokens = options.MaxOutputTokens }, options: Json);
+            using var schema = options.JsonSchema is null ? null : JsonDocument.Parse(options.JsonSchema);
+            object? responseFormat = schema is not null
+                ? new { type = "json_schema", json_schema = new { name = "rag_response", strict = true, schema = schema.RootElement } }
+                : options.JsonOutput ? new { type = "json_object" } : null;
+            using var content = JsonContent.Create(new { model = options.Model, messages, stream = false, temperature = options.Temperature, max_tokens = options.MaxOutputTokens,
+                response_format = responseFormat }, options: Json);
             using var response = await http.PostAsync("chat/completions", content, token);
             if (!response.IsSuccessStatusCode) throw new HttpRequestException("Local inference request failed.", null, response.StatusCode);
             using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(token), cancellationToken: token);
             var choices = body.RootElement.GetProperty("choices");
             if (choices.GetArrayLength() != 1) throw InvalidResponse();
             var choice = choices[0]; var message = choice.GetProperty("message");
+            ToolInvocationPolicy.RejectIfRequested(
+                message.TryGetProperty("tool_calls", out var tools) && tools.ValueKind != JsonValueKind.Null &&
+                    (tools.ValueKind != JsonValueKind.Array || tools.GetArrayLength() != 0) ||
+                message.TryGetProperty("function_call", out var function) && function.ValueKind != JsonValueKind.Null);
             if (choice.GetProperty("finish_reason").GetString() != "stop" || message.GetProperty("role").GetString() != "assistant" ||
-                message.TryGetProperty("tool_calls", out var tools) && tools.ValueKind != JsonValueKind.Null && tools.GetArrayLength() != 0 ||
-                message.TryGetProperty("function_call", out var function) && function.ValueKind != JsonValueKind.Null ||
                 message.TryGetProperty("refusal", out var refusal) && refusal.ValueKind != JsonValueKind.Null && !string.IsNullOrEmpty(refusal.GetString())) throw InvalidResponse();
             var answer = message.GetProperty("content").GetString();
             if (string.IsNullOrWhiteSpace(answer)) throw InvalidResponse();

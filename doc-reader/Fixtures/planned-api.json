@@ -4206,7 +4206,8 @@
               ],
               "groupIds": []
             },
-            "knowledgeSourceIds": []
+            "knowledgeSourceIds": [],
+            "versionFamilyId": null
           }
         ]
       }
@@ -4289,7 +4290,8 @@
               ],
               "groupIds": []
             },
-            "knowledgeSourceIds": []
+            "knowledgeSourceIds": [],
+            "versionFamilyId": null
           }
         ]
       }
@@ -4471,7 +4473,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4505,7 +4508,8 @@
             ],
             "groupIds": []
           },
-          "knowledgeSourceIds": []
+          "knowledgeSourceIds": [],
+          "versionFamilyId": null
         }
       }
     },
@@ -4531,7 +4535,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4576,7 +4581,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4618,7 +4624,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4660,7 +4667,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4702,7 +4710,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4744,7 +4753,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4786,7 +4796,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4828,7 +4839,8 @@
               "20000000-0000-0000-0000-000000000001"
             ],
             "groupIds": []
-          }
+          },
+          "versionFamilyId": null
         }
       },
       "response": {
@@ -4896,7 +4908,8 @@
             ],
             "groupIds": []
           },
-          "knowledgeSourceIds": []
+          "knowledgeSourceIds": [],
+          "versionFamilyId": null
         }
       }
     },
@@ -5138,7 +5151,8 @@
             ],
             "groupIds": []
           },
-          "knowledgeSourceIds": []
+          "knowledgeSourceIds": [],
+          "versionFamilyId": null
         }
       }
     },
@@ -5447,7 +5461,8 @@
             ],
             "groupIds": []
           },
-          "knowledgeSourceIds": []
+          "knowledgeSourceIds": [],
+          "versionFamilyId": null
         }
       }
     },

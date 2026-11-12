@@ -155,6 +155,86 @@
       }
     },
     {
+      "id": "agent-tools.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/agent-chats/{chatId}/tools/{toolName}",
+      "operationId": "AgentTools_Execute",
+      "request": {
+        "method": "POST",
+        "path": "/api/agent-chats/10000000-0000-0000-0000-000000000001/tools/calculator",
+        "headers": {
+          "X-Request-ID": "fixture-agent-tools-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "confirmed": true,
+          "arguments": {
+            "operation": "add",
+            "left": 1,
+            "right": 2
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-agent-tools-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-agent-tools-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "agent-profiles.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/agents/profiles/{profile}",
+      "operationId": "AdminAgents_CreateProfile",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/agents/profiles/geologist",
+        "headers": {
+          "X-Request-ID": "fixture-agent-profiles-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "model": {
+            "model": "local"
+          },
+          "knowledgeSourceIds": [],
+          "access": {
+            "userIds": [],
+            "groupIds": []
+          }
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-agent-profiles-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-agent-profiles-unauthorized"
+        }
+      }
+    },
+    {
       "id": "document-files.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/document-files",
@@ -1528,6 +1608,45 @@
           "requestId": "fixture-documents-admin-invalid-sources",
           "errors": {
             "knowledgeSourceIds": [
+              "Недопустимое значение поля."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "documents.admin.invalid-version-family",
+      "precondition": "admin",
+      "routeTemplate": "/api/admin/documents/{documentId}/version-family",
+      "operationId": "AdminDocuments_SetVersionFamily",
+      "request": {
+        "method": "PUT",
+        "path": "/api/admin/documents/00000000-0000-0000-0000-000000000000/version-family",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-invalid-version-family",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie; doc-reader.session=fixture-session-cookie",
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "body": {
+          "versionFamilyId": null
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson; charset=utf-8",
+          "X-Request-ID": "fixture-documents-admin-invalid-version-family",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:validation_failed",
+          "title": "Проверьте поля запроса.",
+          "status": 400,
+          "code": "validation_failed",
+          "requestId": "fixture-documents-admin-invalid-version-family",
+          "errors": {
+            "documentId": [
               "Недопустимое значение поля."
             ]
           }

@@ -23,6 +23,44 @@ public sealed class RagRelevanceTests
     { Vector = new("relevance-test", 4) };
     private static readonly SourceDocument[] Documents = [new("source.txt", "evidence")];
 
+    [Fact]
+    public async Task InventedCitationDoesNotEscapeThroughAnswerOrStream()
+    {
+        using var vectors = new Vectors();
+        using var model = new ConversationContextTests.Model
+        {
+            ResponseOverride = JsonSerializer.Serialize(new
+            {
+                conflict = false,
+                citations = new[] { new { chunkId = Guid.NewGuid(), quote = "evidence" } }
+            })
+        };
+        var sent = new List<string>();
+        var answer = await new RagPipeline(Options(null), model, new Scope(), vectors.Client)
+            .AnswerInConversationAsync("question", [], true, Documents,
+                onDelta: (delta, _) => { sent.Add(delta); return Task.CompletedTask; });
+        Assert.Equal(ValidatedEvidenceAnswer.Unverified, answer.Answer);
+        Assert.False(answer.UsedDocuments);
+        Assert.Empty(answer.Sources);
+        Assert.Empty(answer.Fragments);
+        Assert.Equal(new[] { ValidatedEvidenceAnswer.Unverified }, sent);
+    }
+
+    [Theory]
+    [InlineData("{\"supported\":false}")]
+    [InlineData("invalid")]
+    public async Task GroundedAgentRejectsUnconfirmedSemanticEvidenceEvenWhenOptionalVerificationIsOff(string verifierOutput)
+    {
+        using var vectors = new Vectors();
+        using var model = new ConversationContextTests.Model { RelevanceOverride = verifierOutput };
+        var pipeline = new RagPipeline(Options(null), model, new Scope(), vectors.Client);
+        var result = await pipeline.AnswerForAgentAsync(new("local", "rules", "text", 4096, null, 512, RequireDomainEvidenceChecks: true),
+            "What is the evidence?", [], true, Documents, _ => Task.CompletedTask, default);
+        Assert.Equal(ValidatedEvidenceAnswer.Unverified, result.Answer);
+        Assert.Empty(result.Sources);
+        Assert.Equal(2, model.GenerationCalls);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

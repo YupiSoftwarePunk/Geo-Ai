@@ -18,17 +18,23 @@ internal static class RagEvaluationRunner
 {
     internal sealed record Profile(string Mode, string Model, string EmbeddingModel, int Dimensions,
         int ChunkSize, int Overlap, int TopK, float? MinScore, int ContextTokens, int DeadlineSeconds,
-        string ModelRevision, string EmbeddingRevision, string RuntimeRevision);
+        string ModelRevision, string EmbeddingRevision, string RuntimeRevision,
+        string SearchMode = "semantic", string Reranker = "none", bool VerifyEvidenceRelevance = false);
 
-    internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default)
+    internal static async Task<JsonObject> RunAsync(string root, Profile profile, CancellationToken token = default, string? singleQuestionId = null)
     {
-        if (profile.Mode is not ("diagnostic" or "runtime") || profile.Dimensions <= 0 || profile.ChunkSize <= 0 ||
+        if (profile.Mode is not ("diagnostic" or "runtime") || profile.SearchMode is not ("semantic" or "fulltext" or "hybrid") ||
+            profile.Reranker is not ("none" or "lexical") || profile.Mode == "diagnostic" && (profile.SearchMode != "semantic" || profile.Reranker != "none" || profile.VerifyEvidenceRelevance) ||
+            profile.Dimensions <= 0 || profile.ChunkSize <= 0 ||
             profile.Overlap < 0 || profile.Overlap >= profile.ChunkSize || profile.TopK <= 0 || profile.ContextTokens <= 0 ||
             profile.DeadlineSeconds <= 0 || profile.MinScore is { } score && (!float.IsFinite(score) || score < -1 || score > 1) ||
             new[] { profile.Model, profile.EmbeddingModel, profile.ModelRevision, profile.EmbeddingRevision, profile.RuntimeRevision }.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("Invalid evaluation profile.");
         var manifestBytes = await File.ReadAllBytesAsync(Path.Combine(root, "manifest.json"), token);
         var manifest = JsonNode.Parse(manifestBytes)!;
+        var allQuestions = manifest["questions"]!.AsArray();
+        var questions = allQuestions.Where(question => singleQuestionId is null || question!["id"]!.GetValue<string>() == singleQuestionId).ToArray();
+        if (singleQuestionId is not null && questions.Length != 1) throw new ArgumentException("Unknown evaluation question.");
         var rows = manifest["documents"]!.AsArray().ToDictionary(d => d!["id"]!.GetValue<string>(), d => d!);
         var sources = new Dictionary<string, SourceDocument>();
         var extractorVersions = new JsonObject();
@@ -78,6 +84,9 @@ internal static class RagEvaluationRunner
                     ["RAG_CHUNK_OVERLAP"] = profile.Overlap.ToString(),
                     ["RAG_SEARCH_LIMIT"] = profile.TopK.ToString(),
                     ["RAG_SEARCH_MIN_SCORE"] = profile.MinScore?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["RAG_SEARCH_MODE"] = profile.SearchMode,
+                    ["RAG_RERANKER"] = profile.Reranker,
+                    ["RAG_VERIFY_EVIDENCE_RELEVANCE"] = profile.VerifyEvidenceRelevance ? "true" : "false",
                     ["QDRANT_COLLECTION"] = collection,
                     ["QDRANT_VECTOR_SIZE"] = profile.Dimensions.ToString(),
                     ["START_LOCAL_SERVICES"] = "false"
@@ -86,8 +95,11 @@ internal static class RagEvaluationRunner
                 vectors = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
                 pipeline = new RagPipeline(options, scope);
             }
-            foreach (var question in manifest["questions"]!.AsArray())
+            foreach (var question in questions)
             {
+                using var process = Process.GetCurrentProcess();
+                process.Refresh();
+                var memoryBefore = process.WorkingSet64;
                 var watch = Stopwatch.StartNew();
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(profile.DeadlineSeconds));
@@ -119,13 +131,63 @@ internal static class RagEvaluationRunner
                             var candidate = sources[id];
                             await pipeline!.IndexAsync(candidate, cancellation => scope.ValidateAsync([candidate], cancellation), deadline.Token);
                         }
-                        var response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
-                            allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
+                        // Diagnostics are measured separately and contain identifiers/scores, never document text.
+                        watch.Stop();
+                        var retrievalQuery = RagPipeline.BuildRetrievalQuery([
+                            new ConversationTurn("system", ""), new ConversationTurn("user", question["question"]!.GetValue<string>())]);
+                        var semanticScores = await pipeline!.DiagnoseSemanticCandidatesAsync(retrievalQuery,
+                            allowed.Select(id => sources[id]).ToArray(), deadline.Token);
+                        result["semanticCandidates"] = new JsonArray(semanticScores.Select(candidate =>
+                        {
+                            var document = sources.Single(s => s.Value.DocumentId == candidate.DocumentId);
+                            var text = document.Value.Fragments!.Single(f => f.Ordinal == candidate.Ordinal).Text;
+                            var evidenceMatches = question["evidence"]!.AsArray().Count(e =>
+                                e!["documentId"]!.GetValue<string>() == document.Key &&
+                                text.Contains(e["quote"]!.GetValue<string>(), StringComparison.Ordinal));
+                            return (JsonNode)new JsonObject
+                            {
+                                ["documentId"] = document.Key,
+                                ["ordinal"] = candidate.Ordinal,
+                                ["score"] = candidate.Score,
+                                ["expectedEvidenceMatches"] = evidenceMatches
+                            };
+                        }).ToArray());
+                        watch.Start();
+                        var deliveredEvidence = new Dictionary<Guid, string>();
+                        var validationSteps = new List<string>();
+                        pipeline.EvaluationValidationObserver = validationSteps.Add;
+                        pipeline.EvaluationQuoteObserver = selected =>
+                        {
+                            var expected = question["evidence"]!.AsArray();
+                            result["selectedExpectedQuoteMatches"] = expected.Count(item => selected.Any(quote =>
+                                quote.Quote.Contains(item!["quote"]!.GetValue<string>(), StringComparison.Ordinal)));
+                        };
+                        pipeline.EvaluationContextObserver = passages =>
+                        {
+                            foreach (var (chunkId, text) in passages) deliveredEvidence[chunkId] = text;
+                        };
+                        doc_reader.Application.Models.ChatAnswer response;
+                        try
+                        {
+                            response = await pipeline!.AnswerInConversationAsync(question["question"]!.GetValue<string>(), [], true,
+                                allowed.Select(id => sources[id]).ToArray(), cancellationToken: deadline.Token);
+                        }
+                        finally
+                        {
+                            pipeline.EvaluationContextObserver = null;
+                            pipeline.EvaluationValidationObserver = null;
+                            pipeline.EvaluationQuoteObserver = null;
+                            result["validationSteps"] = new JsonArray(validationSteps.Select(step => (JsonNode?)JsonValue.Create(step)).ToArray());
+                        }
                         answer = response.Answer;
+                        if (answer == ValidatedEvidenceAnswer.Unverified)
+                            throw new EvidenceValidationFailedException();
                         foreach (var fragment in response.Fragments)
                         {
                             var id = sources.Single(s => s.Value.DocumentId == fragment.DocumentId).Key;
-                            returned.Add((id, fragment.IsTruncated ? string.Empty : sources[id].Fragments!.Single(f => f.Ordinal == fragment.Ordinal).Text));
+                            if (!deliveredEvidence.TryGetValue(fragment.ChunkId, out var text))
+                                throw new InvalidDataException("Missing delivered evidence for a returned fragment.");
+                            returned.Add((id, text));
                         }
                     }
                     var expected = question["evidence"]!.AsArray();
@@ -147,10 +209,13 @@ internal static class RagEvaluationRunner
                 catch (Exception error)
                 {
                     result["status"] = error is OperationCanceledException ? "cancelled_or_timeout" : "error";
-                    result["errorCode"] = error is OperationCanceledException ? "evaluation_cancelled_or_timeout" : "evaluation_operation_failed";
+                    result["errorCode"] = EvaluationErrorCode(error);
                     result["passed"] = false;
                 }
                 result["elapsedMilliseconds"] = watch.ElapsedMilliseconds;
+                process.Refresh();
+                result["runnerWorkingSetBeforeBytes"] = memoryBefore;
+                result["runnerWorkingSetAfterBytes"] = process.WorkingSet64;
                 results.Add(result);
                 if (token.IsCancellationRequested) break;
             }
@@ -178,17 +243,41 @@ internal static class RagEvaluationRunner
             ["profile"] = JsonSerializer.SerializeToNode(profile),
             ["extraction"] = JsonSerializer.SerializeToNode(extractionOptions.Extraction),
             ["extractorVersions"] = extractorVersions,
-            ["productionQualityMeasured"] = profile.Mode == "runtime",
+            ["productionQualityMeasured"] = profile.Mode == "runtime" && results.Any(r => r!["execution"]?.GetValue<string>() == "production_pipeline"),
             ["finishedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
             ["authorizationMode"] = "manifest_scope_not_database_acl",
             ["metricScope"] = "evidence_supplied_to_generation_not_answer_correctness",
+            ["memoryScope"] = "runner_process_working_set_samples_excludes_external_runtime_and_qdrant",
             ["collection"] = profile.Mode == "runtime" ? collection : null,
             ["cleanup"] = cleanup,
-            ["complete"] = results.Count == manifest["questions"]!.AsArray().Count,
-            ["passed"] = results.Count == manifest["questions"]!.AsArray().Count && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["complete"] = singleQuestionId is null && results.Count == allQuestions.Count,
+            ["scopePassed"] = results.Count == questions.Length && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["passed"] = singleQuestionId is null && results.Count == allQuestions.Count && results.All(r => r!["passed"]!.GetValue<bool>()) && cleanup != "failed",
+            ["questionFilter"] = singleQuestionId,
             ["results"] = results
         };
     }
+
+    private static string EvaluationErrorCode(Exception error)
+    {
+        if (error is EvidenceValidationFailedException) return "evidence_validation_failed";
+        if (error is OperationCanceledException) return "evaluation_cancelled_or_timeout";
+        for (Exception? current = error; current is not null; current = current.InnerException)
+        {
+            if (current is doc_reader.Application.Exceptions.DocumentIndexException indexError)
+                return indexError.Failure switch
+                {
+                    doc_reader.Domain.Entities.ProcessingFailure.IndexUnavailable => "index_unavailable",
+                    doc_reader.Domain.Entities.ProcessingFailure.EmbeddingUnavailable => "embedding_unavailable",
+                    _ => "document_index_operation_failed"
+                };
+            if (current is Grpc.Core.RpcException rpc && rpc.StatusCode == Grpc.Core.StatusCode.Unavailable)
+                return "qdrant_unavailable";
+        }
+        return "evaluation_operation_failed";
+    }
+
+    private sealed class EvidenceValidationFailedException : Exception { }
 
     internal static JsonObject Compare(JsonNode before, JsonNode after)
     {
@@ -212,7 +301,9 @@ internal static class RagEvaluationRunner
                 ["beforeMilliseconds"] = pair.Value["elapsedMilliseconds"]?.DeepClone(),
                 ["afterMilliseconds"] = second[pair.Key]["elapsedMilliseconds"]?.DeepClone(),
                 ["beforeHits"] = pair.Value["evidenceHits"]?.DeepClone(),
-                ["afterHits"] = second[pair.Key]["evidenceHits"]?.DeepClone()
+                ["afterHits"] = second[pair.Key]["evidenceHits"]?.DeepClone(),
+                ["beforeRunnerWorkingSetBytes"] = pair.Value["runnerWorkingSetAfterBytes"]?.DeepClone(),
+                ["afterRunnerWorkingSetBytes"] = second[pair.Key]["runnerWorkingSetAfterBytes"]?.DeepClone()
             }).ToArray())
         };
     }

@@ -5275,7 +5275,8 @@
         "required": [
           "document",
           "access",
-          "knowledgeSourceIds"
+          "knowledgeSourceIds",
+          "versionFamilyId"
         ],
         "type": "object",
         "properties": {
@@ -5459,6 +5460,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "versionFamilyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -5780,6 +5788,13 @@
                 }
               }
             }
+          },
+          "versionFamilyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -5968,6 +5983,9 @@
           "responseFormat": {
             "pattern": "\\S",
             "type": "string"
+          },
+          "requiresDocumentGrounding": {
+            "type": "boolean"
           }
         }
       },

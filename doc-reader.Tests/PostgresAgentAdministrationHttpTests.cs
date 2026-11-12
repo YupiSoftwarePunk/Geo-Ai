@@ -22,6 +22,80 @@ public sealed class PostgresAgentAdministrationHttpTests
     [PostgreSqlFact] public Task RealCrudIgnoresDisabledFixtureMode() => VerifyAsync(false);
     [PostgreSqlFact] public Task RealCrudIgnoresEnabledFixtureMode() => VerifyAsync(true);
 
+    [PostgreSqlFact]
+    public async Task ProfilesCreateAuditedDraftsWithExplicitDifferentSourcesAndSharedModel()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var admin = User("admin"); var reader = User("user");
+        Guid generalSource, geologySource;
+        await using (var database = isolated.CreateContext())
+        {
+            await database.Database.MigrateAsync(); database.Users.AddRange(admin, reader); await database.SaveChangesAsync();
+            var sources = new doc_reader.Application.Services.KnowledgeSourceService(new EfKnowledgeSourceStore(database));
+            generalSource = (await sources.SaveAsync(admin.Id, null, "general", "", true, [], [], "profile-seed", default)).Id;
+            geologySource = (await sources.SaveAsync(admin.Id, null, "geology", "", true, [], [], "profile-seed", default)).Id;
+        }
+        await using var host = await Host.StartAsync(configureServices: services =>
+        {
+            services.AddScoped(_ => isolated.CreateContext());
+            services.AddScoped<IAccountStore, EfAccountStore>();
+            services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
+            services.AddScoped<IAgentChatStore, EfAgentChatStore>();
+            services.AddScoped<IChatStore, EfChatStore>();
+        });
+        using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", JsonSerializer.Serialize(new { username = admin.Username, password = "AGENT_ADMIN_TEST_PASSWORD" })))
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        async Task<AgentConfigurationResponse> Create(string profile, Guid source)
+        {
+            var body = JsonSerializer.Serialize(new { model = new { model = "shared-local" }, knowledgeSourceIds = new[] { source }, access = new { userIds = new[] { reader.Id }, groupIds = Array.Empty<Guid>() } });
+            using var response = await host.SendAsync(HttpMethod.Post, "/api/admin/agents/profiles/" + profile, body);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<AgentConfigurationResponse>())!;
+        }
+        var general = await Create("general", generalSource);
+        var geologist = await Create("geologist", geologySource);
+        Assert.NotEqual(general.Id, geologist.Id);
+        Assert.Equal(AgentStatus.Draft, general.Status); Assert.Equal(AgentStatus.Draft, geologist.Status);
+        Assert.Equal("1", general.InstructionsVersion); Assert.Equal("1", geologist.InstructionsVersion);
+        Assert.Equal(admin.Id, general.UpdatedByUserId); Assert.Equal(admin.Id, geologist.UpdatedByUserId);
+        Assert.Equal("shared-local", general.Model.Model); Assert.Equal(general.Model, geologist.Model);
+        Assert.Equal(new[] { generalSource }, general.KnowledgeSourceIds);
+        Assert.Equal(new[] { geologySource }, geologist.KnowledgeSourceIds);
+        Assert.Contains("координаты", geologist.SystemInstructions);
+        await using var check = isolated.CreateContext();
+        Assert.Equal(2, await check.AuditEvents.CountAsync(entry => entry.EntityType == "agent" && entry.ActorUserId == admin.Id));
+        Assert.Equal(2, await check.AgentVersions.CountAsync(version => version.AgentId == general.Id || version.AgentId == geologist.Id));
+        Assert.True(await check.Set<AgentGroundingPolicy>().AnyAsync(policy => policy.AgentId == general.Id));
+        Assert.True(await check.Set<AgentGroundingPolicy>().AnyAsync(policy => policy.AgentId == geologist.Id));
+        using (var update = await host.SendAsync(HttpMethod.Put, $"/api/admin/agents/{geologist.Id}/access", """{"access":{"userIds":[],"groupIds":[]}}"""))
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        await using var verify = isolated.CreateContext();
+        Assert.True(await verify.Set<AgentGroundingPolicy>().AnyAsync(policy => policy.AgentId == geologist.Id));
+        var ordinary = PostgresAgentConfigurationTests.Request([reader.Id], [], [generalSource]);
+        using var created = await host.SendAsync(HttpMethod.Post, "/api/admin/agents", JsonSerializer.Serialize(ordinary, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var ordinaryId = (await created.Content.ReadFromJsonAsync<AgentConfigurationResponse>())!.Id;
+        var ordinaryPath = $"/api/admin/agents/{ordinaryId}";
+        using (var enable = await host.SendAsync(HttpMethod.Put, ordinaryPath, JsonSerializer.Serialize(ordinary with { RequiresDocumentGrounding = true }, new JsonSerializerOptions(JsonSerializerDefaults.Web))))
+            Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+        using (var downgrade = await host.SendAsync(HttpMethod.Put, ordinaryPath, JsonSerializer.Serialize(ordinary, new JsonSerializerOptions(JsonSerializerDefaults.Web))))
+            Assert.Equal(HttpStatusCode.OK, downgrade.StatusCode);
+        await using var protectedCheck = isolated.CreateContext();
+        Assert.True(await protectedCheck.Set<AgentGroundingPolicy>().AnyAsync(policy => policy.AgentId == ordinaryId));
+        using var legacyCreated = await host.SendAsync(HttpMethod.Post, "/api/admin/agents", JsonSerializer.Serialize(ordinary, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var legacyId = (await legacyCreated.Content.ReadFromJsonAsync<AgentConfigurationResponse>())!.Id;
+        await using (var database = isolated.CreateContext())
+        {
+            var version = await database.AgentVersions.SingleAsync(item => item.AgentId == legacyId);
+            database.Chats.Add(new Chat { UserId = reader.Id, AgentId = legacyId, AgentVersionId = version.Id, Title = "existing", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow });
+            await database.SaveChangesAsync();
+        }
+        using (var conflict = await host.SendAsync(HttpMethod.Put, $"/api/admin/agents/{legacyId}", JsonSerializer.Serialize(ordinary with { RequiresDocumentGrounding = true }, new JsonSerializerOptions(JsonSerializerDefaults.Web))))
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        await using var legacyCheck = isolated.CreateContext();
+        Assert.False(await legacyCheck.Set<AgentGroundingPolicy>().AnyAsync(policy => policy.AgentId == legacyId));
+    }
+
     private static async Task VerifyAsync(bool fixtures)
     {
         await using var isolated = await Database.CreateAsync();

@@ -108,6 +108,7 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
             Description = latest.Description,
             Status = latest.Status,
             SystemInstructions = latest.SystemInstructions,
+            RequiresDocumentGrounding = latest.RequiresDocumentGrounding,
             Model = latest.Model,
             ContextTokens = latest.ContextTokens,
             Temperature = latest.Temperature,
@@ -152,6 +153,15 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
         configuration.UpdatedByUserId = actorId;
         configuration.UpdatedAtUtc = DateTime.UtcNow;
         database.AgentVersions.Add(configuration);
+        if (configuration.RequiresDocumentGrounding && (agentId is null ||
+            !await database.Set<AgentGroundingPolicy>().AnyAsync(policy => policy.AgentId == agent.Id, token)))
+        {
+            // Existing idempotency records can replay pre-policy ungrounded answers.
+            // Do not label such a history as protected without migrating those records.
+            if (agentId is not null && await database.Chats.AnyAsync(chat => chat.AgentId == agent.Id, token))
+                throw new AgentInUseException();
+            database.Set<AgentGroundingPolicy>().Add(new() { AgentId = agent.Id });
+        }
         database.AgentUserAccess.AddRange(configuration.UserIds.Distinct().Select(id => new AgentUserAccess { AgentId = agent.Id, UserId = id }));
         database.AgentGroupAccess.AddRange(configuration.GroupIds.Distinct().Select(id => new AgentGroupAccess { AgentId = agent.Id, GroupId = id }));
         database.AuditEvents.Add(new AuditEvent
@@ -166,6 +176,7 @@ public sealed class EfAgentConfigurationStore(ChatDbContext database) : IAgentCo
                 VersionId = configuration.Id,
                 Number = number,
                 configuration.Status,
+                GroundingRequested = configuration.RequiresDocumentGrounding,
                 configuration.UserIds,
                 configuration.GroupIds,
                 OldUsers = oldUsers,

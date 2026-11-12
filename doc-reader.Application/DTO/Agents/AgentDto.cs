@@ -69,6 +69,8 @@ public sealed record SaveAgentRequest(
     [Required] AccessPolicy Access,
     [Required] string ResponseFormat) : IValidatableObject
 {
+    // An administrator may enable grounding. Existing protected agents cannot be downgraded.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool RequiresDocumentGrounding { get; init; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (AllowedTools?.Any(string.IsNullOrWhiteSpace) == true) yield return new("Invalid tool name.", [nameof(AllowedTools)]);

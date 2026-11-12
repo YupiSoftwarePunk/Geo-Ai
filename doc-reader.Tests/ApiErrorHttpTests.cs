@@ -247,6 +247,7 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IAgentConfigurationStore, EmptyAgentStore>();
             builder.Services.AddSingleton<IAgentChatStore, EmptyAgentStore>();
             builder.Services.AddSingleton<IAgentMessageStore, EmptyAgentStore>();
+            builder.Services.AddSingleton<ISamplingContextStore, EmptySamplingContextStore>();
             builder.Services.AddSingleton<IKnowledgeSourceStore, EmptyKnowledgeSourceStore>();
             builder.Services.AddSingleton<IProcessingJobStore, EmptyProcessingJobStore>();
             builder.Services.AddSingleton<IDocumentProcessingStore, EmptyDocumentProcessingStore>();
@@ -314,4 +315,10 @@ public sealed class ApiErrorHttpTests
             Directory.Delete(directory, recursive: true);
         }
     }
+}
+
+internal sealed class EmptySamplingContextStore : ISamplingContextStore
+{
+    public Task SaveAsync(Guid userId, Guid chatId, StoredSamplingContext context, CancellationToken token) => Task.CompletedTask;
+    public Task<StoredSamplingContext?> ReadAsync(Guid userId, Guid chatId, CancellationToken token) => Task.FromResult<StoredSamplingContext?>(null);
 }

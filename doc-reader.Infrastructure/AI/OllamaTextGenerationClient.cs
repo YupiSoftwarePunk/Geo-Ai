@@ -38,6 +38,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
         {
             Model = options.Model,
             Messages = messages.Select(message => new Message(new ChatRole(message.Role), message.Content)).ToArray(),
+            Format = options.JsonSchema is not null ? System.Text.Json.Nodes.JsonNode.Parse(options.JsonSchema) : options.JsonOutput ? "json" : null,
             Stream = onDelta is not null,
             Think = runtime.Think,
             KeepAlive = runtime.KeepAlive,
@@ -45,7 +46,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
         }, token), token))
         {
             if (response?.Done == true) completed = true;
-            if (response?.Message?.ToolCalls?.Any() == true) throw new InvalidOperationException("External tools are unavailable.");
+            ToolInvocationPolicy.RejectIfRequested(response?.Message?.ToolCalls?.Any() == true);
             if (!string.IsNullOrEmpty(response?.Message?.Content))
             {
                 result.Append(response.Message.Content);

@@ -40,6 +40,9 @@ public sealed record RagOptions(int ChunkSize, int Overlap, int EmbeddingBatchSi
 {
     public float? MinScore { get; init; }
     public int? ContextBudgetTokens { get; init; }
+    public string SearchMode { get; init; } = "semantic";
+    public string Reranker { get; init; } = "none";
+    public bool VerifyEvidenceRelevance { get; init; }
 }
 
 public sealed record StorageOptions(string DocumentRoot, string KeyPath)
@@ -151,7 +154,10 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
                 ConfigurationValue.Integer(configuration, "RAG_SEARCH_LIMIT", 5, 1), ConfigurationValue.Integer(configuration, "CHAT_HISTORY_MESSAGES", 12, 1))
             {
                 MinScore = ConfigurationValue.OptionalCosineScore(configuration, "RAG_SEARCH_MIN_SCORE"),
-                ContextBudgetTokens = ConfigurationValue.OptionalPositiveInteger(configuration, "RAG_CONTEXT_BUDGET_TOKENS")
+                ContextBudgetTokens = ConfigurationValue.OptionalPositiveInteger(configuration, "RAG_CONTEXT_BUDGET_TOKENS"),
+                SearchMode = ConfigurationValue.Choice(configuration, "RAG_SEARCH_MODE", "semantic", ["semantic", "fulltext", "hybrid"]),
+                Reranker = ConfigurationValue.Choice(configuration, "RAG_RERANKER", "none", ["none", "lexical"]),
+                VerifyEvidenceRelevance = ConfigurationValue.Boolean(configuration, "RAG_VERIFY_EVIDENCE_RELEVANCE", false)
             },
             new(ConfigurationValue.DirectoryPath(configuration, "DOCUMENT_ROOT", Path.Combine(AppContext.BaseDirectory, "documents"), contentRoot),
                 ConfigurationValue.DirectoryPath(configuration, "DataProtection:KeyPath", Path.Combine(contentRoot, ".keys"), contentRoot)),
@@ -199,6 +205,13 @@ internal static class ConfigurationValue
     {
         if (string.IsNullOrWhiteSpace(configuration[key])) return null;
         return Integer(configuration, key, 0, 1);
+    }
+
+    internal static string Choice(IConfiguration configuration, string key, string fallback, string[] choices)
+    {
+        var value = configuration[key] ?? fallback;
+        if (!choices.Contains(value, StringComparer.Ordinal)) throw Error(key, "has an unsupported value");
+        return value;
     }
 
     internal static bool Boolean(IConfiguration configuration, string key, bool fallback)

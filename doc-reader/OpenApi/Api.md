@@ -79,6 +79,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | DELETE | `/api/admin/knowledge-sources/{sourceId}` | — | 204 без тела |
 | GET | `/api/admin/agents` | — | 200 AgentConfigurationResponse[] |
 | POST | `/api/admin/agents` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 201 AgentConfigurationResponse |
+| POST | `/api/admin/agents/profiles/{profile}` | `{"model":{"model":"local"},"knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}` | 201 черновик AgentConfigurationResponse; profile = general или geologist |
 | GET | `/api/admin/agents/{agentId}` | — | 200 AgentConfigurationResponse |
 | PUT | `/api/admin/agents/{agentId}` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 200 AgentConfigurationResponse |
 | DELETE | `/api/admin/agents/{agentId}` | — | 204 JSON |
@@ -94,6 +95,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | GET | `/api/agent-chats/{chatId}/export` | — | 200 text/plain; UTF-8, attachment |
 | POST | `/api/agent-chats/{chatId}/messages` | `{"prompt":"Привет","useDocuments":false}` | 200 ChatMessageResponse |
 | GET | `/api/agent-chats/{chatId}/messages` | — | 200 ChatMessageResponse[], limit/beforeMessageId |
+| POST | `/api/agent-chats/{chatId}/tools/{toolName}` | `{"confirmed":true,"arguments":{"operation":"add","left":1,"right":2}}` (`toolName=calculator`) | 200 `{"result":3}`; `sampling_analysis` — см. `SamplingAnalysis.md` |
 | POST | `/api/auth/logout` | — | 204 JSON |
 | POST | `/api/chats` | `{"title":"Диалог из HTTP-фикстуры"}` | 201 ChatSummaryResponse |
 | GET | `/api/chats` | — | 200 ChatSummaryResponse[] |
@@ -330,7 +332,7 @@ sourceFileId — непрозрачная защищённая ссылка дл
 
 | Метод | URL | Роли | JSON-тело | Успешный ответ |
 |---|---|---|---|---|
-| POST | `/api/admin/documents` | admin | `{"sourceFileId":"<значение из GET /api/admin/document-files>","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}` | 201 DocumentAdministrationResponse и Location карточки |
+| POST | `/api/admin/documents` | admin | `{"sourceFileId":"<значение из GET /api/admin/document-files>","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]},"versionFamilyId":null}` | 201 DocumentAdministrationResponse и Location карточки |
 
 Сессионная cookie и CSRF обязательны. Все три поля обязательны; списки могут
 быть пустыми, UUID — непустые, дубли объединяются. Владелец — текущий admin;
@@ -338,6 +340,18 @@ sourceFileId — непрозрачная защищённая ссылка дл
 регистрировать файл и выдавать ACL. Режим фикстур и X-Fixture-Scenario не меняют
 эту операцию. sourceFileId запроса — непрозрачная ссылка выбора; в ответе
 document.sourceFileId — UUID зарегистрированного документа.
+
+Необязательный `versionFamilyId` — непустой UUID, который администратор явно
+назначает разным файлам одного документа при регистрации. Одинаковый UUID
+обозначает одно семейство; значение возвращается в административном ответе.
+Для существующего документа системный администратор вызывает
+`PUT /api/admin/documents/{documentId}/version-family` с телом
+`{"versionFamilyId":"<UUID>"}`; `null` удаляет назначение. Смена назначения
+обновляет версию доступа и требует повторной индексации документа через refresh.
+Существующие документы автоматически не группируются. Если RAG выбирает документ
+из семейства с разными хэшами в разрешённой области, выдаётся предупреждение,
+а не выбирается якобы актуальная версия. Настоящий NAS подключается через
+смонтированный `DOCUMENT_ROOT` и пока не проверен.
 
 Хэш, извлечённый текст и фрагменты строятся из одного снимка байтов. Размер и
 mtime сверяются с выбором. Документ, фрагменты, ACL, источники и аудит сохраняются
@@ -420,6 +434,7 @@ payload индекса автоматически не запускаются. �
 | Метод | URL | Роли | JSON-тело | Успешный ответ |
 |---|---|---|---|---|
 | PUT | `/api/admin/documents/{documentId}/sources` | admin | `{"knowledgeSourceIds":["<UUID источника>"]}` | 200 DocumentAdministrationResponse |
+| PUT | `/api/admin/documents/{documentId}/version-family` | admin | `{"versionFamilyId":"<UUID семейства>"}` или `{"versionFamilyId":null}` | 200 DocumentAdministrationResponse |
 
 Только системный admin, с cookie/CSRF. knowledge_admin не может расширять
 назначения документа. Список обязателен, null/пустой UUID/неверный формат — 400.

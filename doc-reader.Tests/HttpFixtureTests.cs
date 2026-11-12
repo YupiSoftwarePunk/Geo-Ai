@@ -37,6 +37,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "health.ready", "dependencies-healthy", HttpMethod.Get, "/health/ready", "/health/ready");
         await Capture(host, "auth.csrf", "anonymous", HttpMethod.Get, "/api/auth/csrf", "/api/auth/csrf");
         await Capture(host, "chats.unauthorized", "anonymous", HttpMethod.Get, "/api/chats", "/api/chats");
+        await Capture(host, "agent-tools.unauthorized", "anonymous", HttpMethod.Post, $"/api/agent-chats/{ChatId}/tools/calculator", "/api/agent-chats/{chatId}/tools/{toolName}", """{"confirmed":true,"arguments":{"operation":"add","left":1,"right":2}}""");
+        await Capture(host, "agent-profiles.unauthorized", "anonymous", HttpMethod.Post, "/api/admin/agents/profiles/geologist", "/api/admin/agents/profiles/{profile}", """{"model":{"model":"local"},"knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}""");
         await Capture(host, "document-files.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/document-files", "/api/admin/document-files");
         await Capture(host, "admin.role.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/users/" + UserId + "/role", "/api/admin/users/{userId}/role", """{"roleId":"user"}""");
         await Capture(host, "admin.members.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001/members", "/api/admin/groups/{groupId}/members", """{"userIds":[]}""");
@@ -92,6 +94,7 @@ public sealed class HttpFixtureTests
         await Capture(host, "documents.admin.invalid-register", "admin", HttpMethod.Post, "/api/admin/documents", "/api/admin/documents", "{}");
         await Capture(host, "documents.admin.invalid-enabled", "admin", HttpMethod.Put, "/api/admin/documents/40000000-0000-0000-0000-000000000001/enabled", "/api/admin/documents/{documentId}/enabled", "{}");
         await Capture(host, "documents.admin.invalid-sources", "admin", HttpMethod.Put, "/api/admin/documents/40000000-0000-0000-0000-000000000001/sources", "/api/admin/documents/{documentId}/sources", "{}");
+        await Capture(host, "documents.admin.invalid-version-family", "admin", HttpMethod.Put, "/api/admin/documents/00000000-0000-0000-0000-000000000000/version-family", "/api/admin/documents/{documentId}/version-family", "{\"versionFamilyId\":null}");
         await Capture(host, "documents.admin.invalid-refresh", "admin", HttpMethod.Post, "/api/admin/documents/40000000-0000-0000-0000-000000000001/refresh?knowledgeSourceId=00000000-0000-0000-0000-000000000000", "/api/admin/documents/{documentId}/refresh");
         await Capture(host, "documents.admin.invalid-remove-index", "admin", HttpMethod.Delete, "/api/admin/documents/00000000-0000-0000-0000-000000000000/index", "/api/admin/documents/{documentId}/index");
         await Capture(host, "system.settings", "admin-default-overrides", HttpMethod.Get, "/api/admin/settings", "/api/admin/settings");

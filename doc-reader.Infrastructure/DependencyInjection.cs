@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentIndex>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
         services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
+        services.AddScoped<ISamplingContextStore, EfSamplingContextStore>();
         services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();
         services.AddScoped<IAgentDocumentLibrary, AgentDocumentLibrary>();
         services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
@@ -50,6 +51,7 @@ public static class DependencyInjection
         services.AddScoped<IAgentChatStore, EfAgentChatStore>();
         services.AddScoped<IAccountStore, EfAccountStore>();
         services.AddSingleton<IGenerationAccessValidator, GenerationAccessValidator>();
+        services.AddSingleton<IToolAccessValidator, ToolAccessValidator>();
         services.AddScoped<IUserPasswordHasher, UserPasswordHasher>();
         services.AddServiceHealth(probes, options);
         return services;

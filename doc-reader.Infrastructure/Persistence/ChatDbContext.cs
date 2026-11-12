@@ -58,6 +58,15 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
         });
         MessageRequestSchema.Configure(modelBuilder);
         AgentSchema.Configure(modelBuilder);
+        modelBuilder.Entity<AgentSamplingContext>(entity =>
+        {
+            entity.ToTable("agent_sampling_contexts");
+            entity.HasKey(item => item.ChatId);
+            entity.Property(item => item.ContentHash).HasColumnType("text").IsRequired();
+            entity.Property(item => item.Result).HasColumnType("jsonb").IsRequired();
+            entity.HasOne<Chat>().WithMany().HasForeignKey(item => item.ChatId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Document>().WithMany().HasForeignKey(item => item.DocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
         ProcessingJobSchema.Configure(modelBuilder);
         DepartmentSchema.Configure(modelBuilder);
         var allowedRoles = "IN (" + string.Join(", ", SystemRoles.All.Select(role => "'" + role + "'")) + ")";
@@ -163,6 +172,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             {
                 table.HasCheckConstraint("CK_documents_hash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
                 table.HasCheckConstraint("CK_documents_version", "\"AccessVersion\" > 0");
+                table.HasCheckConstraint("CK_documents_version_family", "\"VersionFamilyId\" IS NULL OR \"VersionFamilyId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                 table.HasCheckConstraint("CK_documents_size", "\"SizeBytes\" IS NULL OR \"SizeBytes\" >= 0");
                 table.HasCheckConstraint("CK_documents_extraction", "\"ExtractionKey\" IS NULL OR \"ExtractionKey\" ~ '^[0-9a-f]{64}$'");
                 table.HasCheckConstraint("CK_documents_extraction_metadata", "\"Extraction\" IS NULL OR jsonb_typeof(\"Extraction\") = 'object'");
@@ -171,6 +181,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbC
             entity.HasKey(document => document.Id);
             entity.Property(document => document.RelativePath).HasColumnType("text").IsRequired();
             entity.HasIndex(document => document.RelativePath).IsUnique();
+            entity.HasIndex(document => document.VersionFamilyId);
             entity.Property(document => document.ContentHash).HasMaxLength(64).IsRequired();
             entity.Property(document => document.AccessVersion).IsConcurrencyToken();
             entity.Property(document => document.SpreadsheetData).HasColumnType("jsonb");

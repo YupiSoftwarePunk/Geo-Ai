@@ -95,6 +95,27 @@ public sealed class ConversationContextTests
     }
 
     [Fact]
+    public async Task ConfirmedSamplingResultBypassesRetrievalAndRejectsAlteredModelNumbers()
+    {
+        var analysis = new doc_reader.Application.Services.SamplingTableAnalyzer().Analyze(
+            SamplingTableAnalyzerTests.Snapshot(), SamplingTableAnalyzerTests.Request());
+        var data = JsonSerializer.SerializeToElement(analysis, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        using var model = new Model { ResponseOverride = "{\"difference\":999}" };
+        var pipeline = new RagPipeline(Options(false), model, new Scope());
+        var source = new SourceDocument("samples.xlsx", "", analysis.Criteria.DocumentId, analysis.Criteria.ContentHash);
+        var answer = await pipeline.AnswerForAgentAsync(new("local", "rules", "text", 16000, 0, 512, SamplingResult: data),
+            "Покажи расчёт", [], true, [source], _ => Task.CompletedTask, default);
+        Assert.True(answer.UsedDocuments);
+        Assert.Contains("\"difference\": 7", answer.Answer);
+        Assert.DoesNotContain("999", answer.Answer);
+        Assert.Equal(0, model.EmbedCalls);
+        using var request = JsonDocument.Parse(model.Generation!);
+        var prompt = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        using var user = JsonDocument.Parse(prompt);
+        Assert.Equal(7m, user.RootElement.GetProperty("confirmedSamplingAnalysis").GetProperty("comparison").GetProperty("difference").GetDecimal());
+    }
+
+    [Fact]
     public void LongDocumentsDoNotStarveTheLatestFollowUpExchange()
     {
         var result = ConversationContextBuilder.Build("rules", "поясни это", [new("user", "что за порода?"), new("assistant", "гранит")],
@@ -138,6 +159,7 @@ public sealed class ConversationContextTests
         var answer = await pipeline.AnswerInConversationAsync("Вопрос", [new("user", new string('x', 10000)), new("assistant", "old")], true,
             [new("source.txt", string.Concat(Enumerable.Repeat("Данные😀", 500)))]);
         Assert.Equal(new[] { "source.txt" }, answer.Sources);
+        Assert.Empty(answer.Fragments); // Temporary evidence must not become a catalog document link.
         using var body = JsonDocument.Parse(model.Generation!);
         var messages = body.RootElement.GetProperty("messages").Deserialize<ConversationTurn[]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.True(ConversationContextBuilder.Estimate(messages) + 512 + 256 <= 4096);
@@ -175,7 +197,7 @@ public sealed class ConversationContextTests
 
     internal sealed class Model : HttpMessageHandler
     {
-        internal string? Generation, LastEmbedding;
+        internal string? Generation, LastEmbedding, ResponseOverride, RelevanceOverride;
         internal int GenerationCalls, EmbedCalls;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -189,9 +211,14 @@ public sealed class ConversationContextTests
             }
             Generation = text; GenerationCalls++;
             if (request.RequestUri.AbsolutePath == "/api/generate") return Json("""{"response":"ответ","done":true}""");
+            using var generation = JsonDocument.Parse(text);
+            var messages = generation.RootElement.GetProperty("messages");
+            var system = messages[0].GetProperty("content").GetString();
+            var answer = RelevanceOverride is not null && system?.Contains("Assess whether the selected verbatim quotes", StringComparison.Ordinal) == true
+                ? RelevanceOverride : ResponseOverride ?? EvidenceModelFixture.Respond(messages, "ответ");
             return Json(request.RequestUri.AbsolutePath.StartsWith("/v1/")
-                ? """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ответ"}}]}"""
-                : """{"message":{"role":"assistant","content":"ответ"},"done":true}""");
+                ? JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new { role = "assistant", content = answer } } } })
+                : JsonSerializer.Serialize(new { message = new { role = "assistant", content = answer }, done = true }));
         }
         private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
     }
