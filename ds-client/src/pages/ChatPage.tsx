@@ -6,6 +6,8 @@ import {
   Loader2,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useCallback,
   useLayoutEffect,
@@ -27,6 +29,7 @@ const historyLimit = 50;
 const generationTimeoutMs = 120_000;
 const historyTimeoutMs = 15_000;
 const historyUnavailable = (error: unknown) => isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0);
+const SamplingAnalysisPanel = lazy(async () => ({ default: (await import("../components/SamplingAnalysisPanel")).SamplingAnalysisPanel }));
 
 export const ChatPage = () => {
   const [selection, setSelection] = useState<{ chat?: ChatSummaryResponse | null; version: number }>({ version: 0 });
@@ -94,12 +97,13 @@ export const ChatPage = () => {
   </div>;
 };
 
-export const ChatConversation = ({ initialChat, historyTitle, historyBusy = false, onActivity, onHistoryChanged }: {
+export const ChatConversation = ({ initialChat, historyTitle, historyBusy = false, onActivity, onHistoryChanged, samplingEnabled = false }: {
   initialChat?: ChatSummaryResponse | AgentChatResponse | null;
   historyTitle?: { id: string; title: string };
   historyBusy?: boolean;
   onActivity?: (activity: { chatId: string | undefined; hasDraft: boolean; busy: boolean; unavailable: boolean }) => void;
   onHistoryChanged?: () => void;
+  samplingEnabled?: boolean;
 }) => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
   const [chatId, setChatId] = useState<string | undefined>(initialChat?.id);
@@ -119,6 +123,8 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
   const [error, setError] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [runningAnalysis, setRunningAnalysis] = useState(false);
+  const [analysisMessageId, setAnalysisMessageId] = useState<string>();
   const lifetime = useRef(new AbortController());
   const followBottom = useRef(true);
   const scrollSnapshot = useRef({ top: 0, height: 0 });
@@ -247,7 +253,7 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const content = prompt.trim();
-    if (!content || sending.current || loading || loadingOlder || needsRefresh || historyBusy) return;
+    if (!content || sending.current || loading || loadingOlder || needsRefresh || historyBusy || runningAnalysis) return;
     sending.current = true;
     followBottom.current = true;
     const controller = new AbortController();
@@ -341,7 +347,7 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
     }
   };
 
-  const busy = loading || loadingOlder || messageBeingSent || historyBusy;
+  const busy = loading || loadingOlder || messageBeingSent || historyBusy || runningAnalysis;
 
   return (
     <section aria-labelledby="chat-title" className="chat-page page-text">
@@ -372,6 +378,14 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
       >
         {loading && <LoadingState>Загрузка сообщений…</LoadingState>}
         {unavailable && <p role="status">Диалог удалён или недоступен. Выберите другой диалог в истории.</p>}
+        {samplingEnabled && chatId && !unavailable && <Suspense fallback={<LoadingState>Загрузка анализа таблиц…</LoadingState>}>
+          <SamplingAnalysisPanel chatId={chatId}
+          disabled={loading || loadingOlder || messageBeingSent || needsRefresh} onBusyChange={setRunningAnalysis}
+          onCompleted={assistantId => {
+            setAnalysisMessageId(assistantId);
+            setLoadAttempt(attempt => attempt + 1);
+          }} />
+        </Suspense>}
         {hasOlderMessages && (
           <button
             type="button"
@@ -425,7 +439,9 @@ export const ChatConversation = ({ initialChat, historyTitle, historyBusy = fals
             key={message.id}
             source={message.role === "assistant" ? "AI" : "user"}
             content={
-              message.status === "failed"
+              message.role === "assistant" && message.id === analysisMessageId && message.status === "completed"
+                ? "Результат программного анализа показан в панели таблицы."
+                : message.status === "failed"
                 ? [
                     message.content,
                     message.error || "Не удалось получить ответ.",

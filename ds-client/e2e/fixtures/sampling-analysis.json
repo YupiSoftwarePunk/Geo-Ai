@@ -1,0 +1,411 @@
+{
+  "control": {
+    "method": "interval gaps: next.start - previous.end in interval order; sequence: next - previous in source-row order; comparison: last - first in source-row order; anomaly: explicit inclusive bounds",
+    "constraints": [
+      "No unit conversion or formula evaluation; results apply only to selected rows.",
+      "Unit strings must be confirmed by a domain specialist; matching labels do not establish physical compatibility.",
+      "Missing values are reported, never estimated.",
+      "CSV text numbers use the explicitly selected numeric format; spreadsheet numeric cells use invariant format."
+    ],
+    "criteria": {
+      "documentId": "10000000-0000-0000-0000-000000000001",
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tableId": "sheet-1",
+      "startColumn": 1,
+      "endColumn": 2,
+      "valueColumn": 3,
+      "groupColumn": 5,
+      "rows": [
+        3,
+        4,
+        5
+      ],
+      "intervalUnit": "м",
+      "valueUnit": "%",
+      "numberFormat": "invariant",
+      "maxRows": 3,
+      "anomalyMinimum": 0,
+      "anomalyMaximum": 8,
+      "sequenceColumn": 4,
+      "expectedSequenceStep": 1
+    },
+    "extractorVersion": "test",
+    "sourceId": "fixture",
+    "groupValue": "К-1",
+    "groupCells": [
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 3,
+        "column": 5,
+        "rawValue": "К-1"
+      },
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 4,
+        "column": 5,
+        "rawValue": "К-1"
+      },
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 5,
+        "column": 5,
+        "rawValue": "К-1"
+      }
+    ],
+    "intervalUnit": "м",
+    "valueUnit": "%",
+    "numberFormat": "invariant",
+    "maxRows": 3,
+    "anomalyMinimum": 0,
+    "anomalyMaximum": 8,
+    "gaps": [
+      {
+        "from": 1,
+        "to": 2,
+        "length": 1,
+        "previousEnd": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 3,
+          "column": 2,
+          "rawValue": "1"
+        },
+        "nextStart": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 4,
+          "column": 1,
+          "rawValue": "2"
+        }
+      }
+    ],
+    "missingValues": [
+      {
+        "cell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 5,
+          "column": 3,
+          "rawValue": null
+        }
+      }
+    ],
+    "anomalies": [
+      {
+        "value": 9,
+        "cell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 4,
+          "column": 3,
+          "rawValue": "9"
+        },
+        "criterion": "above_maximum"
+      }
+    ],
+    "sequenceBreaks": [
+      {
+        "previous": 102,
+        "next": 104,
+        "expectedStep": 1,
+        "previousCell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 4,
+          "column": 4,
+          "rawValue": "102"
+        },
+        "nextCell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 5,
+          "column": 4,
+          "rawValue": "104"
+        }
+      }
+    ],
+    "comparison": {
+      "first": 2,
+      "last": 9,
+      "difference": 7,
+      "firstCell": {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 3,
+        "column": 3,
+        "rawValue": "2"
+      },
+      "lastCell": {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 4,
+        "column": 3,
+        "rawValue": "9"
+      }
+    },
+    "extractionKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "empty": {
+    "method": "interval gaps: next.start - previous.end in interval order; sequence: next - previous in source-row order; comparison: last - first in source-row order; anomaly: explicit inclusive bounds",
+    "constraints": [
+      "No unit conversion or formula evaluation; results apply only to selected rows.",
+      "Unit strings must be confirmed by a domain specialist; matching labels do not establish physical compatibility.",
+      "Missing values are reported, never estimated.",
+      "CSV text numbers use the explicitly selected numeric format; spreadsheet numeric cells use invariant format."
+    ],
+    "criteria": {
+      "documentId": "10000000-0000-0000-0000-000000000001",
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tableId": "sheet-1",
+      "startColumn": 1,
+      "endColumn": 2,
+      "valueColumn": 3,
+      "groupColumn": 5,
+      "rows": [
+        5
+      ],
+      "intervalUnit": "м",
+      "valueUnit": "%",
+      "numberFormat": "invariant",
+      "maxRows": 3,
+      "anomalyMinimum": 0,
+      "anomalyMaximum": 8,
+      "sequenceColumn": 4,
+      "expectedSequenceStep": 1
+    },
+    "extractorVersion": "test",
+    "sourceId": "fixture",
+    "groupValue": "К-1",
+    "groupCells": [
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 5,
+        "column": 5,
+        "rawValue": "К-1"
+      }
+    ],
+    "intervalUnit": "м",
+    "valueUnit": "%",
+    "numberFormat": "invariant",
+    "maxRows": 3,
+    "anomalyMinimum": 0,
+    "anomalyMaximum": 8,
+    "gaps": [],
+    "missingValues": [
+      {
+        "cell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 5,
+          "column": 3,
+          "rawValue": null
+        }
+      }
+    ],
+    "anomalies": [],
+    "sequenceBreaks": [],
+    "comparison": null,
+    "extractionKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "precise": {
+    "method": "interval gaps: next.start - previous.end in interval order; sequence: next - previous in source-row order; comparison: last - first in source-row order; anomaly: explicit inclusive bounds",
+    "constraints": [
+      "No unit conversion or formula evaluation; results apply only to selected rows.",
+      "Unit strings must be confirmed by a domain specialist; matching labels do not establish physical compatibility.",
+      "Missing values are reported, never estimated.",
+      "CSV text numbers use the explicitly selected numeric format; spreadsheet numeric cells use invariant format."
+    ],
+    "criteria": {
+      "documentId": "10000000-0000-0000-0000-000000000001",
+      "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tableId": "sheet-1",
+      "startColumn": 1,
+      "endColumn": 2,
+      "valueColumn": 3,
+      "groupColumn": 5,
+      "rows": [
+        3,
+        4,
+        5
+      ],
+      "intervalUnit": "м",
+      "valueUnit": "%",
+      "numberFormat": "invariant",
+      "maxRows": 3,
+      "anomalyMinimum": 0,
+      "anomalyMaximum": 8,
+      "sequenceColumn": 4,
+      "expectedSequenceStep": 1
+    },
+    "extractorVersion": "test",
+    "sourceId": "fixture",
+    "groupValue": "К-1",
+    "groupCells": [
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 3,
+        "column": 5,
+        "rawValue": "К-1"
+      },
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 4,
+        "column": 5,
+        "rawValue": "К-1"
+      },
+      {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 5,
+        "column": 5,
+        "rawValue": "К-1"
+      }
+    ],
+    "intervalUnit": "м",
+    "valueUnit": "%",
+    "numberFormat": "invariant",
+    "maxRows": 3,
+    "anomalyMinimum": 0,
+    "anomalyMaximum": 8,
+    "gaps": [
+      {
+        "from": 1,
+        "to": 2,
+        "length": 1,
+        "previousEnd": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 3,
+          "column": 2,
+          "rawValue": "1"
+        },
+        "nextStart": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 4,
+          "column": 1,
+          "rawValue": "2"
+        }
+      }
+    ],
+    "missingValues": [
+      {
+        "cell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 5,
+          "column": 3,
+          "rawValue": null
+        }
+      }
+    ],
+    "anomalies": [
+      {
+        "value": 9,
+        "cell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 4,
+          "column": 3,
+          "rawValue": "9"
+        },
+        "criterion": "above_maximum"
+      }
+    ],
+    "sequenceBreaks": [
+      {
+        "previous": 102,
+        "next": 104,
+        "expectedStep": 1,
+        "previousCell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 4,
+          "column": 4,
+          "rawValue": "102"
+        },
+        "nextCell": {
+          "documentId": "10000000-0000-0000-0000-000000000001",
+          "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tableId": "sheet-1",
+          "sheet": "Керн",
+          "row": 5,
+          "column": 4,
+          "rawValue": "104"
+        }
+      }
+    ],
+    "comparison": {
+      "first": 2.00000000000000000000000001,
+      "last": 9,
+      "difference": 6.99999999999999999999999999,
+      "firstCell": {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 3,
+        "column": 3,
+        "rawValue": "2.00000000000000000000000001"
+      },
+      "lastCell": {
+        "documentId": "10000000-0000-0000-0000-000000000001",
+        "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tableId": "sheet-1",
+        "sheet": "Керн",
+        "row": 4,
+        "column": 3,
+        "rawValue": "9"
+      }
+    },
+    "extractionKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}
