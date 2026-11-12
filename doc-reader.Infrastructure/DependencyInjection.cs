@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<ISamplingContextStore, EfSamplingContextStore>();
         services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();
         services.AddScoped<IAgentDocumentLibrary, AgentDocumentLibrary>();
+        services.AddSingleton<IGeologicalDraftInspector, GeologicalDraftInspector>();
         services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
         services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
         services.AddScoped<IDocumentFileCatalog, DocumentFileCatalog>();

@@ -52,6 +52,11 @@ public static class DependencyInjection
         builder.Services.AddScoped<AgentConfigurationService>();
         builder.Services.AddScoped<AgentChatService>();
         builder.Services.AddScoped<AgentMessageService>();
+        builder.Services.AddSingleton(new doc_reader.Application.Models.GeologicalDraftLimits(
+            int.TryParse(builder.Configuration["GEOLOGICAL_DRAFT_MAX_DOCUMENTS"], out var draftDocuments) ? draftDocuments : null,
+            int.TryParse(builder.Configuration["GEOLOGICAL_DRAFT_MAX_FRAGMENTS"], out var draftFragments) ? draftFragments : null,
+            int.TryParse(builder.Configuration["GEOLOGICAL_DRAFT_MAX_CHARACTERS"], out var draftCharacters) ? draftCharacters : null));
+        builder.Services.AddScoped<GeologicalDraftGenerationService>();
         builder.Services.AddScoped<ToolExecutionService>();
         builder.Services.AddSingleton<doc_reader.Api.Serialization.AgentChatExportWriter>();
         builder.Services.AddScoped<KnowledgeSourceService>();
