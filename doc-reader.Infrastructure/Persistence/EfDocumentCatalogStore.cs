@@ -150,6 +150,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
             SourceIds = document.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray()
         });
         await database.SaveChangesAsync(token);
+        await SaveVersionBytesAsync(document.Id, document.ContentHash, document.OriginalBytes, token);
         await transaction.CommitAsync(token);
     }
 
@@ -237,6 +238,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     {
         await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        await SaveVersionBytesAsync(documentId, content.ContentHash, content.OriginalBytes, token);
         // Keep the access version and indexed point IDs when the complete persisted
         // extraction snapshot is unchanged. Authorization and the row lock are still
         // required, and the worker will still upsert and clean obsolete index points.
@@ -275,6 +277,15 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
                 existing.Section != incoming.Section || JsonSerializer.Serialize(existing.Origin) != JsonSerializer.Serialize(incoming.Origin)) return false;
         }
         return true;
+    }
+
+    private async Task SaveVersionBytesAsync(Guid documentId, string hash, byte[]? bytes, CancellationToken token)
+    {
+        // Legacy/test extractors may not provide source bytes. Never fabricate an archive.
+        if (bytes is null) return;
+        if (!string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), hash, StringComparison.Ordinal))
+            throw new DocumentFileChangedException();
+        await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO document_version_bytes (\"DocumentId\", \"ContentHash\", \"Content\") VALUES ({documentId}, {hash}, {bytes}) ON CONFLICT (\"DocumentId\", \"ContentHash\") DO NOTHING", token);
     }
 
     public async Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)

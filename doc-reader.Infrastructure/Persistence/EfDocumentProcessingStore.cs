@@ -60,21 +60,72 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         await transaction.CommitAsync(token);
         return await ReadWorkAsync(claim, token);
     }
+    public sealed class PendingIndexRemoval
+    {
+        public Guid DocumentId { get; set; }
+        public Guid ActorId { get; set; }
+        public string RequestId { get; set; } = "";
+    }
+
     public async Task RemoveIndexExclusiveAsync(Guid actorId, Guid documentId, string requestId,
+        Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
+    {
+        await using (var transaction = await database.Database.BeginTransactionAsync(token))
+        {
+            var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+            var pending = await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals WHERE \"DocumentId\" = {documentId}").AnyAsync(token);
+            if (!pending)
+            {
+                if (await database.ProcessingJobs.AnyAsync(job => job.DocumentId == documentId &&
+                    (job.Status == ProcessingJobState.Queued || job.Status == ProcessingJobState.Processing), token))
+                    throw new ProcessingJobConflictException();
+                document.AccessVersion = checked(document.AccessVersion + 1);
+                Audit(actorId, document, "document.index_removal_requested", requestId);
+                await database.SaveChangesAsync(token);
+                await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO document_index_removals (\"DocumentId\", \"ActorId\", \"RequestId\") VALUES ({documentId}, {actorId}, {requestId})", token);
+            }
+            await transaction.CommitAsync(token);
+        }
+        await CompleteIndexRemovalAsync(documentId, actorId, requestId, remove, token);
+    }
+
+    public async Task<bool> RecoverIndexRemovalAsync(Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
+    {
+        Guid? after = null;
+        while (true)
+        {
+            var pending = after is null
+                ? await database.Database.SqlQueryRaw<PendingIndexRemoval>("SELECT \"DocumentId\", \"ActorId\", \"RequestId\" FROM document_index_removals ORDER BY \"DocumentId\" LIMIT 1").FirstOrDefaultAsync(token)
+                : await database.Database.SqlQuery<PendingIndexRemoval>($"SELECT \"DocumentId\", \"ActorId\", \"RequestId\" FROM document_index_removals WHERE \"DocumentId\" > {after.Value} ORDER BY \"DocumentId\" LIMIT 1").FirstOrDefaultAsync(token);
+            if (pending is null) return false;
+            try
+            {
+                await CompleteIndexRemovalAsync(pending.DocumentId, pending.ActorId, pending.RequestId, remove, token);
+                return true;
+            }
+            catch (ResourceAccessDeniedException)
+            {
+                // Keep the revoked operation for a currently authorized administrator,
+                // while allowing recovery of other documents to continue.
+                after = pending.DocumentId;
+            }
+        }
+    }
+
+    private async Task CompleteIndexRemovalAsync(Guid documentId, Guid actorId, string requestId,
         Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
-        if (await database.ProcessingJobs.AnyAsync(job => job.DocumentId == documentId &&
-            (job.Status == ProcessingJobState.Queued || job.Status == ProcessingJobState.Processing), token))
-            throw new ProcessingJobConflictException();
-        document.AccessVersion = checked(document.AccessVersion + 1);
-        Audit(actorId, document, "document.index_removal_requested", requestId);
-        await database.SaveChangesAsync(token);
+        if (!await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals WHERE \"DocumentId\" = {documentId}").AnyAsync(token))
+        {
+            await transaction.CommitAsync(token);
+            return;
+        }
         var snapshot = new SourceDocument(document.RelativePath, "", document.Id, document.ContentHash, document.AccessVersion, actorId);
-        // The row lock is held until Qdrant completes; enqueue takes the same row lock.
         await remove(snapshot, token);
         await ValidateRemovalAsync(actorId, snapshot, token);
+        await database.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM document_index_removals WHERE \"DocumentId\" = {documentId}", token);
         Audit(actorId, document, "document.index_removed", requestId);
         await database.SaveChangesAsync(token);
         await transaction.CommitAsync(token);

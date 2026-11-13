@@ -40,6 +40,9 @@ public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, Backen
         {
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<IDocumentProcessingStore>().RecoverExpiredAsync(DateTime.UtcNow - options.InferenceRequests.RequestTimeout, token);
+            try { await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().RecoverIndexRemovalAsync(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error) { logger.LogError("Index removal recovery failed with {ExceptionType}.", error.GetType().Name); }
             return await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().ProcessNextAsync(token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }

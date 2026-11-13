@@ -56,7 +56,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
             var metadata = new DocumentExtractionMetadata(extraction.ExtractorVersion, extraction.Outcome.ToString(),
                 extraction.Warnings.Select(warning => new DocumentExtractionDiagnostic(warning.Code.ToString(), warning.SegmentOrdinal, warning.Page)).ToArray(),
                 extraction.Errors.Select(error => new DocumentExtractionDiagnostic(error.Code.ToString(), error.SegmentOrdinal)).ToArray());
-            return new(text, hash, source.FileName, source.MediaType, bytes.LongLength, modified, extractionKey, fragments, metadata, spreadsheetData);
+            return new(text, hash, source.FileName, source.MediaType, bytes.LongLength, modified, extractionKey, fragments, metadata, spreadsheetData) { OriginalBytes = bytes };
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {

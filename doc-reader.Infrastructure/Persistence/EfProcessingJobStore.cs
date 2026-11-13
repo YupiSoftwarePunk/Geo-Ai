@@ -81,6 +81,8 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
         var document = await database.Documents.FromSqlInterpolated($"SELECT * FROM documents WHERE \"Id\" = {documentId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(token) ?? throw new ResourceAccessDeniedException();
         if (!document.IsEnabled) throw new ResourceAccessDeniedException();
+        if (await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals WHERE \"DocumentId\" = {documentId}").AnyAsync(token))
+            throw new ProcessingJobConflictException();
         var sources = await database.KnowledgeSources.Where(source => source.IsEnabled &&
             (!sourceId.HasValue || source.Id == sourceId.Value) &&
             database.DocumentKnowledgeSources.Any(link => link.DocumentId == documentId && link.KnowledgeSourceId == source.Id) &&

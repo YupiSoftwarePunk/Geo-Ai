@@ -79,6 +79,28 @@ public sealed class PostgresDocumentProcessingTests
     }
 
     [PostgreSqlFact]
+    public async Task RegistrationAndRefreshRetainDistinctOriginalByteSnapshots()
+    {
+        await using var f = await Fixture.Start();
+        var initialBytes = await File.ReadAllBytesAsync(f.Path);
+        var nextBytes = System.Text.Encoding.UTF8.GetBytes("Новая версия геологического документа");
+        await File.WriteAllBytesAsync(f.Path, nextBytes);
+        using (var queued = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await f.Process();
+        await using (var db = f.Database.CreateContext())
+        {
+            var versions = await db.Database.SqlQueryRaw<byte[]>("SELECT \"Content\" AS \"Value\" FROM document_version_bytes ORDER BY \"CreatedAtUtc\"").ToArrayAsync();
+            Assert.Equal(2, versions.Length);
+            Assert.Equal(initialBytes, versions[0]);
+            Assert.Equal(nextBytes, versions[1]);
+        }
+        using (var again = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
+        await f.Process();
+        await using var check = f.Database.CreateContext();
+        Assert.Equal(2, await check.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM document_version_bytes").SingleAsync());
+    }
+
+    [PostgreSqlFact]
     public async Task RefreshQueuesBeforeExtractingTheSourceText()
     {
         await using var f = await Fixture.Start();
@@ -644,7 +666,7 @@ public sealed class PostgresDocumentProcessingTests
     }
 
     [PostgreSqlFact]
-    public async Task IndexDeletionFollowedByFailureCanBeRepairedByRefreshing()
+    public async Task IndexDeletionFollowedByFailureIsRecoveredBeforeRefresh()
     {
         await using var f = await Fixture.Start();
         using (var first = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
@@ -659,13 +681,58 @@ public sealed class PostgresDocumentProcessingTests
         Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
         await using (var db = f.Database.CreateContext())
         {
-            Assert.Equal(originalVersion, (await db.Documents.SingleAsync()).AccessVersion);
+            Assert.True((await db.Documents.SingleAsync()).AccessVersion > originalVersion);
             Assert.Empty(await db.AuditEvents.Where(item => item.Action == "document.index_removed").ToArrayAsync());
         }
         index.FailAfterRemove = false;
+        using (var blocked = await f.Refresh()) Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        await using (var db = f.Database.CreateContext())
+            Assert.Single(await db.Database.SqlQueryRaw<Guid>("SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals").ToArrayAsync());
+        // A new scope represents recovery by a restarted worker with no request-local state.
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+        {
+            var recovery = scope.ServiceProvider.GetRequiredService<DocumentProcessingService>();
+            Assert.True(await recovery.RecoverIndexRemovalAsync(default));
+            Assert.False(await recovery.RecoverIndexRemovalAsync(default));
+        }
+        await using (var db = f.Database.CreateContext())
+        {
+            Assert.Empty(await db.Database.SqlQueryRaw<Guid>("SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals").ToArrayAsync());
+            Assert.Single(await db.AuditEvents.Where(item => item.Action == "document.index_removed").ToArrayAsync());
+        }
         using (var refresh = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
         await f.Process();
         Assert.True(await f.Vectors.CountAsync(f.Collection) > 0);
+    }
+
+    [PostgreSqlFact]
+    public async Task RevokedPendingRemovalDoesNotBlockRecoveryOfAnotherDocument()
+    {
+        await using var f = await Fixture.Start();
+        using (var first = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        await f.Process();
+        var index = (IndexProxy)f.Host.Services.GetRequiredService<IDocumentIndex>();
+        index.FailRemove = true;
+        using (var removal = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, removal.StatusCode);
+        var blockedId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var revokedActor = Guid.NewGuid();
+        await using (var db = f.Database.CreateContext())
+        {
+            var existing = await db.Documents.AsNoTracking().SingleAsync();
+            db.Documents.Add(new Document { Id = blockedId, OwnerId = f.Admin.Id, RelativePath = "revoked.txt", ContentHash = existing.ContentHash });
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO document_index_removals (\"DocumentId\", \"ActorId\", \"RequestId\") VALUES ({blockedId}, {revokedActor}, {"revoked-recovery"})");
+        }
+        index.FailRemove = false;
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+        {
+            var recovery = scope.ServiceProvider.GetRequiredService<DocumentProcessingService>();
+            Assert.True(await recovery.RecoverIndexRemovalAsync(default));
+            Assert.False(await recovery.RecoverIndexRemovalAsync(default));
+        }
+        await using (var db = f.Database.CreateContext())
+            Assert.Equal(blockedId, Assert.Single(await db.Database.SqlQueryRaw<Guid>("SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals").ToArrayAsync()));
     }
 
     [PostgreSqlFact]
@@ -679,9 +746,9 @@ public sealed class PostgresDocumentProcessingTests
         using var failed = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index"); Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
         await using (var db = f.Database.CreateContext())
         {
-            Assert.Empty(await db.AuditEvents.Where(entry => entry.Action == "document.index_removal_requested").ToArrayAsync());
+            Assert.Single(await db.AuditEvents.Where(entry => entry.Action == "document.index_removal_requested").ToArrayAsync());
             Assert.Empty(await db.AuditEvents.Where(entry => entry.Action == "document.index_removed").ToArrayAsync());
-            Assert.Equal(versionBeforeRemoval, (await db.Documents.SingleAsync()).AccessVersion);
+            Assert.True((await db.Documents.SingleAsync()).AccessVersion > versionBeforeRemoval);
         }
         index.FailRemove = false; using var retry = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
         Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode); Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));

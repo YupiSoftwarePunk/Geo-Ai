@@ -2,6 +2,9 @@ namespace doc_reader.Domain.Entities;
 
 public sealed class Document
 {
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte[]? OriginalBytes { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid OwnerId { get; set; }
     public string RelativePath { get; set; } = "";

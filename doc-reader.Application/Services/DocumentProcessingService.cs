@@ -66,4 +66,8 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
         await jobs.CompleteAsync(claim, failure, failure.HasValue ? [] : warnings.Distinct().ToArray(), count, observedHash, observedKey, CancellationToken.None);
         return true;
     }
+
+    public Task<bool> RecoverIndexRemovalAsync(CancellationToken token) =>
+        store.RecoverIndexRemovalAsync((document, ct) => index.RemoveAsync(document.DocumentId!.Value,
+            inner => store.ValidateRemovalAsync(document.RequestedByUserId!.Value, document, inner), ct), token);
 }
