@@ -3,6 +3,7 @@
 ###############################################################################
 * text=auto
 *.sh text eol=lf
+deploy/postgres/* text eol=lf
 # Preserve the exact upstream license bytes checked by deploy/model.lock.json.
 deploy/qwen-model.LICENSE.txt -text
 

@@ -3,9 +3,20 @@ FROM qdrant/qdrant:v1.19.1@sha256:12364fe851b9f17356fc88189fc06d1b521262e04659ec
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca AS base
 WORKDIR /app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl libopenblas0 libunwind8 \
-    && rm -rf /var/lib/apt/lists/*
+ARG UBUNTU_SNAPSHOT=20261101T000000Z
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in amd64|i386) archive=ubuntu ;; *) archive=ubuntu-ports ;; esac; \
+    snapshot_url="https://snapshot.ubuntu.com/$archive/$UBUNTU_SNAPSHOT/"; \
+    for suite in noble noble-updates noble-security; do \
+        printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg check-valid-until=no] %s %s main universe\n' \
+            "$snapshot_url" "$suite"; \
+    done > /tmp/ubuntu-snapshot.list; \
+    set -- -o Dir::Etc::sourcelist=/tmp/ubuntu-snapshot.list -o Dir::Etc::sourceparts=-; \
+    apt-get "$@" -o APT::Update::Error-Mode=any update; \
+    apt-get "$@" install -y --no-install-recommends ca-certificates curl libopenblas0 libunwind8; \
+    rm -rf /var/lib/apt/lists/*; \
+    rm -f /tmp/ubuntu-snapshot.list /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log \
+        /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 COPY --from=ollama /bin/ollama /usr/local/bin/ollama
 COPY --from=ollama /usr/lib/ollama /usr/local/lib/ollama
 COPY --from=qdrant /qdrant /qdrant
@@ -41,18 +52,18 @@ USER $APP_UID
 FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
-COPY ["doc-reader.Domain/doc-reader.Domain.csproj", "doc-reader.Domain/"]
-COPY ["doc-reader.Application/doc-reader.Application.csproj", "doc-reader.Application/"]
-COPY ["doc-reader.Infrastructure/doc-reader.Infrastructure.csproj", "doc-reader.Infrastructure/"]
-COPY ["doc-reader/doc-reader.csproj", "doc-reader/"]
-RUN dotnet restore "./doc-reader/doc-reader.csproj"
+COPY ["doc-reader.Domain/doc-reader.Domain.csproj", "doc-reader.Domain/packages.lock.json", "doc-reader.Domain/"]
+COPY ["doc-reader.Application/doc-reader.Application.csproj", "doc-reader.Application/packages.lock.json", "doc-reader.Application/"]
+COPY ["doc-reader.Infrastructure/doc-reader.Infrastructure.csproj", "doc-reader.Infrastructure/packages.lock.json", "doc-reader.Infrastructure/"]
+COPY ["doc-reader/doc-reader.csproj", "doc-reader/packages.lock.json", "doc-reader/"]
+RUN dotnet restore "./doc-reader/doc-reader.csproj" --locked-mode --source https://api.nuget.org/v3/index.json
 COPY . .
 WORKDIR "/src/doc-reader"
-RUN dotnet build "./doc-reader.csproj" -c $BUILD_CONFIGURATION -o /app/build
+RUN dotnet build "./doc-reader.csproj" --no-restore -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish "./doc-reader.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+RUN dotnet publish "./doc-reader.csproj" --no-restore -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 FROM base AS final
 WORKDIR /app

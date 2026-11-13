@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up Doc Reader PostgreSQL
+Requires=docker.service
+After=docker.service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/doc-reader
+EnvironmentFile=/etc/doc-reader/postgres-backup.env
+ExecStart=/bin/bash deploy/postgres/postgres.sh
+TimeoutStartSec=2h
