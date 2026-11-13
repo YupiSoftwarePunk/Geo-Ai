@@ -60,29 +60,30 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         await transaction.CommitAsync(token);
         return await ReadWorkAsync(claim, token);
     }
-    public async Task<SourceDocument> BeginRemovalAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token)
+    public async Task RemoveIndexExclusiveAsync(Guid actorId, Guid documentId, string requestId,
+        Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        if (await database.ProcessingJobs.AnyAsync(job => job.DocumentId == documentId &&
+            (job.Status == ProcessingJobState.Queued || job.Status == ProcessingJobState.Processing), token))
+            throw new ProcessingJobConflictException();
         document.AccessVersion = checked(document.AccessVersion + 1);
         Audit(actorId, document, "document.index_removal_requested", requestId);
-        await database.SaveChangesAsync(token); await transaction.CommitAsync(token);
-        return new(document.RelativePath, "", document.Id, document.ContentHash, document.AccessVersion, actorId);
+        await database.SaveChangesAsync(token);
+        var snapshot = new SourceDocument(document.RelativePath, "", document.Id, document.ContentHash, document.AccessVersion, actorId);
+        // The row lock is held until Qdrant completes; enqueue takes the same row lock.
+        await remove(snapshot, token);
+        await ValidateRemovalAsync(actorId, snapshot, token);
+        Audit(actorId, document, "document.index_removed", requestId);
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
     }
 
     public async Task ValidateRemovalAsync(Guid actorId, SourceDocument document, CancellationToken token)
     {
         var entry = await documents.FindAdministrationAsync(actorId, document.DocumentId!.Value, token) ?? throw new ResourceAccessDeniedException();
         if (entry.Document.AccessVersion != document.AccessVersion) throw new DocumentFileChangedException();
-    }
-
-    public async Task FinishRemovalAsync(Guid actorId, SourceDocument snapshot, string requestId, CancellationToken token)
-    {
-        await using var transaction = await database.Database.BeginTransactionAsync(token);
-        var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, snapshot.DocumentId!.Value, token);
-        if (document.AccessVersion != snapshot.AccessVersion) throw new DocumentFileChangedException();
-        Audit(actorId, document, "document.index_removed", requestId);
-        await database.SaveChangesAsync(token); await transaction.CommitAsync(token);
     }
 
     private async Task<(ProcessingJob Job, Document Document)> ReadClaim(ProcessingJobClaim claim, CancellationToken token)

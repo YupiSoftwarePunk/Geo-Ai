@@ -33,7 +33,10 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             StartedAtUtc = job.StartedAtUtc,
             FinishedAtUtc = job.FinishedAtUtc,
             Warnings = job.Warnings,
-            Failure = job.Failure
+            Failure = job.Failure,
+            ContentHash = job.ContentHash,
+            ExtractionKey = job.ExtractionKey,
+            IndexedFragments = job.IndexedFragments
         });
 
     public async Task<IReadOnlyList<ProcessingJob>> ListManagedAsync(Guid actorId, int offset, int limit, CancellationToken token) =>
@@ -41,6 +44,21 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
 
     public Task<ProcessingJob?> FindManagedAsync(Guid actorId, Guid jobId, CancellationToken token) =>
         Managed(actorId).SingleOrDefaultAsync(job => job.Id == jobId, token);
+
+    public async Task<IReadOnlyList<DocumentProcessingAttempt>> ListManagedDocumentAttemptsAsync(Guid actorId, Guid documentId, int offset, int limit, CancellationToken token)
+    {
+        if (actorId == Guid.Empty || documentId == Guid.Empty || offset < 0 || limit <= 0) throw new ArgumentException("Invalid document history request.");
+        var jobs = await Managed(actorId).Where(job => job.DocumentId == documentId)
+            .OrderByDescending(job => job.Attempt).ThenBy(job => job.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+        var ids = jobs.Select(job => job.Id).ToArray();
+        var snapshots = await database.ProcessingJobRefreshes.AsNoTracking().Where(item => ids.Contains(item.JobId))
+            .ToDictionaryAsync(item => item.JobId, token);
+        return jobs.Select(job => snapshots.TryGetValue(job.Id, out var refresh)
+            ? new DocumentProcessingAttempt(job, refresh.InputContentHash, refresh.ContentHash, refresh.ExtractionKey)
+            : new DocumentProcessingAttempt(job, job.ContentHash,
+                job.Status is ProcessingJobState.Succeeded or ProcessingJobState.SucceededWithWarnings ? job.ContentHash : null,
+                job.Status is ProcessingJobState.Succeeded or ProcessingJobState.SucceededWithWarnings ? job.ExtractionKey : null)).ToArray();
+    }
 
     private Task<bool> CanManageAsync(Guid? actorId, Guid documentId, Guid sourceId, CancellationToken token) =>
         database.Documents.AnyAsync(document => document.Id == documentId && document.IsEnabled &&

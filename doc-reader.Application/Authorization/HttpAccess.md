@@ -22,6 +22,8 @@
 | GET | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | GET | `/api/admin/document-files` | real | admin | Admin; только метаданные файлов внутри DOCUMENT_ROOT; непрозрачные ссылки не предоставляют право чтения |
 | GET | `/api/admin/documents/{documentId}/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| GET | `/api/admin/documents/{documentId}/status` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; задания доступны при назначении источника |
+| GET | `/api/admin/documents/{documentId}/versions` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; задания доступны при назначении источника |
 | GET | `/api/admin/documents/{documentId}` | real | knowledge_admin, admin | Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно |
 | GET | `/api/admin/documents` | real | knowledge_admin, admin | Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно |
 | GET | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
@@ -60,6 +62,7 @@
 | POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/documents/{documentId}/refresh` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права |
+| POST | `/api/admin/documents/{documentId}/retry` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; задания доступны при назначении источника |
 | POST | `/api/admin/documents` | real | admin | Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит |
 | POST | `/api/admin/groups` | real | admin | Admin; валидация объектов и атомарный аудит |
 | POST | `/api/admin/jobs/retry` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |

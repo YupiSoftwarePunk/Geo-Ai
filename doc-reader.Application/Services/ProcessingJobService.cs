@@ -2,6 +2,7 @@ using doc_reader.Application.Contracts;
 using doc_reader.Application.Models;
 using doc_reader.Domain.Entities;
 using doc_reader.Application.DTO.Jobs;
+using doc_reader.Application.DTO.Documents;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.DTO.Processing;
 using doc_reader.Application.Exceptions;
@@ -9,7 +10,7 @@ using doc_reader.Application.Options;
 
 namespace doc_reader.Application.Services;
 
-public sealed class ProcessingJobService(IProcessingJobStore store)
+public sealed class ProcessingJobService(IProcessingJobStore store, IDocumentCatalogStore? documents = null)
 {
     public async Task<PageResult<ProcessingJobResponse>> ListAsync(Guid actorId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
     {
@@ -37,6 +38,42 @@ public sealed class ProcessingJobService(IProcessingJobStore store)
         var job = await store.FindManagedAsync(actorId, jobId, token) ?? throw new ResourceAccessDeniedException();
         return ToResponse(await store.EnqueueAsync(actorId, job.DocumentId, job.KnowledgeSourceId, job.Id, requestId, token));
     }
+
+    public async Task<PageResult<DocumentProcessingAttemptResponse>> ListDocumentAttemptsAsync(Guid actorId, Guid documentId,
+        ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var catalog = documents ?? throw new InvalidOperationException("Document catalog is unavailable.");
+        var entry = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        var limit = pagination.GetLimit(page.Limit);
+        var jobs = await store.ListManagedDocumentAttemptsAsync(actorId, documentId, page.Offset, limit + 1, token);
+        var current = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        if (current.Document.AccessVersion != entry.Document.AccessVersion) throw new ResourceAccessDeniedException();
+        return PageResult.FromOffset(jobs.Select(ToAttemptResponse).ToArray(), limit, page.Offset);
+    }
+
+    public async Task<DocumentProcessingStatusResponse> GetDocumentStatusAsync(Guid actorId, Guid documentId, CancellationToken token)
+    {
+        var catalog = documents ?? throw new InvalidOperationException("Document catalog is unavailable.");
+        var entry = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        var latest = await store.ListManagedDocumentAttemptsAsync(actorId, documentId, 0, 1, token);
+        var current = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        if (current.Document.AccessVersion != entry.Document.AccessVersion) throw new ResourceAccessDeniedException();
+        return new(documentId, current.Document.IsEnabled, current.Document.ContentHash,
+            latest.Count == 0 ? null : ToAttemptResponse(latest[0]));
+    }
+
+    public async Task<ProcessingJobResponse> RetryDocumentAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token)
+    {
+        ValidateRequest(actorId, requestId);
+        var catalog = documents ?? throw new InvalidOperationException("Document catalog is unavailable.");
+        _ = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        var latest = await store.ListManagedDocumentAttemptsAsync(actorId, documentId, 0, 1, token);
+        if (latest.Count == 0 || latest[0].Job.Status != ProcessingJobState.Failed) throw new ProcessingJobConflictException();
+        return await RetryAsync(actorId, latest[0].Job.Id, requestId, token);
+    }
+
+    private static DocumentProcessingAttemptResponse ToAttemptResponse(DocumentProcessingAttempt item) =>
+        new(ToResponse(item.Job), item.InputContentHash, item.OutputContentHash, item.OutputExtractionKey);
 
     public static ProcessingJobResponse ToResponse(ProcessingJob job) => new(job.Id, JobKind.DocumentIndexing, job.DocumentId,
         ProcessingResultMapper.Status(job.Status), job.Attempt, new(job.CreatedAtUtc),

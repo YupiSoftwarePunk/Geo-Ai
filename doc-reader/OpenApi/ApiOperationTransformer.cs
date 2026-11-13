@@ -152,6 +152,8 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             operation.Description += " Admin/knowledge_admin с актуальным прямым/групповым назначением источника и текущей связью документа. ACL применяется до пагинации; метаданные задания не дают читать документ. Закрытый/неизвестный ID — 404. Постановка требует включённых документа/источника и сохранённых фрагментов; knowledgeSourceId необязателен только при одном доступном источнике, неоднозначность — 409. Retry создаёт новую попытку только для последнего failed; активное задание — 409. Очередь и аудит атомарны; фоновый обработчик индексирует подготовленные фрагменты, 202 не означает завершённую индексацию.";
             if (action.ControllerName == "AdminJobs") operation.Responses["202"].Headers!["Location"] = Header("URL карточки поставленного задания; чтение требует актуального назначения источника.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
         }
+        if (action.ControllerName == "AdminDocuments" && action.ActionName == "Retry")
+            operation.Responses["202"].Headers!["Location"] = Header("URL задания; чтение требует назначения источника.", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" });
         if (action.ControllerName == "Auth" && action.ActionName is "Csrf" or "Login" or "Logout")
             operation.Responses[action.ActionName == "Logout" ? "204" : "200"].Headers!["Set-Cookie"] =
                 Header("Сессионная или CSRF-cookie; HttpOnly. Logout удаляет сессионную cookie.", new OpenApiSchema { Type = JsonSchemaType.String });

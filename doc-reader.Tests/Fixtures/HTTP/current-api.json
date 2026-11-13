@@ -272,6 +272,94 @@
       }
     },
     {
+      "id": "documents.admin.status.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/status",
+      "operationId": "AdminDocuments_Status",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents/10000000-0000-0000-0000-000000000001/status",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-status-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-documents-admin-status-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-documents-admin-status-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "documents.admin.versions.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/versions",
+      "operationId": "AdminDocuments_Versions",
+      "request": {
+        "method": "GET",
+        "path": "/api/admin/documents/10000000-0000-0000-0000-000000000001/versions",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-versions-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-documents-admin-versions-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-documents-admin-versions-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "documents.admin.retry.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/retry",
+      "operationId": "AdminDocuments_Retry",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents/10000000-0000-0000-0000-000000000001/retry",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-retry-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-documents-admin-retry-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-documents-admin-retry-unauthorized"
+        }
+      }
+    },
+    {
       "id": "document-files.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/document-files",

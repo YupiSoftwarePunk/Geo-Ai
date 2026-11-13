@@ -17,9 +17,8 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
     public Task<bool> RemoveAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token) =>
         executor.ExecuteAsync(async cancellation =>
         {
-            var document = await store.BeginRemovalAsync(actorId, documentId, requestId, cancellation);
-            await index.RemoveAsync(documentId, ct => store.ValidateRemovalAsync(actorId, document, ct), cancellation);
-            await store.FinishRemovalAsync(actorId, document, requestId, cancellation);
+            await store.RemoveIndexExclusiveAsync(actorId, documentId, requestId,
+                (document, ct) => index.RemoveAsync(documentId, inner => store.ValidateRemovalAsync(actorId, document, inner), ct), cancellation);
             return true;
         }, token);
 

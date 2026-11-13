@@ -21,7 +21,7 @@ namespace doc_reader.Api.Controllers;
 [ApiExplorerSettings(GroupName = "fixtures")]
 [Authorize(Policy = Permissions.ManageAssignedKnowledge)]
 [Route("api/admin/documents")]
-public sealed class AdminDocumentsController(DocumentProcessingService processing, DocumentCatalogService documents, DocumentRegistrationService registration, ICurrentUser currentUser, PaginationOptions pagination) : ControllerBase
+public sealed class AdminDocumentsController(DocumentProcessingService processing, DocumentCatalogService documents, DocumentRegistrationService registration, ICurrentUser currentUser, PaginationOptions pagination, ProcessingJobService jobs) : ControllerBase
 {
     [HttpGet]
     [ApiExplorerSettings(GroupName = "v1")]
@@ -73,6 +73,49 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
     {
         var result = await documents.GetAdministrationAsync(currentUser.UserId, documentId, token);
         return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
+    }
+
+    [HttpGet("{documentId}/status")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Получить текущий статус обработки документа")]
+    [ProducesResponseType<DocumentProcessingStatusResponse>(200)]
+    [ProducesResponseType<ApiErrorResponse>(403)]
+    public async Task<IActionResult> Status([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        try { return Ok(await jobs.GetDocumentStatusAsync(currentUser.UserId, documentId, token)); }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+    }
+
+    [HttpGet("{documentId}/versions")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Получить историю снимков заданий обработки документа")]
+    [ProducesResponseType<IReadOnlyList<DocumentProcessingAttemptResponse>>(200)]
+    [ProducesResponseType<ApiErrorResponse>(403)]
+    public async Task<IActionResult> Versions([NotEmptyGuid] Guid documentId, [FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    {
+        try
+        {
+            var result = await jobs.ListDocumentAttemptsAsync(currentUser.UserId, documentId, page, pagination, token);
+            Response.SetPage(result); return Ok(result.Items);
+        }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+    }
+
+    [HttpPost("{documentId}/retry")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Повторить последнее неуспешное задание документа")]
+    [ProducesResponseType<ProcessingJobResponse>(202)]
+    [ProducesResponseType<ApiErrorResponse>(403)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    public async Task<IActionResult> Retry([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        try
+        {
+            var job = await jobs.RetryDocumentAsync(currentUser.UserId, documentId, HttpContext.TraceIdentifier, token);
+            return AcceptedAtAction(nameof(JobsController.Get), "Jobs", new { jobId = job.Id }, job);
+        }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+        catch (ProcessingJobConflictException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
     }
 
     [HttpPut("{documentId}/enabled")]
@@ -162,6 +205,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
     {
         try { await processing.RemoveAsync(currentUser.UserId, documentId, HttpContext.TraceIdentifier, token); return NoContent(); }
         catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (ProcessingJobConflictException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
         catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
         catch (DocumentIndexException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
         catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)

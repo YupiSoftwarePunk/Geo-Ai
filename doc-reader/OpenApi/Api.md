@@ -466,6 +466,9 @@ Worker остаётся отдельным шагом. Режим фикстур
 | Метод | URL | Роли | Запрос | Ответ |
 |---|---|---|---|---|
 | POST | `/api/admin/documents/{documentId}/refresh` | admin / knowledge_admin всех источников | Без тела; необязательный query `knowledgeSourceId=<UUID>` | 202 ProcessingJobResponse + Location `/api/jobs/{jobId}` |
+| GET | `/api/admin/documents/{documentId}/status` | admin / knowledge_admin назначенных источников | Без тела | 200 состояние документа и последней попытки |
+| GET | `/api/admin/documents/{documentId}/versions` | admin / knowledge_admin назначенных источников | Пагинация limit/offset | 200 история попыток и хэшей, без хранения файловых версий |
+| POST | `/api/admin/documents/{documentId}/retry` | admin / knowledge_admin назначенных источников | Без тела | 202 повтор последнего неуспешного задания; 409 при конфликте |
 | DELETE | `/api/admin/documents/{documentId}/index` | admin / knowledge_admin всех источников | Без тела | 204 после подтверждения удаления Qdrant и аудита |
 
 Обе операции требуют cookie/CSRF. Для refresh нужен включённый документ и

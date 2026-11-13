@@ -232,6 +232,7 @@ public sealed class HttpAccessBoundaryTests
             "Jobs" or "AdminJobs" => "Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом",
             "AuditEvents" => "Текущий ACL события до пагинации; авторство/admin не дают чтение; изменение назначений только admin",
             "AdminDocuments" when operation.Action.ActionName is "List" or "Get" => "Метаданные: admin все документы; knowledge_admin все источники документа назначены; содержимое проверяется отдельно",
+            "AdminDocuments" when operation.Action.ActionName is "Status" or "Versions" or "Retry" => "Admin / knowledge_admin всех источников; задания доступны при назначении источника",
             "AdminDocuments" when operation.Action.ActionName == "Register" => "Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит",
             "AdminDocuments" when operation.Action.ActionName == "SetEnabled" => "Admin любой документ; knowledge_admin все текущие источники назначены; роль/членство/ACL и связи проверяются под блокировками; атомарный аудит",
             "AdminDocuments" when operation.Action.ActionName == "SetSources" => "Только admin; полная замена связей, проверка FK, блокировка документа, версия доступа и атомарный аудит",
