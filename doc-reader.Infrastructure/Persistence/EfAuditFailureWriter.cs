@@ -1,15 +1,22 @@
 using doc_reader.Application.Contracts;
-using doc_reader.Domain.Entities;
+using doc_reader.Application.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class EfAuditFailureWriter(ChatDbContext database) : IAuditFailureWriter
 {
-    public async Task WriteAsync(Guid? actorId, string requestId, CancellationToken token)
+    public Task WriteAsync(Guid? actorId, string requestId, CancellationToken token) =>
+        WriteEventAsync(new AuditFailureEntry(Guid.NewGuid(), actorId, requestId, DateTime.UtcNow), token);
+
+    public async Task WriteEventAsync(AuditFailureEntry entry, CancellationToken token)
     {
-        // Never persist exception messages, request payloads, paths, or headers.
-        database.AuditEvents.Add(new AuditEvent { ActorUserId = actorId, Action = "system.error", EntityType = "system",
-            EntityId = "request", RequestId = requestId, OccurredAtUtc = DateTime.UtcNow });
-        await database.SaveChangesAsync(token);
+        // Stable ID makes replay idempotent even if the first commit succeeded but its acknowledgement was lost.
+        await database.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO audit_events ("Id", "ActorUserId", "Action", "EntityType", "EntityId", "OccurredAtUtc", "RequestId", "Changes")
+            SELECT {entry.Id}, CASE WHEN EXISTS (SELECT 1 FROM users WHERE "Id" = CAST({entry.ActorUserId} AS uuid)) THEN CAST({entry.ActorUserId} AS uuid) ELSE NULL END,
+                'system.error', 'system', 'request', {entry.OccurredAtUtc}, {entry.RequestId}, NULL
+            ON CONFLICT ("Id") DO NOTHING
+            """, token);
     }
 }

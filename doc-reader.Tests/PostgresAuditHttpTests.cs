@@ -10,6 +10,9 @@ using doc_reader.Infrastructure.Authentication;
 using doc_reader.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.DataProtection;
+using doc_reader.Infrastructure.Hosting;
 using Xunit;
 using Database = doc_reader.Tests.PostgresIdentityMigrationTests.IsolatedDatabase;
 using Host = doc_reader.Tests.ApiErrorHttpTests.TestHost;
@@ -71,6 +74,82 @@ public sealed class PostgresAuditHttpTests
         var entry = await database.AuditEvents.SingleAsync(item => item.Action == "system.error");
         Assert.Null(entry.ActorUserId); Assert.Null(entry.Changes);
         Assert.Equal("safe-request-id", entry.RequestId); Assert.Equal("request", entry.EntityId);
+    }
+
+    [PostgreSqlFact]
+    public async Task RetriedFailureEventIsIdempotentAndPreservesOriginalTime()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var root = Path.Combine(Path.GetTempPath(), "audit-pg-outbox-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var keys = Path.Combine(root, "keys"); var spool = Path.Combine(root, "spool"); Directory.CreateDirectory(keys);
+            var entry = new AuditFailureEntry(Guid.NewGuid(), null, "stable-request", DateTime.UtcNow);
+            using (var first = new AuditFailureBuffer(spool, DataProtectionProvider.Create(new DirectoryInfo(keys))))
+            {
+                Assert.True(first.TryEnqueue(entry));
+                await using var db = isolated.CreateContext(); await db.Database.MigrateAsync();
+                await new EfAuditFailureWriter(db).WriteEventAsync(entry, default);
+                // Simulate termination after the DB commit but before acknowledging the local record.
+            }
+            using (var reopened = new AuditFailureBuffer(spool, DataProtectionProvider.Create(new DirectoryInfo(keys))))
+            {
+                var pending = reopened.Peek(); Assert.Equal(entry, pending);
+                await using var db = isolated.CreateContext();
+                await new EfAuditFailureWriter(db).WriteEventAsync(pending!, default);
+                reopened.Acknowledge(entry.Id);
+                Assert.Equal(0, reopened.PendingCount);
+            }
+            await using var check = isolated.CreateContext();
+            var stored = Assert.Single(await check.AuditEvents.Where(item => item.Id == entry.Id).ToArrayAsync());
+            Assert.Equal(entry.RequestId, stored.RequestId);
+            Assert.Equal(entry.OccurredAtUtc, stored.OccurredAtUtc, TimeSpan.FromMilliseconds(1));
+            Assert.Null(stored.Changes);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+
+    [PostgreSqlFact]
+    public async Task HttpFailureWritesCorrelatedEventWithoutLeakingDialogOrSecretsToProviders()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = new AppUser { Username = "audit-failure", NormalizedUsername = "AUDIT-FAILURE", Role = "admin" };
+        user.PasswordHash = new UserPasswordHasher().Hash(user, "AUDIT_LOGIN_SECRET");
+        await using (var db = isolated.CreateContext()) { await db.Database.MigrateAsync(); db.Users.Add(user); await db.SaveChangesAsync(); }
+        using var logs = new AuditLogCapture();
+        await using var host = await Host.StartAsync(logProvider: logs, configureServices: services =>
+        {
+            services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
+            services.AddScoped<IAuditFailureWriter, EfAuditFailureWriter>();
+        });
+        using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"audit-failure","password":"AUDIT_LOGIN_SECRET"}"""))
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        host.RequestId = "audit-failure-request";
+        var started = DateTime.UtcNow;
+        using (var response = await host.SendAsync(HttpMethod.Get, "/tests/throw?prompt=FULL_DIALOG_SECRET&token=BEARER_TOKEN_SECRET"))
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        await using var database = isolated.CreateContext();
+        var entry = await database.AuditEvents.SingleAsync(item => item.Action == "system.error");
+        Assert.Equal(user.Id, entry.ActorUserId); Assert.Equal("audit-failure-request", entry.RequestId);
+        Assert.InRange(entry.OccurredAtUtc, started.AddSeconds(-1), DateTime.UtcNow.AddSeconds(1));
+        Assert.Null(entry.Changes);
+        var captured = string.Join("\n", logs.Messages);
+        Assert.DoesNotContain("AUDIT_LOGIN_SECRET", captured);
+        Assert.DoesNotContain("FULL_DIALOG_SECRET", captured);
+        Assert.DoesNotContain("BEARER_TOKEN_SECRET", captured);
+        Assert.DoesNotContain("SYNTHETIC_SECRET", captured);
+    }
+
+    private sealed class AuditLogCapture : ILoggerProvider, ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
+        public ILogger CreateLogger(string categoryName) { Messages.Enqueue(categoryName); return this; }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull { Messages.Enqueue(state.ToString()!); return null; }
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        { Messages.Enqueue(formatter(state, exception) + exception); }
+        public void Dispose() { }
     }
 
     [PostgreSqlFact] public Task WithoutFixtures() => Verify(false);

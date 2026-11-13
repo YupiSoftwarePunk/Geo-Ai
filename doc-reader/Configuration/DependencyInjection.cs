@@ -26,6 +26,15 @@ public static class DependencyInjection
     public static void AddBackend(this WebApplicationBuilder builder, string connectionString, BackendOptions backendOptions, HealthProbeOptions healthProbes)
     {
         builder.Services.AddBackendForwardedHeaders(builder.Configuration);
+        var outboxLimitText = builder.Configuration["AUDIT_FAILURE_OUTBOX_MAX_BYTES"];
+        long? outboxLimit = null;
+        if (!string.IsNullOrWhiteSpace(outboxLimitText))
+        {
+            if (!long.TryParse(outboxLimitText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) || value <= 0)
+                throw new ApplicationConfigurationException("AUDIT_FAILURE_OUTBOX_MAX_BYTES must be a positive integer.");
+            outboxLimit = value;
+        }
+        builder.Services.AddSingleton(new doc_reader.Infrastructure.Hosting.AuditFailureBufferOptions(outboxLimit));
         builder.Services.AddInfrastructure(connectionString, backendOptions, healthProbes);
         builder.Services.AddSingleton(new ChatHistoryOptions(backendOptions.Rag.HistoryMessages));
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
@@ -91,7 +100,7 @@ public static class DependencyInjection
             RetentionValue(builder.Configuration, "AUDIT_RETENTION_BATCH_SIZE"),
             builder.Configuration["AUDIT_RETENTION_CONNECTION_STRING"]);
         try { auditRetention.Validate(); }
-        catch (ArgumentException) { throw new ApplicationConfigurationException("Audit retention settings must all be configured together."); }
+        catch (ArgumentException) { throw new ApplicationConfigurationException("Audit retention settings must be configured together and use valid positive values."); }
         builder.Services.AddSingleton(auditRetention);
         builder.Services.AddScoped<AuditService>();
         builder.Services.AddScoped<DepartmentService>();

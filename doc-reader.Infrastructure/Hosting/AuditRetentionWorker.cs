@@ -12,7 +12,8 @@ public sealed record AuditRetentionOptions(int? RetainDays, int? IntervalSeconds
     public void Validate()
     {
         if ((RetainDays.HasValue || IntervalSeconds.HasValue || BatchSize.HasValue || !string.IsNullOrWhiteSpace(ConnectionString)) &&
-            (!Enabled || RetainDays <= 0 || IntervalSeconds <= 0 || BatchSize <= 0))
+            (!Enabled || RetainDays <= 0 || IntervalSeconds <= 0 || BatchSize <= 0 ||
+             (long)IntervalSeconds.GetValueOrDefault() * 1000 > uint.MaxValue - 1L))
             throw new ArgumentException("Audit retention settings must all be positive or omitted.");
     }
 }

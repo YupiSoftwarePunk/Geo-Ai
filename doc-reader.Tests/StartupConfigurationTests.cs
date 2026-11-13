@@ -7,6 +7,16 @@ namespace doc_reader.Tests;
 
 public sealed class StartupConfigurationTests
 {
+    [Fact]
+    public void StartupDiagnosticDoesNotForwardExceptionText()
+    {
+        var diagnostic = SafeConfigurationDiagnostic.Format(new ApplicationConfigurationException(
+            "INFERENCE_MODEL password=TOP_SECRET_KEY; dialog=FULL_DIALOG_SECRET"));
+        Assert.Contains("INFERENCE_MODEL", diagnostic);
+        Assert.DoesNotContain("TOP_SECRET_KEY", diagnostic);
+        Assert.DoesNotContain("FULL_DIALOG_SECRET", diagnostic);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("Host=localhost;Port=AUDIT_SYNTHETIC_SECRET;Password=AUDIT_SYNTHETIC_SECRET")]

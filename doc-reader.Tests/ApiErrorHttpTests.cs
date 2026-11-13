@@ -110,6 +110,34 @@ public sealed class ApiErrorHttpTests
         Assert.Equal(0, host.Generator.Calls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuditStoreFailureDoesNotReplaceOriginalHttpError(bool canceled)
+    {
+        var audit = new FailingAuditWriter(canceled);
+        await using var host = await TestHost.StartAsync(configureServices: services => services.AddSingleton<IAuditFailureWriter>(audit));
+        await host.LoginAsync();
+        using (var failure = await host.SendAsync(HttpMethod.Get, "/tests/throw?prompt=FULL_DIALOG_SECRET"))
+            await AssertErrorAsync(failure, 500, "internal_error");
+        using (var unavailable = await host.SendAsync(HttpMethod.Post, "/query", """{"prompt":"FULL_DIALOG_SECRET","useDocuments":false}"""))
+            await AssertErrorAsync(unavailable, 503, "query_failed");
+        Assert.True(audit.Calls >= 2);
+        var buffer = Assert.IsType<doc_reader.Infrastructure.Hosting.AuditFailureBuffer>(host.Services.GetRequiredService<IAuditFailureBuffer>());
+        Assert.Equal(2, buffer.PendingCount);
+        Assert.Equal(0, buffer.RejectedCount);
+    }
+
+    private sealed class FailingAuditWriter(bool canceled) : IAuditFailureWriter
+    {
+        public int Calls { get; private set; }
+        public Task WriteAsync(Guid? actorId, string requestId, CancellationToken token)
+        {
+            Calls++;
+            throw canceled ? new OperationCanceledException("DATABASE_SECRET") : new InvalidOperationException("DATABASE_SECRET");
+        }
+    }
+
     [Fact]
     public async Task QueryStringBindingDoesNotEchoInvalidValue()
     {

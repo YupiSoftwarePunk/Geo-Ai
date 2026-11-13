@@ -1,4 +1,5 @@
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Models;
 using System.Security.Claims;
 
 namespace doc_reader.Api.Middleware;
@@ -24,16 +25,25 @@ public sealed class RequestDiagnosticsMiddleware(RequestDelegate next, ILogger<R
         {
             if (context.Response.StatusCode >= 500 && !context.RequestAborted.IsCancellationRequested)
             {
+                var actor = Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : (Guid?)null;
+                var entry = new AuditFailureEntry(Guid.NewGuid(), actor, requestId, DateTime.UtcNow);
+                IAuditFailureBuffer? buffer = null;
+                var buffered = false;
+                try
+                {
+                    buffer = context.RequestServices.GetRequiredService<IAuditFailureBuffer>();
+                    buffered = buffer.TryEnqueue(entry);
+                }
+                catch (Exception) { }
                 try
                 {
                     await using var auditScope = context.RequestServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
-                    var writer = auditScope.ServiceProvider.GetRequiredService<IAuditFailureWriter>();
-                    var actor = Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : (Guid?)null;
-                    await writer.WriteAsync(actor, requestId, context.RequestAborted);
+                    await auditScope.ServiceProvider.GetRequiredService<IAuditFailureWriter>().WriteEventAsync(entry, context.RequestAborted);
+                    if (buffered) try { buffer!.Acknowledge(entry.Id); } catch (Exception) { }
                 }
-                catch (Exception auditError) when (auditError is not OperationCanceledException)
+                catch (Exception)
                 {
-                    logger.LogError("Could not persist system failure audit: {ExceptionType}.", auditError.GetType().Name);
+                    if (!buffered) try { logger.LogError(new EventId(9101), "Audit fallback unavailable."); } catch (Exception) { }
                 }
             }
         }

@@ -41,6 +41,11 @@ public static class DependencyInjection
         services.AddScoped<DocumentProcessingService>();
         services.AddScoped<IAuditStore, EfAuditStore>();
         services.AddScoped<IAuditFailureWriter, EfAuditFailureWriter>();
+        services.AddSingleton(provider => new doc_reader.Infrastructure.Hosting.AuditFailureBuffer(
+            Path.Combine(options.Storage.KeyPath, "audit-failure-outbox"),
+            provider.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
+            provider.GetRequiredService<doc_reader.Infrastructure.Hosting.AuditFailureBufferOptions>().MaxBytes));
+        services.AddSingleton<IAuditFailureBuffer>(provider => provider.GetRequiredService<doc_reader.Infrastructure.Hosting.AuditFailureBuffer>());
         services.AddScoped<IGroupMembershipStore, EfGroupMembershipStore>();
         services.AddScoped<IIdentityCatalogStore, EfIdentityCatalogStore>();
         services.AddScoped<IUserRoleStore, EfUserRoleStore>();

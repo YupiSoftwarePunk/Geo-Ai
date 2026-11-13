@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace doc_reader.Infrastructure.Logging;
 
@@ -8,24 +9,37 @@ namespace doc_reader.Infrastructure.Logging;
 public sealed class SafeLoggerFactory(ILoggerFactory inner) : ILoggerFactory
 {
     public void AddProvider(ILoggerProvider provider) => inner.AddProvider(provider);
-    public ILogger CreateLogger(string categoryName) => new SafeLogger(inner.CreateLogger("Backend"));
+    public ILogger CreateLogger(string categoryName)
+    {
+        try { return new SafeLogger(inner.CreateLogger("Backend")); }
+        catch (Exception) { return NullLogger.Instance; }
+    }
     public void Dispose() => inner.Dispose();
 
     private sealed class SafeLogger(ILogger inner) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => NoScope.Instance;
-        public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            try { return inner.IsEnabled(logLevel); }
+            catch (Exception) { return false; }
+        }
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (!inner.IsEnabled(logLevel)) return;
+            if (!IsEnabled(logLevel)) return;
             var safeMessage = eventId.Id switch
             {
                 5001 => "Local login succeeded.",
                 5002 => "Local login failed.",
                 5003 => "Local logout completed.",
+                9101 => "Audit fallback unavailable; an event was not retained.",
+                9102 => "Audit fallback event is pending retry.",
+                9103 => "Audit fallback events remain in memory at shutdown.",
                 _ => "Backend event; details suppressed."
             };
-            inner.Log(logLevel, new EventId(eventId.Id), safeMessage, null, static (message, _) => message);
+            // A failing third-party sink must never fail a request or leak its exception.
+            try { inner.Log(logLevel, new EventId(eventId.Id), safeMessage, null, static (message, _) => message); }
+            catch (Exception) { }
         }
     }
     private sealed class NoScope : IDisposable

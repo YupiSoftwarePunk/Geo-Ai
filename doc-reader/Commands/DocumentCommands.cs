@@ -90,7 +90,7 @@ public static class DocumentCommands
             }
             finally { await accountsStore.RevokeSessionAsync(login.SessionId, CancellationToken.None); }
         }
-        catch (ApplicationConfigurationException exception) { Console.Error.WriteLine("Configuration error: " + exception.Message); }
+        catch (ApplicationConfigurationException) { Console.Error.WriteLine("Configuration error: check document maintenance settings; values omitted."); }
         catch (ResourceAccessDeniedException) { Console.Error.WriteLine("access_denied"); return 3; }
         catch (NoReadableDocumentsException) { Console.Error.WriteLine("no_readable_documents"); return 2; }
         catch (DocumentOcrRequiredException) { Console.Error.WriteLine("possible_ocr_required"); return 2; }

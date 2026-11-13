@@ -23,6 +23,24 @@ public sealed class SafeLoggerFactoryTests
             Assert.Contains("details suppressed", string.Join("\n", sink.Output));
         }
     }
+    [Fact]
+    public void BrokenProviderCannotInterruptApplicationLogging()
+    {
+        using var factory = new SafeLoggerFactory(new LoggerFactory([new ThrowingProvider()]));
+        var logger = factory.CreateLogger("contains-private-data");
+        var error = Record.Exception(() => logger.LogError(new InvalidOperationException("SECRET"), "DIALOG_SECRET"));
+        Assert.Null(error);
+    }
+
+    private sealed class ThrowingProvider : ILoggerProvider, ILogger
+    {
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => throw new InvalidOperationException("SECRET");
+        public void Dispose() { }
+    }
+
     private sealed class Sink : ILoggerProvider, ILogger
     {
         public List<string> Output { get; } = [];

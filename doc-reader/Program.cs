@@ -12,7 +12,7 @@ try
 }
 catch (ApplicationConfigurationException exception)
 {
-    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Console.Error.WriteLine(SafeConfigurationDiagnostic.Format(exception));
     Environment.ExitCode = 1;
     return;
 }
@@ -36,10 +36,11 @@ try
     builder.AddBackend(connectionString, backendOptions, healthProbes);
     builder.Services.AddHostedService<DocumentProcessingWorker>();
     builder.Services.AddHostedService<AuditRetentionWorker>();
+    builder.Services.AddHostedService<AuditFailureRetryWorker>();
 }
 catch (ApplicationConfigurationException exception)
 {
-    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Console.Error.WriteLine(SafeConfigurationDiagnostic.Format(exception));
     Environment.ExitCode = 1;
     return;
 }
@@ -52,11 +53,15 @@ try
 }
 catch (Exception exception) when (exception is ApplicationConfigurationException or InvalidInitialAdministratorException)
 {
-    Console.Error.WriteLine($"Configuration error: {exception.Message}");
+    Console.Error.WriteLine(SafeConfigurationDiagnostic.Format(exception));
     Environment.ExitCode = 1;
     return;
 }
 
+// The management CLI and startup diagnostics above retain their documented output.
+// Once the HTTP backend is running, arbitrary managed console writes are suppressed.
+Console.SetOut(new doc_reader.Infrastructure.Logging.RedactingConsoleWriter(Console.Out));
+Console.SetError(new doc_reader.Infrastructure.Logging.RedactingConsoleWriter(Console.Error));
 app.UseBackend();
 
 await using var localServices = await LocalDependencyManager.StartIfEnabledAsync(
