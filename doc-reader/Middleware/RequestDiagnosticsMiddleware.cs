@@ -1,3 +1,6 @@
+using doc_reader.Application.Contracts;
+using System.Security.Claims;
+
 namespace doc_reader.Api.Middleware;
 
 public sealed class RequestDiagnosticsMiddleware(RequestDelegate next, ILogger<RequestDiagnosticsMiddleware> logger)
@@ -16,7 +19,24 @@ public sealed class RequestDiagnosticsMiddleware(RequestDelegate next, ILogger<R
             return Task.CompletedTask;
         });
         using var scope = logger.BeginScope(new Dictionary<string, object> { ["RequestId"] = requestId });
-        await next(context);
+        try { await next(context); }
+        finally
+        {
+            if (context.Response.StatusCode >= 500 && !context.RequestAborted.IsCancellationRequested)
+            {
+                try
+                {
+                    await using var auditScope = context.RequestServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+                    var writer = auditScope.ServiceProvider.GetRequiredService<IAuditFailureWriter>();
+                    var actor = Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id != Guid.Empty ? id : (Guid?)null;
+                    await writer.WriteAsync(actor, requestId, context.RequestAborted);
+                }
+                catch (Exception auditError) when (auditError is not OperationCanceledException)
+                {
+                    logger.LogError("Could not persist system failure audit: {ExceptionType}.", auditError.GetType().Name);
+                }
+            }
+        }
     }
 
     private static bool IsValid(string? value) => value is { Length: > 0 and <= 64 } &&

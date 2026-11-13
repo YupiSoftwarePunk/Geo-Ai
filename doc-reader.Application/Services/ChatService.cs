@@ -255,7 +255,7 @@ public sealed class ChatService(
                 }
                 catch (Exception saveException)
                 {
-                    logger.LogError(saveException, "Failed to record the failed response for chat {ChatId}.", chatId);
+                    logger.LogError("Failed to record the failed response for chat {ChatId}: {ExceptionType}.", chatId, saveException.GetType().Name);
                 }
 
                 throw;

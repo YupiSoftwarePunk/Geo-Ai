@@ -1,6 +1,7 @@
 using doc_reader.Api.Errors;
 using doc_reader.Api.Pagination;
 using doc_reader.Application.Options;
+using doc_reader.Application.Models;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
 using doc_reader.Application.DTO.Agents;
@@ -23,10 +24,14 @@ public sealed class AuditEventsController(AuditService audit, ICurrentUser curre
     [HttpGet]
     [EndpointSummary("Получить страницу назначенных событий аудита")]
     [ProducesResponseType<IReadOnlyList<AuditEventResponse>>(200)]
-    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
+    public async Task<IActionResult> List([FromQuery(Name = "")] ListPageRequest page, [FromQuery(Name = "")] AuditEventFilter filter, CancellationToken token)
     {
-        var result = await audit.ListAsync(currentUser.UserId, page, pagination, token);
-        Response.SetPage(result); return Ok(result.Items);
+        try
+        {
+            var result = await audit.ListAsync(currentUser.UserId, page, pagination, token, filter);
+            Response.SetPage(result); return Ok(result.Items);
+        }
+        catch (ArgumentException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ValidationFailed); }
     }
 
     [HttpGet("{eventId}")]

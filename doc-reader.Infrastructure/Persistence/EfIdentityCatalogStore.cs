@@ -30,7 +30,7 @@ public sealed class EfIdentityCatalogStore(ChatDbContext database) : IIdentityCa
         var group = groupId.HasValue ? await LockGroupAsync(groupId.Value, token) : new AppGroup();
         var oldName = group.Name; group.Name = name;
         if (!groupId.HasValue) database.Groups.Add(group);
-        Audit(actorId, group.Id, groupId.HasValue ? "group.updated" : "group.created", requestId, new { OldName = oldName, Name = name });
+        Audit(actorId, group.Id, groupId.HasValue ? "group.updated" : "group.created", requestId, new { NameChanged = !string.Equals(oldName, name, StringComparison.Ordinal) });
         await database.SaveChangesAsync(token);
         var members = await database.GroupMemberships.Where(member => member.GroupId == group.Id).OrderBy(member => member.UserId).Select(member => member.UserId).ToArrayAsync(token);
         await transaction.CommitAsync(token); return new(group.Id, group.Name, members);

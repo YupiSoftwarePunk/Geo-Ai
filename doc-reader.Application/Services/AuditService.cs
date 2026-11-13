@@ -10,10 +10,12 @@ namespace doc_reader.Application.Services;
 
 public sealed class AuditService(IAuditStore store)
 {
-    public async Task<PageResult<AuditEventResponse>> ListAsync(Guid userId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    public async Task<PageResult<AuditEventResponse>> ListAsync(Guid userId, ListPageRequest page, PaginationOptions pagination, CancellationToken token, AuditEventFilter? filter = null)
     {
+        filter ??= new AuditEventFilter();
+        filter.Validate();
         var limit = pagination.GetLimit(page.Limit);
-        return PageResult.FromOffset((await store.ReadAssignedAsync(userId, page.Offset, limit + 1, token)).Select(ToResponse).ToArray(), limit, page.Offset);
+        return PageResult.FromOffset((await store.ReadAssignedFilteredAsync(userId, page.Offset, limit + 1, filter, token)).Select(ToResponse).ToArray(), limit, page.Offset);
     }
     public async Task<AuditEventResponse?> GetAsync(Guid userId, Guid eventId, CancellationToken token)
     {

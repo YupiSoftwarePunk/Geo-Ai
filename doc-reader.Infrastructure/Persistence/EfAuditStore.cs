@@ -37,6 +37,26 @@ public sealed class EfAuditStore(ChatDbContext database) : IAuditStore
             .OrderByDescending(entry => entry.OccurredAtUtc).ThenBy(entry => entry.Id).Skip(offset).Take(limit).ToArrayAsync(token);
     }
 
+    public async Task<IReadOnlyList<AuditEvent>> ReadAssignedFilteredAsync(Guid userId, int offset, int limit, AuditEventFilter filter, CancellationToken token)
+    {
+        filter.Validate();
+        if (offset < 0 || limit <= 0) throw new ArgumentException("Invalid audit page.");
+        var query = Assigned(userId);
+        if (filter.FromUtc is { } from) query = query.Where(entry => entry.OccurredAtUtc >= from.UtcDateTime);
+        if (filter.ToUtc is { } to) query = query.Where(entry => entry.OccurredAtUtc <= to.UtcDateTime);
+        if (filter.ActorUserId is { } actor) query = query.Where(entry => entry.ActorUserId == actor);
+        query = filter.Category switch
+        {
+            "authentication" => query.Where(entry => entry.Action.StartsWith("authentication.")),
+            "configuration" => query.Where(entry => entry.Action.EndsWith(".configuration_saved") || entry.Action == "system_settings.updated"),
+            "access" => query.Where(entry => entry.Action.EndsWith(".access_replaced") || entry.Action == "user.role_changed" || entry.Action == "group.members_replaced" || entry.Action.EndsWith(".departments_replaced")),
+            "document" => query.Where(entry => entry.Action.StartsWith("document.")),
+            "error" => query.Where(entry => entry.Action == "system.error" || entry.Action == "processing_job.failed"),
+            _ => query
+        };
+        return await query.OrderByDescending(entry => entry.OccurredAtUtc).ThenBy(entry => entry.Id).Skip(offset).Take(limit).ToArrayAsync(token);
+    }
+
     public async Task ReplaceAccessAsync(Guid actorId, Guid eventId, IReadOnlyCollection<Guid> users, IReadOnlyCollection<Guid> groups, string requestId, CancellationToken token, AccessAssignmentState? expectedAccess = null)
     {
         expectedAccess?.Validate();

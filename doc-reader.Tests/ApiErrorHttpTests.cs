@@ -255,6 +255,7 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<ISystemAdministrationStore, EmptySystemAdministration>();
             builder.Services.AddSingleton<ISystemHealth, EmptySystemAdministration>();
             builder.Services.AddSingleton<IAuditStore, EmptyAuditStore>();
+            builder.Services.AddSingleton<IAuditFailureWriter, EmptyAuditFailureWriter>();
             builder.Services.AddSingleton<IIdentityCatalogStore, EmptyIdentityCatalogStore>();
             if (healthChecks is not null) builder.Services.AddSingleton(healthChecks);
             configureServices?.Invoke(builder.Services);
@@ -321,4 +322,9 @@ internal sealed class EmptySamplingContextStore : ISamplingContextStore
 {
     public Task SaveAsync(Guid userId, Guid chatId, StoredSamplingContext context, CancellationToken token) => Task.CompletedTask;
     public Task<StoredSamplingContext?> ReadAsync(Guid userId, Guid chatId, CancellationToken token) => Task.FromResult<StoredSamplingContext?>(null);
+}
+
+internal sealed class EmptyAuditFailureWriter : IAuditFailureWriter
+{
+    public Task WriteAsync(Guid? actorId, string requestId, CancellationToken token) => Task.CompletedTask;
 }

@@ -40,6 +40,10 @@ public static class DependencyInjection
         builder.Services.AddBackendOpenApi();
         builder.Services.AddSingleton(new doc_reader.Api.Fixtures.ApiFixtureOptions(builder.Configuration.GetValue<bool>("API_FIXTURES_ENABLED")));
         builder.Services.AddSingleton<doc_reader.Api.Fixtures.ApiFixtureResponses>();
+        // Framework request and SQL logs can include raw URLs, query strings or database values.
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Routing.EndpointMiddleware", LogLevel.None);
+        builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();

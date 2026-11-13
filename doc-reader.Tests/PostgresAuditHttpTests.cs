@@ -4,6 +4,7 @@ using System.Text.Json;
 using doc_reader.Api.Fixtures;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Administration;
+using doc_reader.Application.Models;
 using doc_reader.Domain.Entities;
 using doc_reader.Infrastructure.Authentication;
 using doc_reader.Infrastructure.Persistence;
@@ -17,6 +18,61 @@ namespace doc_reader.Tests;
 [Trait("Category", "PostgreSQL")]
 public sealed class PostgresAuditHttpTests
 {
+    [PostgreSqlFact]
+    public async Task FiltersApplyOnlyToAssignedEventsBeforePagination()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var reader = new AppUser { Username = "filter-auditor", NormalizedUsername = "FILTER-AUDITOR", Role = "auditor", PasswordHash = "fixture" };
+        reader.PasswordHash = new UserPasswordHasher().Hash(reader, "AUDIT_TEST_PASSWORD");
+        var actor = new AppUser { Username = "filter-actor", NormalizedUsername = "FILTER-ACTOR", Role = "admin", PasswordHash = "fixture" };
+        var other = new AppUser { Username = "filter-other", NormalizedUsername = "FILTER-OTHER", Role = "admin", PasswordHash = "fixture" };
+        var timestamp = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        AuditEvent Event(Guid user, string action, int minutes) => new() { ActorUserId = user, EntityType = "user", EntityId = "fixture", Action = action,
+            OccurredAtUtc = timestamp.AddMinutes(minutes), RequestId = "audit-filter-fixture" };
+        var first = Event(actor.Id, "user.role_changed", 0); var second = Event(actor.Id, "group.members_replaced", 1);
+        var differentActor = Event(other.Id, "user.role_changed", 2); var hidden = Event(actor.Id, "user.role_changed", 3);
+        await using (var db = isolated.CreateContext())
+        {
+            await db.Database.MigrateAsync(); db.Users.AddRange(reader, actor, other); db.AuditEvents.AddRange(first, second, differentActor, hidden);
+            db.AuditUserAccess.AddRange(new[] { first, second, differentActor }.Select(entry => new AuditUserAccess { AuditEventId = entry.Id, UserId = reader.Id }));
+            await db.SaveChangesAsync();
+        }
+        await using var check = isolated.CreateContext();
+        var store = new EfAuditStore(check);
+        var filter = new AuditEventFilter { Category = "access", ActorUserId = actor.Id,
+            FromUtc = new DateTimeOffset(timestamp), ToUtc = new DateTimeOffset(timestamp.AddMinutes(10)) };
+        Assert.Equal(second.Id, Assert.Single(await store.ReadAssignedFilteredAsync(reader.Id, 0, 1, filter, default)).Id);
+        Assert.Equal(first.Id, Assert.Single(await store.ReadAssignedFilteredAsync(reader.Id, 1, 1, filter, default)).Id);
+        Assert.Empty(await store.ReadAssignedFilteredAsync(reader.Id, 2, 1, filter, default));
+        Assert.Throws<ArgumentException>(() => new AuditEventFilter { FromUtc = DateTimeOffset.UtcNow, ToUtc = DateTimeOffset.UtcNow.AddDays(-1) }.Validate());
+        await using var host = await Host.StartAsync(configureServices: services =>
+        {
+            services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
+            services.AddScoped<IAuditStore, EfAuditStore>();
+        });
+        using (var anonymous = await host.SendAsync(HttpMethod.Get, "/api/admin/audit-events?category=access")) Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"filter-auditor","password":"AUDIT_TEST_PASSWORD"}""")) Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using (var response = await host.SendAsync(HttpMethod.Get, $"/api/admin/audit-events?category=access&actorUserId={actor.Id}&limit=1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(second.Id, Assert.Single((await response.Content.ReadFromJsonAsync<AuditEventResponse[]>())!).Id);
+            Assert.Equal("true", response.Headers.GetValues("X-Has-More").Single());
+        }
+        using (var invalid = await host.SendAsync(HttpMethod.Get, "/api/admin/audit-events?category=unknown")) Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [PostgreSqlFact]
+    public async Task SystemFailureAuditPersistsOnlySafeMetadata()
+    {
+        await using var isolated = await Database.CreateAsync();
+        await using var database = isolated.CreateContext();
+        await database.Database.MigrateAsync();
+        await new EfAuditFailureWriter(database).WriteAsync(null, "safe-request-id", default);
+        var entry = await database.AuditEvents.SingleAsync(item => item.Action == "system.error");
+        Assert.Null(entry.ActorUserId); Assert.Null(entry.Changes);
+        Assert.Equal("safe-request-id", entry.RequestId); Assert.Equal("request", entry.EntityId);
+    }
+
     [PostgreSqlFact] public Task WithoutFixtures() => Verify(false);
     [PostgreSqlFact] public Task WithFixtures() => Verify(true);
     private static async Task Verify(bool enabled)

@@ -115,12 +115,12 @@ public sealed class LocalDependencyManager : IAsyncDisposable
             catch (HttpRequestException exception)
             {
                 // The service may need a few seconds to bind its local port.
-                lastFailure = exception.GetBaseException().Message;
+                lastFailure = exception.GetType().Name;
             }
             catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // Retry if this individual health request timed out.
-                lastFailure = exception.GetBaseException().Message;
+                lastFailure = exception.GetType().Name;
             }
 
             await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
@@ -145,7 +145,7 @@ public sealed class LocalDependencyManager : IAsyncDisposable
 
     private async Task PullModelAsync(string modelName, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Ensuring Ollama model {ModelName} is available.", modelName);
+        _logger.LogInformation("Ensuring an Ollama model is available.");
         using var process = StartProcess("Ollama model pull", "ollama", ["pull", modelName], "/app", _logger,
             environment: CreateOllamaEnvironment(_options));
         try
@@ -199,16 +199,14 @@ public sealed class LocalDependencyManager : IAsyncDisposable
         {
             if (!string.IsNullOrWhiteSpace(eventArgs.Data))
             {
-                CaptureOutput(capturedOutput, $"stdout: {eventArgs.Data}");
-                logger.LogInformation("{ProcessName}: {Output}", processName, eventArgs.Data);
+                CaptureOutput(capturedOutput, "stdout: [redacted]");
             }
         };
         process.ErrorDataReceived += (_, eventArgs) =>
         {
             if (!string.IsNullOrWhiteSpace(eventArgs.Data))
             {
-                CaptureOutput(capturedOutput, $"stderr: {eventArgs.Data}");
-                logger.LogWarning("{ProcessName}: {Output}", processName, eventArgs.Data);
+                CaptureOutput(capturedOutput, "stderr: [redacted]");
             }
         };
 

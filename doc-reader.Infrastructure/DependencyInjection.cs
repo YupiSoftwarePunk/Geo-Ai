@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
         services.AddScoped<DocumentProcessingService>();
         services.AddScoped<IAuditStore, EfAuditStore>();
+        services.AddScoped<IAuditFailureWriter, EfAuditFailureWriter>();
         services.AddScoped<IGroupMembershipStore, EfGroupMembershipStore>();
         services.AddScoped<IIdentityCatalogStore, EfIdentityCatalogStore>();
         services.AddScoped<IUserRoleStore, EfUserRoleStore>();

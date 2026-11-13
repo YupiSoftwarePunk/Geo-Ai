@@ -64,7 +64,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | POST | `/api/admin/jobs` | `{"documentId":"40000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
 | GET | `/api/jobs` | — | 200 ProcessingJobResponse[] |
 | GET | `/api/jobs/{jobId}` | — | 200 ProcessingJobResponse |
-| GET | `/api/admin/audit-events` | — | 200 AuditEventResponse[] |
+| GET | `/api/admin/audit-events` | `?category=access&actorUserId=<uuid>&fromUtc=<ISO-8601>&toUtc=<ISO-8601>&limit=...&offset=...` | 200 AuditEventResponse[]; назначенный ACL фильтруется до пагинации |
 | GET | `/api/admin/audit-events/{eventId}` | — | 200 AuditEventResponse |
 | GET | `/api/admin/groups` | —; query: search, limit, offset | 200 GroupResponse[] |
 | POST | `/api/admin/groups` | `{"name":"Тестовая группа"}` | 201 GroupResponse |
