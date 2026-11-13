@@ -15,6 +15,9 @@ using doc_reader.Application.Contracts;
 using doc_reader.Api.Authentication;
 using doc_reader.Application.Authorization;
 using doc_reader.Api.Filters;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using doc_reader.Infrastructure.Logging;
 
 namespace doc_reader.Api.Configuration;
 
@@ -45,6 +48,11 @@ public static class DependencyInjection
         builder.Logging.AddFilter("Microsoft.AspNetCore.Routing.EndpointMiddleware", LogLevel.None);
         builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
         builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
+        builder.Services.Replace(ServiceDescriptor.Singleton<ILoggerFactory>(provider =>
+            new SafeLoggerFactory(new LoggerFactory(provider.GetServices<ILoggerProvider>(),
+                provider.GetRequiredService<IOptionsMonitor<LoggerFilterOptions>>(),
+                provider.GetRequiredService<IOptions<LoggerFactoryOptions>>(),
+                provider.GetService<IExternalScopeProvider>() ?? new LoggerExternalScopeProvider()))));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<AccountService>();
         builder.Services.AddSingleton(backendOptions.Sessions);
@@ -71,6 +79,20 @@ public static class DependencyInjection
         builder.Services.AddScoped(provider => new ToolCatalog(provider.GetRequiredService<SamplingAnalysisService>(),
             provider.GetRequiredService<IAgentMessageStore>(), provider.GetRequiredService<IAgentDocumentStore>()));
         builder.Services.AddScoped<DocumentDownloadService>();
+        static int? RetentionValue(IConfiguration configuration, string key)
+        {
+            var text = configuration[key];
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            return int.TryParse(text, out var value) && value > 0 ? value : throw new ApplicationConfigurationException($"{key} must be a positive integer.");
+        }
+        var auditRetention = new doc_reader.Infrastructure.Hosting.AuditRetentionOptions(
+            RetentionValue(builder.Configuration, "AUDIT_RETENTION_DAYS"),
+            RetentionValue(builder.Configuration, "AUDIT_RETENTION_INTERVAL_SECONDS"),
+            RetentionValue(builder.Configuration, "AUDIT_RETENTION_BATCH_SIZE"),
+            builder.Configuration["AUDIT_RETENTION_CONNECTION_STRING"]);
+        try { auditRetention.Validate(); }
+        catch (ArgumentException) { throw new ApplicationConfigurationException("Audit retention settings must all be configured together."); }
+        builder.Services.AddSingleton(auditRetention);
         builder.Services.AddScoped<AuditService>();
         builder.Services.AddScoped<DepartmentService>();
         builder.Services.AddDataProtection().SetApplicationName("doc-reader")
