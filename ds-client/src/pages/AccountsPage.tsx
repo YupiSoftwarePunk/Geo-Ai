@@ -49,7 +49,14 @@ function UserAccounts({ currentAccountId }: { currentAccountId: string }) {
   const [confirmDelete, setConfirmDelete] = useState<string>();
   const [historyAccount, setHistoryAccount] = useState<Account>();
   const createDialog = useRef<HTMLDialogElement>(null);
+  const createTrigger = useRef<HTMLButtonElement>(null);
+  const createLogin = useRef<HTMLInputElement>(null);
+  const createErrorNotice = useRef<HTMLParagraphElement>(null);
   const [createError, setCreateError] = useState("");
+
+  useEffect(() => {
+    if (createError && !busy) createErrorNotice.current?.focus();
+  }, [createError, busy]);
   const refresh = () => {
     setAccounts([]);
     setError("");
@@ -113,28 +120,33 @@ function UserAccounts({ currentAccountId }: { currentAccountId: string }) {
     <>
         <p className="text-sm">Администраторы могут создавать и удалять аккаунты. История чатов доступна только владельцу аккаунта. Последнего администратора удалить нельзя.</p>
         <DirectorySearch label="Поиск пользователей по логину" onSearch={value => { setSearch(value); refresh(); }} />
-        <button type="button" disabled={!!deleting} onClick={() => createDialog.current?.showModal()} className="self-start rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">Создать аккаунт</button>
+        <button ref={createTrigger} type="button" disabled={!!deleting} onClick={() => {
+          createDialog.current?.showModal();
+          createLogin.current?.focus();
+        }} className="self-start rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">Создать аккаунт</button>
         <dialog ref={createDialog} className="create-account-dialog page-text" aria-labelledby="create-account-title"
-          onClose={resetCreateForm} onCancel={(event) => { if (busy) event.preventDefault(); }}>
+          onClose={() => { resetCreateForm(); createTrigger.current?.focus(); }}
+          onCancel={(event) => { if (busy) event.preventDefault(); }}>
           <header className="flex items-center justify-between gap-3 border-b border-(--input-border) p-5">
             <h2 id="create-account-title" className="text-xl font-bold">Новый аккаунт</h2>
             <button type="button" disabled={busy} onClick={() => createDialog.current?.close()} aria-label="Закрыть создание аккаунта" className="shrink-0 rounded-md p-2"><X aria-hidden="true" /></button>
           </header>
         <form onSubmit={create} className="flex flex-col gap-3 p-5" aria-busy={busy}>
           <label className="flex flex-col gap-1 text-sm">Логин
-            <input required minLength={3} maxLength={100} pattern="[a-zA-Z0-9_.\-]{3,100}" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+            <input ref={createLogin} aria-describedby="create-account-login-hint" required minLength={3} maxLength={100} pattern="[a-zA-Z0-9_.\-]{3,100}" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
           </label>
-          <p className="text-xs">От 3 до 100 символов: латинские буквы, цифры, точка, дефис и подчёркивание.</p>
-          <label htmlFor="create-account-password" className="flex flex-col gap-1 text-sm">Пароль
-            <PasswordInput id="create-account-password" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
-          </label>
-          <p className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
+          <p id="create-account-login-hint" className="text-xs">От 3 до 100 символов: латинские буквы, цифры, точка, дефис и подчёркивание.</p>
+          <div className="grid gap-1">
+            <label htmlFor="create-account-password" className="text-sm">Пароль</label>
+            <PasswordInput id="create-account-password" aria-describedby="create-account-password-hint" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} disabled={busy} className="rounded border border-(--input-border) p-2" />
+          </div>
+          <p id="create-account-password-hint" className="text-xs">От 12 до 128 символов. Передайте пароль владельцу аккаунта лично.</p>
           <label className="flex flex-col gap-1 text-sm">Роль
             <select value={role} onChange={(event) => setRole(event.target.value as Account["role"])} disabled={busy} className="app-select">
               {Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
+          {createError && <p ref={createErrorNotice} tabIndex={-1} role="alert" className="min-w-0 text-sm text-red-700 [overflow-wrap:anywhere]">{createError}</p>}
           <div className="mt-2 flex flex-wrap justify-end gap-3">
             <button type="button" disabled={busy} onClick={() => createDialog.current?.close()} className="rounded-md border border-(--input-border) px-4 py-2">Отмена</button>
             <button type="submit" disabled={busy || !!deleting} className="rounded-md bg-(--pan-surface) px-4 py-2 button-contrast">{busy ? "Создание…" : "Создать аккаунт"}</button>

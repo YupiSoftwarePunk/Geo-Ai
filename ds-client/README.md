@@ -86,14 +86,59 @@ proof that planned routes exist. Planned contracts are not wired into the UI.
 
 ## Browser checks
 
+Install the locked dependencies with `npm ci` and install Chromium once.
+Run the suite from `ds-client` with `npm run test:e2e`.
+
 ```sh
 npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright starts an isolated fixture server on port 5175 and checks success,
-API failure/request IDs, empty state, route history, admin guard, login/CSRF,
-logout, expired sessions and non-JSON retry. No database or model is required.
+Playwright starts an isolated fixture server on port 5175. The suite uses
+checked-in BE-02 responses and scenario-specific fixtures for sign-in, agent
+selection, chat history, sources, Geologist tools and drafts, and administrative
+operations. It covers model failure, empty responses, access denial and recovery.
+The suite requires no database, model service or production credentials.
+
+Open the HTML report with `npx playwright show-report`. Failed browser tests
+show the assertion and step, with a screenshot and a trace of browser actions
+and API traffic. The machine-readable report is `test-results/results.json`.
+Frontend CI uploads the HTML report and test results as `frontend-browser-reports`.
+
+### Browser and keyboard matrix
+
+FE-18 verification on 2026-11-12 used the following Windows headless browsers
+against the local fixtures. The desktop sizes are CSS viewport dimensions.
+
+| Browser | Version | Desktop viewports passed | Supplemental narrow viewport passed |
+| --- | --- | --- | --- |
+| Google Chrome | 157.0.8103.78 | 1024×768, 1366×768, 1920×1080 | 390×844 |
+| Microsoft Edge | 157.0.4341.46 | 1024×768, 1366×768, 1920×1080 | 390×844 |
+| Playwright Firefox | 157.0 | 1024×768, 1366×768, 1920×1080 | 390×844 |
+
+The checks cover keyboard sign-in and error recovery, account creation and
+limits forms, long chat answers, horizontal keyboard scrolling inside tables,
+and versioned source downloads. The narrow check also covers leaving the
+navigation overlay with Escape and Tab.
+
+With Chrome and Edge installed, run from `ds-client`:
+
+```sh
+npx playwright install firefox
+npm run test:e2e:matrix
+```
+
+The matrix writes `playwright-matrix.local/html/index.html` and
+`playwright-matrix.local/results/matrix.json`. The JSON records the launched
+browser version for each case. The [Playwright browser guide](https://playwright.dev/docs/browsers)
+describes the branded Chrome and Edge channels and the patched Firefox build.
+
+The task did not supply an agreed browser list. The 390×844 viewport is a
+supplemental responsive check because mobile support is desirable. Real mobile
+devices, Safari, screen readers, and the deployed backend were outside this
+verification. Firefox may shorten very long downloaded filenames. Source
+access and version checks still apply to those downloads.
+
 Production types derive from the OpenAPI snapshot; `npm run api:generate`
 updates them and the build rejects stale generated output. See
 `contracts/README.md` and `src/api/README.md` for contract maintenance.

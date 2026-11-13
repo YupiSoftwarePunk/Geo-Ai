@@ -1,7 +1,7 @@
-import { useId, useState, type InputHTMLAttributes } from "react";
+import { useId, useState, type ComponentPropsWithRef } from "react";
 import { Eye, EyeOff } from "lucide-react";
 
-export const PasswordInput = ({ id, className = "", value, disabled, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) => {
+export const PasswordInput = ({ id, className = "", value, disabled, ...props }: Omit<ComponentPropsWithRef<"input">, "type">) => {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const [visible, setVisible] = useState(false);

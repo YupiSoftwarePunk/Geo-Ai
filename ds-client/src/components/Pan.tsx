@@ -1,5 +1,5 @@
 import { BookSearch, PanelLeft } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { PanPage, type IPanPage } from "./PanPage";
 import { PanButton, type IPanButton } from "./PanButton";
 
@@ -24,6 +24,11 @@ export const Pan: React.FC<IPan> = ({
   const [isDetailed, setIsDetailed] = useState(
     () => !window.matchMedia("(max-width: 760px)").matches,
   );
+  const toggle = useRef<HTMLButtonElement>(null);
+  const closeMenu = () => {
+    setIsDetailed(false);
+    toggle.current?.focus();
+  };
   const activatePage = (page: IPanPage) => {
     page.onClick();
     selectedPage?.(page.id);
@@ -37,13 +42,21 @@ export const Pan: React.FC<IPan> = ({
           type="button"
           className="sidebar-backdrop"
           aria-label="Закрыть меню"
-          onClick={() => setIsDetailed(false)}
+          tabIndex={-1}
+          onClick={closeMenu}
         />
       )}
       <nav
         aria-label="Основная навигация"
         onKeyDown={(event) => {
-          if (event.key === "Escape") setIsDetailed(false);
+          if (isDetailed && event.key === "Escape") {
+            event.preventDefault();
+            closeMenu();
+          }
+        }}
+        onBlur={event => {
+          if (isDetailed && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)
+            && window.matchMedia("(max-width: 760px)").matches) setIsDetailed(false);
         }}
         className={`app-sidebar ${isDetailed ? "is-expanded" : "is-collapsed"}`}
       >
@@ -53,6 +66,7 @@ export const Pan: React.FC<IPan> = ({
           </span>
           {isDetailed && <span className="brand-name">Doc Reader</span>}
           <button
+            ref={toggle}
             onClick={() => setIsDetailed((previous) => !previous)}
             type="button"
             aria-expanded={isDetailed}

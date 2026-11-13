@@ -1,10 +1,19 @@
 import { Copy } from "lucide-react";
-import { useState } from "react";
-import Markdown from "react-markdown";
+import { lazy, Suspense, useId, useState } from "react";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import type { DocumentSource } from "../api/types";
 import { MessageSources } from "./MessageSources";
+import { LoadingState } from "./AsyncState";
+
+const GeologistReportDraft = lazy(async () => ({ default: (await import("./GeologistReportDraft")).GeologistReportDraft }));
+const scrollableMarkdown: Components = {
+  table: ({ node: _node, ...props }) => <div className="message-table-scroll" role="region" aria-label="Таблица ответа" tabIndex={0}>
+    <table {...props} />
+  </div>,
+  pre: ({ node: _node, ...props }) => <pre {...props} tabIndex={0} aria-label="Блок кода" />,
+};
 
 export interface IMessage {
   source: "AI" | "user";
@@ -16,6 +25,7 @@ export interface IMessage {
   showEvidence?: boolean;
   userLabel?: string;
   isStreaming?: boolean;
+  canReviewReport?: boolean;
 }
 
 export const Message: React.FC<IMessage> = ({
@@ -28,8 +38,12 @@ export const Message: React.FC<IMessage> = ({
   showEvidence = false,
   userLabel = "Вы",
   isStreaming = false,
+  canReviewReport = false,
 }) => {
   const [copyStatus, setCopyStatus] = useState("");
+  const [reviewingDraft, setReviewingDraft] = useState(false);
+  const draftId = useId();
+  const showDraft = canReviewReport && reviewingDraft;
 
   const copyContent = async () => {
     try {
@@ -39,6 +53,16 @@ export const Message: React.FC<IMessage> = ({
       setCopyStatus("Не удалось скопировать");
     }
   };
+
+  const messageContent = <div className="message-markdown min-w-0 max-w-full">
+    <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
+      ...scrollableMarkdown,
+      // Model-provided images must not initiate requests to third-party services.
+      img: ({ alt }) => <span>{alt || "Изображение"}</span>,
+      // Only links in the server's structured source data can open files.
+      ...(source === "AI" && { a: ({ children }) => <span>{children}</span> }),
+    }}>{content ?? ""}</Markdown>
+  </div>;
 
   return (
     <article
@@ -53,7 +77,7 @@ export const Message: React.FC<IMessage> = ({
         <span className="select-none text-sm font-bold">
           {source === "user" ? userLabel : "Бот"}
         </span>
-        <button
+        {!showDraft && <button
           type="button"
           onClick={copyContent}
           disabled={!content || isStreaming}
@@ -62,21 +86,24 @@ export const Message: React.FC<IMessage> = ({
           className="select-none rounded p-1 hover:bg-(--terracotta-soft) disabled:opacity-50"
         >
           <Copy className="size-4" aria-hidden="true" />
-        </button>
+        </button>}
       </div>
       <span role="status" className="sr-only">
         {copyStatus}
       </span>
-      <div className="message-markdown min-w-0 max-w-full">
-        <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
-          // Model-provided images must not initiate requests to third-party services.
-          img: ({ alt }) => <span>{alt || "Изображение"}</span>,
-          // Only links in the server's structured source data can open files.
-          ...(source === "AI" && { a: ({ children }) => <span>{children}</span> }),
-        }}>{content ?? ""}</Markdown>
-      </div>
-      {source === "AI" && showEvidence && !isStreaming && <MessageSources links={documentLinks} names={sources}
-        usedDocuments={usedDocuments} documentsSearched={documentsSearched} />}
+      {canReviewReport && <button type="button" className="self-start text-sm underline"
+        aria-expanded={showDraft} aria-controls={showDraft ? draftId : undefined}
+        onClick={() => setReviewingDraft(value => !value)}>
+        {showDraft ? "Закрыть черновик отчёта" : "Открыть как черновик отчёта"}
+      </button>}
+      {showDraft ? <Suspense fallback={<LoadingState>Загрузка черновика…</LoadingState>}>
+        <GeologistReportDraft id={draftId} content={content ?? ""} links={documentLinks} names={sources}
+          usedDocuments={usedDocuments} documentsSearched={documentsSearched}>{messageContent}</GeologistReportDraft>
+      </Suspense> : <>
+        {messageContent}
+        {source === "AI" && showEvidence && !isStreaming && <MessageSources links={documentLinks} names={sources}
+          usedDocuments={usedDocuments} documentsSearched={documentsSearched} />}
+      </>}
     </article>
   );
 };

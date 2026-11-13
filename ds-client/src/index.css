@@ -164,6 +164,7 @@ p { line-height: 1.65; }
 .chat-composer { flex-shrink: 0; margin: 8px max(28px, calc((100% - 760px) / 2)) 0; padding: 6px; border: 1px solid var(--input-border); border-radius: 18px; background: #fafaf8; box-shadow: 0 2px 6px #22222204; }
 .chat-composer:focus-within { border-color: #a4a49b; box-shadow: 0 0 0 3px #77777110; }
 .chat-composer textarea { padding: 8px 6px; border: 0; outline: none; background: transparent; color: var(--ink); min-height: 62px; }
+.chat-composer textarea:focus-visible { outline: 2px solid #777771; outline-offset: -2px; }
 .chat-composer textarea::placeholder { color: #8d8d85; }
 .context-control { display: flex; align-items: center; width: 100%; gap: 8px; padding: 0 8px; color: var(--muted); font-size: 11px; }
 .context-control label { color: var(--ink); font-weight: 500; white-space: nowrap; }
@@ -203,8 +204,10 @@ p { line-height: 1.65; }
 .message-markdown code { font-family: Consolas, monospace; font-size: .9em; background: var(--terracotta-soft); border-radius: 4px; padding: .15em .35em; }
 .message-markdown pre { max-width: 100%; overflow-x: auto; white-space: pre; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: .8em 1em; }
 .message-markdown pre code { background: transparent; padding: 0; border-radius: 0; }
-.message-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-.message-markdown :is(th, td) { border: 1px solid var(--input-border); padding: .4em .65em; }
+.message-table-scroll { max-width: 100%; overflow-x: auto; }
+.message-table-scroll:focus-visible, .message-markdown pre:focus-visible { outline: 2px solid #777771; outline-offset: -2px; }
+.message-markdown table { width: max-content; min-width: 100%; border-collapse: collapse; }
+.message-markdown :is(th, td) { max-inline-size: 32ch; border: 1px solid var(--input-border); padding: .4em .65em; }
 .message-markdown th { font-weight: 650; background: var(--terracotta-soft); }
 .message-markdown hr { border: 0; border-top: 1px solid var(--input-border); }
 .message-markdown img { max-width: 100%; height: auto; }
@@ -253,12 +256,7 @@ p { line-height: 1.65; }
 .create-account-dialog h2 { margin: 0; font-size: 20px; }
 .create-account-dialog form { padding: 20px; }
 .tutorial-content { padding: 36px; }
-.tutorial-content ol { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.tutorial-content ol li { padding: 24px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
-.tutorial-content ol li:last-child { border: 1px solid var(--line); }
-.tutorial-content li > svg { color: #777771; }
-.tutorial-content h3 { font-size: 14px; font-weight: 600; }
-.tutorial-content li p { font-size: 12px; color: var(--muted); line-height: 1.8; }
+.tutorial-content:focus-visible { outline: 2px solid #777771; outline-offset: -2px; }
 
 
 /* Workspace chrome and account navigation. */
@@ -308,7 +306,6 @@ p { line-height: 1.65; }
   .settings-page { padding: 24px 18px; }
   .settings-card { padding: 24px; }
   .tutorial-content { padding: 24px 18px; }
-  .tutorial-content ol { grid-template-columns: 1fr; }
 }
 @media (max-width: 540px) {
   .workspace-header { flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
@@ -331,7 +328,6 @@ p { line-height: 1.65; }
   .settings-card { padding: 20px 16px; }
   .settings-card h2 { font-size: 22px; }
   .tutorial-content { padding: 16px 12px; }
-  .tutorial-content ol li { padding: 18px; }
   .login-form { padding: 26px; }
 }
 @media (max-height: 700px) and (min-width: 541px) {

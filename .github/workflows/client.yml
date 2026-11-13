@@ -22,4 +22,15 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - name: Run browser checks
+        id: browser_tests
+        run: npm run test:e2e
+      - name: Upload browser reports
+        if: ${{ !cancelled() && (steps.browser_tests.outcome == 'success' || steps.browser_tests.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-browser-reports
+          path: |
+            ds-client/playwright-report/
+            ds-client/test-results/
+          if-no-files-found: warn
