@@ -9,6 +9,8 @@ public interface IProcessingJobStore
     Task<ProcessingJob?> FindManagedAsync(Guid actorId, Guid jobId, CancellationToken token);
     Task<IReadOnlyList<DocumentProcessingAttempt>> ListManagedDocumentAttemptsAsync(Guid actorId, Guid documentId, int offset, int limit, CancellationToken token) =>
         throw new NotSupportedException("Document processing history is not configured.");
+    Task<IReadOnlyList<DocumentFileVersion>> ListDocumentFileVersionsAsync(Guid documentId, int offset, int limit, CancellationToken token) =>
+        throw new NotSupportedException("Document versions are not configured.");
     Task<ProcessingJob> EnqueueAsync(Guid actorId, Guid documentId, Guid? sourceId, Guid? retryJobId, string requestId, CancellationToken token);
     Task<ProcessingJob> EnqueueRefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token);
     Task<ProcessingJobClaim?> ClaimNextAsync(CancellationToken token);

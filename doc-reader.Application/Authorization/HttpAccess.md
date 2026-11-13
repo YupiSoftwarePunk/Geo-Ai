@@ -47,6 +47,7 @@
 | GET | `/api/chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | GET | `/api/chats` | real | user, department_head, knowledge_admin, admin | Владелец; документы истории проверяются отдельно |
 | GET | `/api/documents/{documentId}/download` | real | user, department_head, knowledge_admin, admin | ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла |
+| GET | `/api/documents/{documentId}/versions/{contentHash}/download` | real | user, department_head, knowledge_admin, admin | ACL / владение, включённость и подразделения до/после чтения; хэш снимка файла |
 | GET | `/api/documents/{documentId}` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/documents` | real | user, department_head, knowledge_admin, admin | Актуальный ACL / владение, включённый документ, границы подразделений; фильтрация до пагинации |
 | GET | `/api/jobs/{jobId}` | real | knowledge_admin, admin | Admin/knowledge_admin и актуальный ACL источника; текущая связь документа; фильтрация до пагинации; постановка/повтор с аудитом |

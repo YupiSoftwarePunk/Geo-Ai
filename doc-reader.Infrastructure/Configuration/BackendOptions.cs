@@ -84,6 +84,8 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     public DocumentExtractionOptions Extraction { get; init; } = new();
     public InferenceRequestLimits InferenceRequests { get; init; } = InferenceRequestLimits.Default;
     public TimeSpan DocumentWorkerPollInterval { get; init; } = TimeSpan.FromSeconds(1);
+    // Empty disables automatic pruning; no archive retention value is assumed by default.
+    public int? DocumentVersionRetentionCount { get; init; }
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
     public IReadOnlyList<Uri> OllamaWorkerEndpoints => Enumerable.Range(0, Model.Workers)
         .Select(index => new UriBuilder(Endpoints.Ollama) { Port = Endpoints.Ollama.Port + index }.Uri).ToArray();
@@ -168,6 +170,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             Extraction = DocumentExtractionOptions.Read(configuration),
             InferenceRequests = InferenceRequestLimits.Read(configuration),
             DocumentWorkerPollInterval = TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "DOCUMENT_WORKER_POLL_SECONDS", 1, 1, int.MaxValue / 1000)),
+            DocumentVersionRetentionCount = ConfigurationValue.OptionalPositiveInteger(configuration, "DOCUMENT_VERSION_RETENTION_COUNT"),
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
                 (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1))),

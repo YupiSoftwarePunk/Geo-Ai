@@ -45,6 +45,12 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
     public Task<ProcessingJob?> FindManagedAsync(Guid actorId, Guid jobId, CancellationToken token) =>
         Managed(actorId).SingleOrDefaultAsync(job => job.Id == jobId, token);
 
+    public async Task<IReadOnlyList<DocumentFileVersion>> ListDocumentFileVersionsAsync(Guid documentId, int offset, int limit, CancellationToken token)
+    {
+        if (documentId == Guid.Empty || offset < 0 || limit <= 0) throw new ArgumentException("Invalid version request.");
+        return await database.Database.SqlQuery<DocumentFileVersion>($"SELECT \"ContentHash\", octet_length(\"Content\")::bigint AS \"SizeBytes\", \"CreatedAtUtc\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} ORDER BY \"CreatedAtUtc\" DESC, \"ContentHash\" OFFSET {offset} LIMIT {limit}").ToArrayAsync(token);
+    }
+
     public async Task<IReadOnlyList<DocumentProcessingAttempt>> ListManagedDocumentAttemptsAsync(Guid actorId, Guid documentId, int offset, int limit, CancellationToken token)
     {
         if (actorId == Guid.Empty || documentId == Guid.Empty || offset < 0 || limit <= 0) throw new ArgumentException("Invalid document history request.");

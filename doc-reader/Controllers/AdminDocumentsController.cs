@@ -88,14 +88,14 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
 
     [HttpGet("{documentId}/versions")]
     [ApiExplorerSettings(GroupName = "v1")]
-    [EndpointSummary("Получить историю снимков заданий обработки документа")]
-    [ProducesResponseType<IReadOnlyList<DocumentProcessingAttemptResponse>>(200)]
+    [EndpointSummary("Получить список сохранённых файловых версий документа")]
+    [ProducesResponseType<IReadOnlyList<DocumentFileVersionResponse>>(200)]
     [ProducesResponseType<ApiErrorResponse>(403)]
     public async Task<IActionResult> Versions([NotEmptyGuid] Guid documentId, [FromQuery(Name = "")] ListPageRequest page, CancellationToken token)
     {
         try
         {
-            var result = await jobs.ListDocumentAttemptsAsync(currentUser.UserId, documentId, page, pagination, token);
+            var result = await jobs.ListDocumentFileVersionsAsync(currentUser.UserId, documentId, page, pagination, token);
             Response.SetPage(result); return Ok(result.Items);
         }
         catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }

@@ -49,11 +49,12 @@ public sealed class PostgresDocumentProcessingTests
         await f.Process();
         using var history = await f.Host.SendAsync(HttpMethod.Get, f.Route + "/versions?limit=10");
         Assert.Equal(HttpStatusCode.OK, history.StatusCode);
-        var attempts = await history.Content.ReadFromJsonAsync<doc_reader.Application.DTO.Documents.DocumentProcessingAttemptResponse[]>();
-        Assert.Equal(2, attempts!.Length);
-        Assert.Equal(doc_reader.Application.DTO.Processing.ProcessingStatus.Succeeded, attempts[0].Job.Status);
-        Assert.Equal(doc_reader.Application.DTO.Processing.ProcessingStatus.Failed, attempts[1].Job.Status);
-        Assert.All(attempts, attempt => Assert.False(string.IsNullOrWhiteSpace(attempt.InputContentHash)));
+        var versions = await history.Content.ReadFromJsonAsync<doc_reader.Application.DTO.Documents.DocumentFileVersionResponse[]>();
+        var version = Assert.Single(versions!);
+        Assert.True(version.IsCurrent);
+        Assert.False(string.IsNullOrWhiteSpace(version.ContentHash));
+        await using var db = f.Database.CreateContext();
+        Assert.Equal(2, await db.ProcessingJobs.CountAsync());
     }
 
     [PostgreSqlFact]
@@ -87,6 +88,15 @@ public sealed class PostgresDocumentProcessingTests
         await File.WriteAllBytesAsync(f.Path, nextBytes);
         using (var queued = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
         await f.Process();
+        using (var response = await f.Host.SendAsync(HttpMethod.Get, f.Route + "/versions?limit=10"))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var metadata = await response.Content.ReadFromJsonAsync<doc_reader.Application.DTO.Documents.DocumentFileVersionResponse[]>();
+            Assert.Equal(2, metadata!.Length);
+            Assert.Single(metadata, version => version.IsCurrent);
+            Assert.Contains(metadata, version => version.SizeBytes == initialBytes.Length);
+            Assert.Contains(metadata, version => version.SizeBytes == nextBytes.Length);
+        }
         await using (var db = f.Database.CreateContext())
         {
             var versions = await db.Database.SqlQueryRaw<byte[]>("SELECT \"Content\" AS \"Value\" FROM document_version_bytes ORDER BY \"CreatedAtUtc\"").ToArrayAsync();
@@ -96,6 +106,85 @@ public sealed class PostgresDocumentProcessingTests
         }
         using (var again = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
         await f.Process();
+        Guid documentId;
+        await using (var check = f.Database.CreateContext())
+        {
+            Assert.Equal(2, await check.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM document_version_bytes").SingleAsync());
+            documentId = (await check.Documents.SingleAsync()).Id;
+            check.DocumentUserAccess.Add(new DocumentUserAccess { DocumentId = documentId, UserId = f.Admin.Id });
+            await check.SaveChangesAsync();
+        }
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(initialBytes));
+        var download = $"/api/documents/{documentId}/versions/{hash}/download";
+        using (var response = await f.Host.SendAsync(HttpMethod.Get, download))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(initialBytes, await response.Content.ReadAsByteArrayAsync());
+        }
+        await using (var check = f.Database.CreateContext())
+            await check.DocumentUserAccess.Where(item => item.DocumentId == documentId && item.UserId == f.Admin.Id).ExecuteDeleteAsync();
+        using var denied = await f.Host.SendAsync(HttpMethod.Get, download);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
+
+    [PostgreSqlFact]
+    public async Task ConfiguredVersionRetentionKeepsCurrentAndAuditsPrunedVersions()
+    {
+        await using var f = await Fixture.Start();
+        Guid documentId;
+        await using (var db = f.Database.CreateContext()) documentId = (await db.Documents.SingleAsync()).Id;
+        var reader = new DocumentContentReader(f.Options);
+        var retention = f.Options with { DocumentVersionRetentionCount = 2 };
+        foreach (var text in new[] { "VERSION ONE", "VERSION TWO" })
+        {
+            await File.WriteAllTextAsync(f.Path, text);
+            var snapshot = await reader.ReadAsync("input.txt", default);
+            await using var db = f.Database.CreateContext();
+            await new EfDocumentCatalogStore(db, retention).RefreshAsync(f.Admin.Id, documentId, snapshot, "retention-check", default);
+        }
+        await using var check = f.Database.CreateContext();
+        var current = (await check.Documents.SingleAsync()).ContentHash;
+        var hashes = await check.Database.SqlQueryRaw<string>("SELECT \"ContentHash\" AS \"Value\" FROM document_version_bytes").ToArrayAsync();
+        Assert.Equal(2, hashes.Length);
+        Assert.Contains(current, hashes);
+        Assert.Single(await check.AuditEvents.Where(item => item.Action == "document.versions_pruned").ToArrayAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task BackgroundVersionRetentionPrunesExistingArchiveAndPreservesCurrent()
+    {
+        await using var f = await Fixture.Start();
+        await File.WriteAllTextAsync(f.Path, "NEW VERSION FOR RETENTION");
+        using (var queued = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await f.Process();
+        await using (var disabledDb = f.Database.CreateContext())
+            Assert.False(await new EfDocumentCatalogStore(disabledDb, f.Options with { DocumentVersionRetentionCount = null }).PruneOneVersionArchiveAsync(default));
+        await using (var pruneDb = f.Database.CreateContext())
+            Assert.True(await new EfDocumentCatalogStore(pruneDb, f.Options with { DocumentVersionRetentionCount = 1 }).PruneOneVersionArchiveAsync(default));
+        await using var check = f.Database.CreateContext();
+        var current = (await check.Documents.SingleAsync()).ContentHash;
+        var hashes = await check.Database.SqlQueryRaw<string>("SELECT \"ContentHash\" AS \"Value\" FROM document_version_bytes").ToArrayAsync();
+        Assert.Equal(current, Assert.Single(hashes));
+        Assert.Single(await check.AuditEvents.Where(item => item.Action == "document.versions_pruned" && item.ActorUserId == null).ToArrayAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task BackgroundVersionRetentionHandlesMissingCurrentSnapshotWithoutOverPruning()
+    {
+        await using var f = await Fixture.Start();
+        foreach (var content in new[] { "ARCHIVED VERSION ONE", "ARCHIVED VERSION TWO", "CURRENT VERSION MISSING FROM ARCHIVE" })
+        {
+            await File.WriteAllTextAsync(f.Path, content);
+            using (var queued = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+            await f.Process();
+        }
+        await using (var db = f.Database.CreateContext())
+        {
+            var document = await db.Documents.SingleAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM document_version_bytes WHERE \"DocumentId\" = {document.Id} AND \"ContentHash\" = {document.ContentHash}");
+        }
+        await using (var db = f.Database.CreateContext())
+            Assert.True(await new EfDocumentCatalogStore(db, f.Options with { DocumentVersionRetentionCount = 2 }).PruneOneVersionArchiveAsync(default));
         await using var check = f.Database.CreateContext();
         Assert.Equal(2, await check.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM document_version_bytes").SingleAsync());
     }

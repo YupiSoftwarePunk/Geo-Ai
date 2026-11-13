@@ -60,6 +60,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | GET | `/api/documents` | — | 200 DocumentResponse[], limit/offset |
 | GET | `/api/documents/{documentId}` | — | 200 DocumentResponse |
 | GET | `/api/documents/{documentId}/download` | — | 200 application/octet-stream, attachment |
+| GET | `/api/documents/{documentId}/versions/{contentHash}/download` | — | 200 application/octet-stream, attachment |
 | POST | `/api/admin/jobs/retry` | `{"jobId":"50000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
 | POST | `/api/admin/jobs` | `{"documentId":"40000000-0000-0000-0000-000000000001"}` | 202 ProcessingJobResponse |
 | GET | `/api/jobs` | — | 200 ProcessingJobResponse[] |
@@ -467,7 +468,7 @@ Worker остаётся отдельным шагом. Режим фикстур
 |---|---|---|---|---|
 | POST | `/api/admin/documents/{documentId}/refresh` | admin / knowledge_admin всех источников | Без тела; необязательный query `knowledgeSourceId=<UUID>` | 202 ProcessingJobResponse + Location `/api/jobs/{jobId}` |
 | GET | `/api/admin/documents/{documentId}/status` | admin / knowledge_admin назначенных источников | Без тела | 200 состояние документа и последней попытки |
-| GET | `/api/admin/documents/{documentId}/versions` | admin / knowledge_admin назначенных источников | Пагинация limit/offset | 200 история попыток и хэшей, без хранения файловых версий |
+| GET | `/api/admin/documents/{documentId}/versions` | admin / knowledge_admin назначенных источников | Пагинация limit/offset | 200 метаданные сохранённых файловых версий: хэш, размер, время и признак текущей версии |
 | POST | `/api/admin/documents/{documentId}/retry` | admin / knowledge_admin назначенных источников | Без тела | 202 повтор последнего неуспешного задания; 409 при конфликте |
 | DELETE | `/api/admin/documents/{documentId}/index` | admin / knowledge_admin всех источников | Без тела | 204 после подтверждения удаления Qdrant и аудита |
 
@@ -657,3 +658,5 @@ PUT /api/admin/documents/{documentId}/enabled с isEnabled=false закрыва�
 работает без индекса при действующем ACL и совпадении хэша.
 HTTP-операции физического удаления файла на NAS нет. Qdrant не заменяет исходник
 или backup. Status в метаданных — статус последнего задания, не live-проверка индекса.
+
+Сохранённую файловую версию можно получить через `GET /api/documents/{documentId}/versions/{contentHash}/download`: документ должен быть включён и доступен по актуальному ACL, SHA-256 проверяется до выдачи. Неизвестная или недоступная версия возвращает 404.

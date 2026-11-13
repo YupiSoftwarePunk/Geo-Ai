@@ -360,6 +360,35 @@
       }
     },
     {
+      "id": "documents.version-download.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/documents/{documentId}/versions/{contentHash}/download",
+      "operationId": "Documents_DownloadVersion",
+      "request": {
+        "method": "GET",
+        "path": "/api/documents/10000000-0000-0000-0000-000000000001/versions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/download",
+        "headers": {
+          "X-Request-ID": "fixture-documents-version-download-unauthorized",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-documents-version-download-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-documents-version-download-unauthorized"
+        }
+      }
+    },
+    {
       "id": "document-files.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/document-files",

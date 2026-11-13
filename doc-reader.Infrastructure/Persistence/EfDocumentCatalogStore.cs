@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace doc_reader.Infrastructure.Persistence;
 
-public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCatalogStore
+public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.Infrastructure.Configuration.BackendOptions? options = null) : IDocumentCatalogStore
 {
     private static readonly string[] ReaderRoles = SystemRoles.All.Where(role => Permissions.Allows(role, Permissions.ReadAssignedDocuments)).ToArray();
 
@@ -43,6 +43,30 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     {
         var document = await Allowed(userId).SingleOrDefaultAsync(document => document.Id == documentId, token);
         return document is null ? null : (await WithJobsAsync([document], token)).Single();
+    }
+
+    public async Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token) =>
+        await database.Database.SqlQuery<byte[]>($"SELECT \"Content\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash}").SingleOrDefaultAsync(token);
+
+    public async Task<bool> PruneOneVersionArchiveAsync(CancellationToken token)
+    {
+        if (options?.DocumentVersionRetentionCount is not int keep) return false;
+        if (keep <= 0) throw new InvalidOperationException("Invalid document version retention configuration.");
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        var candidates = await database.Documents.FromSqlInterpolated($"SELECT d.* FROM documents AS d WHERE (SELECT count(*) FROM document_version_bytes AS v WHERE v.\"DocumentId\" = d.\"Id\") > {keep} ORDER BY d.\"Id\" LIMIT 1 FOR UPDATE OF d SKIP LOCKED").AsNoTracking().ToArrayAsync(token);
+        var document = candidates.SingleOrDefault();
+        if (document is null) { await transaction.CommitAsync(token); return false; }
+        var currentExists = await database.Database.SqlQuery<string>($"SELECT \"ContentHash\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {document.Id} AND \"ContentHash\" = {document.ContentHash}").AnyAsync(token);
+        var offset = keep - (currentExists ? 1 : 0);
+        var removed = await database.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM document_version_bytes WHERE \"DocumentId\" = {document.Id} AND \"ContentHash\" IN (SELECT \"ContentHash\" FROM document_version_bytes WHERE \"DocumentId\" = {document.Id} AND \"ContentHash\" <> {document.ContentHash} ORDER BY \"CreatedAtUtc\" DESC, \"ContentHash\" OFFSET {offset})", token);
+        if (removed > 0)
+        {
+            database.AuditEvents.Add(new AuditEvent { ActorUserId = null, Action = "document.versions_pruned", EntityId = document.Id.ToString(),
+                RequestId = "retention-" + Guid.NewGuid().ToString("N"), Changes = JsonSerializer.Serialize(new { RemovedCount = removed, RetentionCount = keep }) });
+            await database.SaveChangesAsync(token);
+        }
+        await transaction.CommitAsync(token);
+        return removed > 0;
     }
 
     private IQueryable<Guid> ManagedSourceIds(Guid actorId) => database.KnowledgeSources.Where(source =>
@@ -150,7 +174,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
             SourceIds = document.KnowledgeSources.Select(source => source.KnowledgeSourceId).Order().ToArray()
         });
         await database.SaveChangesAsync(token);
-        await SaveVersionBytesAsync(document.Id, document.ContentHash, document.OriginalBytes, token);
+        await SaveVersionBytesAsync(actorId, document.Id, document.ContentHash, document.OriginalBytes, requestId, token);
         await transaction.CommitAsync(token);
     }
 
@@ -238,7 +262,7 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
     {
         await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
-        await SaveVersionBytesAsync(documentId, content.ContentHash, content.OriginalBytes, token);
+        await SaveVersionBytesAsync(actorId, documentId, content.ContentHash, content.OriginalBytes, requestId, token);
         // Keep the access version and indexed point IDs when the complete persisted
         // extraction snapshot is unchanged. Authorization and the row lock are still
         // required, and the worker will still upsert and clean obsolete index points.
@@ -279,13 +303,23 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database) : IDocumentCa
         return true;
     }
 
-    private async Task SaveVersionBytesAsync(Guid documentId, string hash, byte[]? bytes, CancellationToken token)
+    private async Task SaveVersionBytesAsync(Guid actorId, Guid documentId, string hash, byte[]? bytes, string requestId, CancellationToken token)
     {
         // Legacy/test extractors may not provide source bytes. Never fabricate an archive.
         if (bytes is null) return;
         if (!string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), hash, StringComparison.Ordinal))
             throw new DocumentFileChangedException();
         await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO document_version_bytes (\"DocumentId\", \"ContentHash\", \"Content\") VALUES ({documentId}, {hash}, {bytes}) ON CONFLICT (\"DocumentId\", \"ContentHash\") DO NOTHING", token);
+        if (options?.DocumentVersionRetentionCount is int keep)
+        {
+            if (keep <= 0) throw new InvalidOperationException("Invalid document version retention configuration.");
+            var removed = await database.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" IN (SELECT \"ContentHash\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" <> {hash} ORDER BY \"CreatedAtUtc\" DESC, \"ContentHash\" OFFSET {keep - 1})", token);
+            if (removed > 0)
+            {
+                AddAudit(actorId, documentId, "document.versions_pruned", requestId, new { RemovedCount = removed, RetentionCount = keep });
+                await database.SaveChangesAsync(token);
+            }
+        }
     }
 
     public async Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token)

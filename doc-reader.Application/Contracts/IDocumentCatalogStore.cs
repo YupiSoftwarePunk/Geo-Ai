@@ -9,6 +9,9 @@ public interface IDocumentCatalogStore
     Task<IReadOnlyList<Document>> ReadReferenceDocumentsAsync(Guid userId, IReadOnlyCollection<Guid> documentIds, CancellationToken token);
     Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token);
     Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token);
+    Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token) =>
+        throw new NotSupportedException("Document version download is not configured.");
+    Task<bool> PruneOneVersionArchiveAsync(CancellationToken token) => Task.FromResult(false);
     Task<IReadOnlyList<DocumentCatalogEntry>> ListAdministrationAsync(Guid actorId, int offset, int limit, CancellationToken token);
     Task<DocumentCatalogEntry?> FindAdministrationAsync(Guid actorId, Guid documentId, CancellationToken token);
     Task ValidateAsync(Guid userId, IReadOnlyList<SourceDocument> documents, CancellationToken token);

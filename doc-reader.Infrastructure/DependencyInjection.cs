@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentTextExtractor>(new DocumentTextExtractor(options.Extraction));
         services.AddSingleton<IDocumentContentReader, DocumentContentReader>();
         services.AddSingleton<IDocumentFileReader, DocumentFileReader>();
+        services.AddSingleton<IDocumentSourceDeleter, WindowsDocumentSourceDeleter>();
         services.AddSingleton<IDocumentScopeValidator, DocumentScopeValidator>();
         services.AddScoped<IChatStore, EfChatStore>();
         services.AddScoped<IMessageRequestStore, EfMessageRequestStore>();

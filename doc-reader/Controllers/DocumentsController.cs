@@ -70,4 +70,18 @@ public sealed class DocumentsController(DocumentCatalogService documents, Docume
         }
         catch (DocumentTooLargeException) { return ApiErrors.ToResult(HttpContext, ApiErrors.DocumentTooLarge); }
     }
+
+    [HttpGet("{documentId}/versions/{contentHash}/download")]
+    [EndpointSummary("Скачать доступную сохранённую версию документа")]
+    [ProducesResponseType<byte[]>(200, "application/octet-stream")]
+    [ProducesResponseType<ApiErrorResponse>(400)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    public async Task<IActionResult> DownloadVersion([NotEmptyGuid] Guid documentId, string contentHash, CancellationToken token)
+    {
+        if (contentHash.Length != 64 || !contentHash.All(char.IsAsciiHexDigit)) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidRequest);
+        var file = await downloads.DownloadVersionAsync(currentUser.UserId, documentId, contentHash.ToLowerInvariant(), token);
+        if (file is null) return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(file.Content, "application/octet-stream", file.FileName, enableRangeProcessing: false);
+    }
 }

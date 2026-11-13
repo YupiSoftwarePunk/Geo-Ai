@@ -51,6 +51,19 @@ public sealed class ProcessingJobService(IProcessingJobStore store, IDocumentCat
         return PageResult.FromOffset(jobs.Select(ToAttemptResponse).ToArray(), limit, page.Offset);
     }
 
+    public async Task<PageResult<DocumentFileVersionResponse>> ListDocumentFileVersionsAsync(Guid actorId, Guid documentId,
+        ListPageRequest page, PaginationOptions pagination, CancellationToken token)
+    {
+        var catalog = documents ?? throw new InvalidOperationException("Document catalog is unavailable.");
+        var entry = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        var limit = pagination.GetLimit(page.Limit);
+        var versions = await store.ListDocumentFileVersionsAsync(documentId, page.Offset, limit + 1, token);
+        var current = await catalog.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        if (current.Document.AccessVersion != entry.Document.AccessVersion) throw new ResourceAccessDeniedException();
+        return PageResult.FromOffset(versions.Select(version => new DocumentFileVersionResponse(version.ContentHash, version.SizeBytes,
+            new DateTimeOffset(version.CreatedAtUtc), version.ContentHash == current.Document.ContentHash)).ToArray(), limit, page.Offset);
+    }
+
     public async Task<DocumentProcessingStatusResponse> GetDocumentStatusAsync(Guid actorId, Guid documentId, CancellationToken token)
     {
         var catalog = documents ?? throw new InvalidOperationException("Document catalog is unavailable.");
