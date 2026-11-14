@@ -16,6 +16,22 @@ public sealed class MessageRequestHttpTests
 {
     private const string Body = """{"prompt":"Привет","useDocuments":false}""";
 
+    [Fact]
+    public async Task RetryRecoversSavedAssistantAfterBothFinalizationWritesFail()
+    {
+        var script = new Script(); await using var host = await Start(script);
+        await host.LoginAsync("user"); var chat = await host.CreateChatAsync(); Key(host, Guid.NewGuid());
+        var requests = (MemoryRequests)host.Services.GetRequiredService<IMessageRequestStore>();
+        requests.CompletionFailuresRemaining = 2;
+        var path = $"/api/chats/{chat.Id}/messages";
+        using var first = await host.SendAsync(HttpMethod.Post, path, Body);
+        Assert.NotEqual(HttpStatusCode.OK, first.StatusCode);
+        using var retry = await host.SendAsync(HttpMethod.Post, path, Body);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(1, script.Calls);
+        Assert.Equal(2, host.State.Messages.Count);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -227,6 +243,7 @@ public sealed class MessageRequestHttpTests
     private sealed class MemoryRequests(State state) : IMessageRequestStore
     {
         internal bool FailSuccessfulCompletionOnce;
+        internal int CompletionFailuresRemaining;
         internal bool LoseSuccessfulCompletionAcknowledgementOnce;
         internal bool RemoveOnSuccessfulCompletion;
         private readonly ConcurrentDictionary<(Guid, Guid), ChatMessageRequest> rows = new();
@@ -240,8 +257,23 @@ public sealed class MessageRequestHttpTests
         }
         public Task<ChatMessageRequest?> FindAsync(Guid owner, Guid chat, Guid key, CancellationToken token) =>
             Task.FromResult(rows.GetValueOrDefault((chat, key)));
+        public Task<bool> BindAsync(Guid owner, Guid chat, Guid key, long messageId, CancellationToken token)
+        {
+            var row = rows[(chat, key)];
+            lock (row)
+            {
+                if (row.Status != MessageRequestStatus.Pending || row.AssistantMessageId is not null) return Task.FromResult(false);
+                row.AssistantMessageId = messageId;
+                return Task.FromResult(true);
+            }
+        }
         public Task<bool> CompleteAsync(Guid owner, Guid chat, Guid key, long? message, MessageRequestFailure? failure, CancellationToken token)
         {
+            if (message is not null && CompletionFailuresRemaining > 0)
+            {
+                CompletionFailuresRemaining--;
+                throw new InvalidOperationException("Simulated unavailable reservation store");
+            }
             if (message is not null && RemoveOnSuccessfulCompletion)
             {
                 rows.TryRemove((chat, key), out _);

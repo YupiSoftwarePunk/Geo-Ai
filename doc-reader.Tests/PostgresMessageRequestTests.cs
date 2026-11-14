@@ -92,6 +92,14 @@ public sealed class PostgresMessageRequestTests
             Assert.Equal(document.Id, Assert.Single(message.DocumentLinks).DocumentId);
         }
         Assert.Equal(1, script.Calls);
+        // Model and message were persisted, but request finalization was lost before
+        // restart. Keep the durable message link as it was before finalization.
+        await using (var database = isolated.CreateContext())
+        {
+            var changed = await database.Set<ChatMessageRequest>().Where(request => request.ChatId == chat.Id && request.Key == key)
+                .ExecuteUpdateAsync(update => update.SetProperty(request => request.Status, MessageRequestStatus.Pending));
+            Assert.Equal(1, changed);
+        }
         // Recreate the HTTP host; no request cache survives outside PostgreSQL.
         await using (var host = await Start())
         {

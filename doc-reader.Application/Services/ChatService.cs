@@ -79,7 +79,7 @@ public sealed class ChatService(
         CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
     {
         Task<ChatMessageResponse?> Generate(CancellationToken token) =>
-            executor.ExecuteAsync(cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta), token);
+            executor.ExecuteAsync(cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta, idempotencyKey), token);
         return idempotencyKey is Guid key
             ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, contextTokens, false, Generate, cancellationToken)
             : Generate(cancellationToken);
@@ -91,7 +91,7 @@ public sealed class ChatService(
         bool useDocuments,
         int? contextTokens,
         CancellationToken cancellationToken,
-        Func<string, CancellationToken, Task>? onDelta = null)
+        Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
     {
         using (await ChatLocks.AcquireAsync(chatId, cancellationToken))
         {
@@ -140,6 +140,9 @@ public sealed class ChatService(
             IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
             try
             {
+                if (idempotencyKey is Guid key)
+                    await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
+                        .BindAsync(chatId, key, assistantMessage.Id, cancellationToken);
                 var historyEntities = await ConversationHistory.ReadablePairsAsync(
                     await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken),
                     documentLibrary.FilterHistoryAsync, cancellationToken);

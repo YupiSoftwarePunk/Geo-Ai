@@ -13,7 +13,7 @@ internal static class MessageRequestSchema
             {
                 table.HasCheckConstraint("CK_message_requests_key", "\"Key\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                 table.HasCheckConstraint("CK_message_requests_hash", "\"BodyHash\" ~ '^[0-9a-f]{64}$'");
-                table.HasCheckConstraint("CK_message_requests_outcome", "(\"Status\" = 'Pending' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NULL) OR " +
+                table.HasCheckConstraint("CK_message_requests_outcome", "(\"Status\" = 'Pending' AND \"Failure\" IS NULL) OR " +
                     "(\"Status\" = 'Completed' AND \"Failure\" IS NULL) OR (\"Status\" = 'Failed' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NOT NULL)");
                 table.HasCheckConstraint("CK_message_requests_failure", "\"Failure\" IS NULL OR \"Failure\" IN (" +
                     string.Join(",", Enum.GetNames<MessageRequestFailure>().Select(name => "'" + name + "'")) + ")");

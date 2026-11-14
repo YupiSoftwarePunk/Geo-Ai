@@ -23,7 +23,20 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
         if (saved.BodyHash != hash) throw new MessageRequestException(MessageRequestFailure.Conflict);
         if (!reservation.IsNew)
         {
-            if (saved.Status == MessageRequestStatus.Pending) throw new MessageRequestException(MessageRequestFailure.InProgress);
+            if (saved.Status == MessageRequestStatus.Pending)
+            {
+                if (saved.AssistantMessageId is not long pendingId ||
+                    await requests.FindMessageAsync(actor.UserId, chatId, pendingId, token) is not { Role: ChatMessageRole.Assistant, Status: ChatMessageStatus.Completed })
+                    throw new MessageRequestException(MessageRequestFailure.InProgress);
+                if (!await requests.CompleteAsync(actor.UserId, chatId, key, pendingId, null, token))
+                {
+                    var current = await requests.FindAsync(actor.UserId, chatId, key, token);
+                    if (current is null) return null;
+                    if (current.Status != MessageRequestStatus.Completed || current.AssistantMessageId != pendingId)
+                        throw new MessageRequestException(MessageRequestFailure.InProgress);
+                }
+                return await ReadResultAsync(chatId, pendingId, agent, token);
+            }
             if (await AccessibleAsync(chatId, agent, token) is null) return null;
             if (saved.Status == MessageRequestStatus.Failed)
                 throw new MessageRequestException(saved.Failure ?? MessageRequestFailure.GenerationFailed);
@@ -44,7 +57,13 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
             generatedResult = true;
             try
             {
-                if (!await requests.CompleteAsync(actor.UserId, chatId, key, result.Id, null, token)) return null;
+                if (!await requests.CompleteAsync(actor.UserId, chatId, key, result.Id, null, token))
+                {
+                    var current = await requests.FindAsync(actor.UserId, chatId, key, token);
+                    if (current is null) return null;
+                    if (current.Status != MessageRequestStatus.Completed || current.AssistantMessageId != result.Id)
+                        throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+                }
             }
             catch (Exception) when (!token.IsCancellationRequested)
             {
@@ -75,6 +94,12 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
             }
             throw;
         }
+    }
+
+    public async Task BindAsync(Guid chatId, Guid key, long messageId, CancellationToken token)
+    {
+        if (!await requests.BindAsync(actor.UserId, chatId, key, messageId, token))
+            throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
     }
 
     private async Task<ChatMessageResponse?> ReadResultAsync(Guid chatId, long id, bool agent, CancellationToken token)

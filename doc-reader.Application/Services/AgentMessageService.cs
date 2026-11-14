@@ -16,7 +16,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
 
     public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, Guid? idempotencyKey = null)
     {
-        Task<ChatMessageResponse?> Generate(CancellationToken cancellation) => executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, useDocuments, inner), cancellation);
+        Task<ChatMessageResponse?> Generate(CancellationToken cancellation) => executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, useDocuments, inner, idempotencyKey: idempotencyKey), cancellation);
         return idempotencyKey is Guid key
             ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, null, true, Generate, token)
             : Generate(token);
@@ -31,7 +31,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         return executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, true, inner, sampling), token);
     }
 
-    private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, StoredSamplingContext? confirmedSampling = null)
+    private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, StoredSamplingContext? confirmedSampling = null, Guid? idempotencyKey = null)
     {
         using var lease = await Locks.AcquireAsync(chatId, token);
         var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
@@ -56,6 +56,9 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         await store.SaveAsync(token);
         try
         {
+            if (idempotencyKey is Guid key)
+                await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
+                    .BindAsync(chatId, key, assistant.Id, token);
             IReadOnlyList<SourceDocument> corpus;
             try
             {

@@ -547,7 +547,7 @@ namespace doc_reader.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_message_requests_key", "\"Key\" <> '00000000-0000-0000-0000-000000000000'::uuid");
 
-                            t.HasCheckConstraint("CK_message_requests_outcome", "(\"Status\" = 'Pending' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NULL) OR (\"Status\" = 'Completed' AND \"Failure\" IS NULL) OR (\"Status\" = 'Failed' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_message_requests_outcome", "(\"Status\" = 'Pending' AND \"Failure\" IS NULL) OR (\"Status\" = 'Completed' AND \"Failure\" IS NULL) OR (\"Status\" = 'Failed' AND \"AssistantMessageId\" IS NULL AND \"Failure\" IS NOT NULL)");
                         });
                 });
 
