@@ -16,6 +16,7 @@ using doc_reader.Infrastructure.Documents;
 using doc_reader.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 using Document = doc_reader.Domain.Entities.Document;
@@ -34,6 +35,9 @@ public sealed class PostgresAgentMessageTests
     [PostgreSqlFact] public Task SystemAdministratorMessages() => VerifyAsync("admin");
     [PostgreSqlFact] public Task AuditorCannotSendMessages() => VerifyAsync("auditor");
     [PostgreSqlFact] public Task IndexedRestrictedInjectionCannotReachAgentContextOrLinks() => VerifyAsync("user", true);
+    [PostgreSqlFact] public Task HeadCannotReadIndexedRestrictedInjection() => VerifyAsync("department_head", true);
+    [PostgreSqlFact] public Task KnowledgeAdministratorCannotReadIndexedRestrictedInjection() => VerifyAsync("knowledge_admin", true);
+    [PostgreSqlFact] public Task SystemAdministratorCannotReadIndexedRestrictedInjection() => VerifyAsync("admin", true);
     [PostgreSqlFact] public Task GroundedAgentCannotBypassDocumentsOrFallBackAfterRevocation() => VerifyAsync("user", grounded: true);
     [PostgreSqlFact] public Task GeneralProfileCannotBypassGrounding() => VerifyAsync("user", grounded: true, profile: "general");
     [PostgreSqlFact] public Task GeologistProfileCannotBypassGrounding() => VerifyAsync("user", grounded: true, profile: "geologist");
@@ -205,9 +209,16 @@ public sealed class PostgresAgentMessageTests
             database.AgentDepartments.Add(new() { AgentId = pinned.AgentId, DepartmentId = department.Id });
             database.DepartmentSharedDocuments.AddRange(new() { DocumentId = allowed.Id }, new() { DocumentId = outside.Id });
             await database.SaveChangesAsync();
+            if (indexRestricted)
+            {
+                var allowedBytes = Encoding.UTF8.GetBytes(allowedText);
+                var deniedBytes = Encoding.UTF8.GetBytes(deniedInjection);
+                await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO document_version_bytes (\"DocumentId\", \"ContentHash\", \"Content\") VALUES ({allowed.Id}, {allowed.ContentHash}, {allowedBytes}), ({denied.Id}, {denied.ContentHash}, {deniedBytes})");
+            }
         }
         var port = int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")!);
         using var model = new GenerationAccessTests.SyntheticModel();
+        using var logs = new LogCapture();
         await using var host = await Host.StartAsync(configureServices: services =>
         {
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IChatStore, EfChatStore>();
@@ -218,7 +229,7 @@ public sealed class PostgresAgentMessageTests
                 Vector = new("agent-send-" + Guid.NewGuid().ToString("N"), 4),
                 Endpoints = provider.GetRequiredService<BackendOptions>().Endpoints with { QdrantHost = "127.0.0.1", QdrantGrpcPort = port }
             }, model, provider.GetRequiredService<IDocumentScopeValidator>()));
-        });
+        }, logProvider: logs);
         // Ordinarily unassigned files do not exist; the injection scenario indexes the restricted file as its owner.
         await File.WriteAllTextAsync(Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, allowed.RelativePath), allowedText);
         if (indexRestricted) await File.WriteAllTextAsync(Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, denied.RelativePath), deniedInjection);
@@ -229,6 +240,33 @@ public sealed class PostgresAgentMessageTests
         }
         var path = $"/api/agent-chats/{chat.Id}/messages";
         await Login();
+        if (indexRestricted)
+        {
+            host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("BE29").LogWarning("BE29 diagnostic capture control");
+            using (var list = await host.SendAsync(HttpMethod.Get, "/api/documents"))
+            {
+                Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+                var body = await list.Content.ReadAsStringAsync();
+                Assert.Contains(allowed.Id.ToString(), body);
+                Assert.DoesNotContain(denied.Id.ToString(), body);
+                Assert.DoesNotContain("SECRET_DENIED_SENTINEL", body);
+            }
+            using (var read = await host.SendAsync(HttpMethod.Get, $"/api/documents/{allowed.Id}")) Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            using (var archive = await host.SendAsync(HttpMethod.Get, $"/api/documents/{allowed.Id}/versions/{allowed.ContentHash}/download"))
+            {
+                Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+                Assert.Equal(allowedText, await archive.Content.ReadAsStringAsync());
+            }
+            foreach (var deniedPath in new[] { $"/api/documents/{denied.Id}", $"/api/documents/{denied.Id}/download", $"/api/documents/{denied.Id}/versions/{denied.ContentHash}/download" })
+            {
+                using var deniedResponse = await host.SendAsync(HttpMethod.Get, deniedPath);
+                Assert.Equal(HttpStatusCode.NotFound, deniedResponse.StatusCode);
+                var body = await deniedResponse.Content.ReadAsStringAsync();
+                Assert.DoesNotContain("SECRET_DENIED_SENTINEL", body);
+                Assert.DoesNotContain(denied.RelativePath, body);
+                Assert.Null(deniedResponse.Content.Headers.ContentDisposition);
+            }
+        }
         if (role == "auditor")
         {
             using var response = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"test","useDocuments":false}""");
@@ -338,11 +376,37 @@ public sealed class PostgresAgentMessageTests
         }
         Assert.Contains("PINNED_ALLOWED_TEXT", model.Prompts.Last()); Assert.DoesNotContain("OUTSIDE_PINNED_SCOPE", model.Prompts.Last());
         Assert.DoesNotContain("SECRET_DENIED_SENTINEL", model.Prompts.Last());
+        if (indexRestricted)
+        {
+            foreach (var suffix in new[] { "/messages", "/export" })
+            {
+                using var response = await host.SendAsync(HttpMethod.Get, $"/api/agent-chats/{chat.Id}{suffix}");
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var body = await response.Content.ReadAsStringAsync();
+                Assert.DoesNotContain("SECRET_DENIED_SENTINEL", body);
+                Assert.DoesNotContain(denied.Id.ToString(), body);
+                Assert.Contains(allowed.Id.ToString(), body);
+            }
+        }
         var beforeRevocation = model.GenerationCalls;
         model.OnEmbed = async () => { await using var database = isolated.CreateContext(); await database.DocumentUserAccess.Where(access => access.DocumentId == allowed.Id).ExecuteDeleteAsync(); };
         using (var revoked = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"revoke before search","useDocuments":true}""")) await Error(revoked, 403);
         Assert.Equal(beforeRevocation, model.GenerationCalls);
         await Failed(isolated, chat.Id);
+        if (indexRestricted)
+        {
+            foreach (var revokedPath in new[] { $"/api/documents/{allowed.Id}", $"/api/documents/{allowed.Id}/download", $"/api/documents/{allowed.Id}/versions/{allowed.ContentHash}/download" })
+            {
+                using var response = await host.SendAsync(HttpMethod.Get, revokedPath);
+                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                Assert.DoesNotContain(allowedText, await response.Content.ReadAsStringAsync());
+            }
+            foreach (var suffix in new[] { "/messages", "/export" })
+            {
+                using var response = await host.SendAsync(HttpMethod.Get, $"/api/agent-chats/{chat.Id}{suffix}");
+                await Error(response, 403);
+            }
+        }
         model.OnEmbed = null;
         await using (var database = isolated.CreateContext()) { database.DocumentUserAccess.Add(new() { DocumentId = allowed.Id, UserId = actor.Id }); await database.SaveChangesAsync(); }
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -391,6 +455,26 @@ public sealed class PostgresAgentMessageTests
         await using var final = isolated.CreateContext();
         Assert.Equal(pinned.Id, (await final.Chats.SingleAsync(row => row.Id == chat.Id)).AgentVersionId);
         Assert.False(await final.ChatMessages.AnyAsync(message => message.ChatId == foreign.Id || message.ChatId == ordinary.Id));
+        if (indexRestricted)
+        {
+            var changes = await final.AuditEvents.AsNoTracking().Select(entry => entry.Changes).ToArrayAsync();
+            Assert.DoesNotContain(changes, value => value?.Contains("SECRET_DENIED_SENTINEL", StringComparison.Ordinal) == true);
+            lock (logs.Messages)
+            {
+                Assert.NotEmpty(logs.Messages);
+                Assert.DoesNotContain(logs.Messages, value => value.Contains("SECRET_DENIED_SENTINEL", StringComparison.Ordinal));
+            }
+        }
+    }
+    private sealed class LogCapture : ILoggerProvider, ILogger
+    {
+        internal List<string> Messages { get; } = [];
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        { lock (Messages) Messages.Add(formatter(state, exception) + exception); }
     }
     private static async Task Failed(Database isolated, Guid chat)
     {
