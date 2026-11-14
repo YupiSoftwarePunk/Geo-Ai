@@ -132,6 +132,7 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
             return result is null ? ApiErrors.ToResult(HttpContext, ApiErrors.NotFound) : Ok(result);
         }
         catch (doc_reader.Application.Exceptions.ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.NotFound); }
+        catch (ProcessingJobConflictException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
     }
 
     [HttpPut("{documentId}/access")]
@@ -194,6 +195,22 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
     }
 
+    [HttpDelete("{documentId}/source")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Удалить исходный файл документа с сохранением архивных версий")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType<ApiErrorResponse>(403)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> DeleteSource([NotEmptyGuid] Guid documentId, CancellationToken token)
+    {
+        try { await processing.DeleteSourceAsync(currentUser.UserId, documentId, HttpContext.TraceIdentifier, token); return NoContent(); }
+        catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+        catch (ProcessingJobConflictException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentFileChangedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.Conflict); }
+        catch (DocumentFileUnavailableException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+    }
+
     [HttpDelete("{documentId}/index")]
     [ApiExplorerSettings(GroupName = "v1")]
     [EndpointSummary("Удалить векторы документа, сохранив исходник и назначения")]
@@ -211,4 +228,13 @@ public sealed class AdminDocumentsController(DocumentProcessingService processin
         catch (Exception error) when (error is InferenceOverloadedException or InferenceTimeoutException)
         { return ApiErrors.ToResult(HttpContext, ApiErrors.ForInferenceFailure(error, ApiErrors.ServiceUnavailable)); }
     }
+
+    [HttpPost("{documentId}/clear-index")]
+    [ApiExplorerSettings(GroupName = "v1")]
+    [EndpointSummary("Очистить индекс документа")]
+    [ProducesResponseType(204)]
+    [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(409)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public Task<IActionResult> ClearIndex([NotEmptyGuid] Guid documentId, CancellationToken token) => RemoveIndex(documentId, token);
 }

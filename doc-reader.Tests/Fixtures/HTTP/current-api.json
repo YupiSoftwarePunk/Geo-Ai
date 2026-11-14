@@ -389,6 +389,66 @@
       }
     },
     {
+      "id": "documents.admin.source-delete.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/source",
+      "operationId": "AdminDocuments_DeleteSource",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/admin/documents/10000000-0000-0000-0000-000000000001/source",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-source-delete-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-documents-admin-source-delete-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-documents-admin-source-delete-unauthorized"
+        }
+      }
+    },
+    {
+      "id": "documents.admin.clear-index.unauthorized",
+      "precondition": "anonymous",
+      "routeTemplate": "/api/admin/documents/{documentId}/clear-index",
+      "operationId": "AdminDocuments_ClearIndex",
+      "request": {
+        "method": "POST",
+        "path": "/api/admin/documents/10000000-0000-0000-0000-000000000001/clear-index",
+        "headers": {
+          "X-Request-ID": "fixture-documents-admin-clear-index-unauthorized",
+          "X-CSRF-TOKEN": "fixture-csrf-token",
+          "Cookie": "doc-reader.csrf=fixture-csrf-cookie"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/problem\u002Bjson",
+          "X-Request-ID": "fixture-documents-admin-clear-index-unauthorized",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "type": "urn:doc-reader:error:authentication_required",
+          "title": "Требуется вход в систему.",
+          "status": 401,
+          "code": "authentication_required",
+          "requestId": "fixture-documents-admin-clear-index-unauthorized"
+        }
+      }
+    },
+    {
       "id": "document-files.unauthorized",
       "precondition": "anonymous",
       "routeTemplate": "/api/admin/document-files",
@@ -1965,7 +2025,8 @@
           "postgres": "unknown",
           "qdrant": "unknown",
           "queuedJobs": 0,
-          "processingJobs": 0
+          "processingJobs": 0,
+          "queue": "unknown"
         }
       }
     },

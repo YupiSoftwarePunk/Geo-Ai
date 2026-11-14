@@ -470,6 +470,8 @@ Worker остаётся отдельным шагом. Режим фикстур
 | GET | `/api/admin/documents/{documentId}/status` | admin / knowledge_admin назначенных источников | Без тела | 200 состояние документа и последней попытки |
 | GET | `/api/admin/documents/{documentId}/versions` | admin / knowledge_admin назначенных источников | Пагинация limit/offset | 200 метаданные сохранённых файловых версий: хэш, размер, время и признак текущей версии |
 | POST | `/api/admin/documents/{documentId}/retry` | admin / knowledge_admin назначенных источников | Без тела | 202 повтор последнего неуспешного задания; 409 при конфликте |
+| DELETE | `/api/admin/documents/{documentId}/source` | admin / knowledge_admin всех источников | Без тела | 204 удаление исходника с сохранением архива; 409 конфликт; 503 хранилище недоступно |
+| POST | `/api/admin/documents/{documentId}/clear-index` | admin / knowledge_admin всех источников | Без тела | 204 после удаления индекса |
 | DELETE | `/api/admin/documents/{documentId}/index` | admin / knowledge_admin всех источников | Без тела | 204 после подтверждения удаления Qdrant и аудита |
 
 Обе операции требуют cookie/CSRF. Для refresh нужен включённый документ и
@@ -539,7 +541,7 @@ PUT требует все три поля, включая явные null; не�
 
 Число заданий дополнительно ограничено суммой INFERENCE_MAX_CONCURRENT_REQUESTS и INFERENCE_QUEUE_CAPACITY. Общий admission inference остаётся отдельным ограничением; меньшие транспортные тайм-ауты runtime могут завершить запрос раньше. Deadline задания сохраняется при запуске, восстановление после сбоя использует этот срок. Снижение параллелизма не отменяет уже запущенные задания. Ручные CLI-операции с отдельно созданным читателем не используют переопределение размера из БД. URL runtime и credentials через этот API не изменяются.
 
-Статус возвращает backend/model/postgres/qdrant: healthy/degraded/unhealthy/unknown и реальные queuedJobs/processingJobs из БД. model — худший результат зарегистрированных model/worker health-проб; это доступность runtime, а не успешная генерация и не проверка качества модели. Внутренние адреса, сообщения исключений и credentials не публикуются. При недоступности БД административный запрос сам может завершиться ошибкой; для диагностики зависимостей доступен /health/ready.
+Статус возвращает backend/model/postgres/qdrant/queue: healthy/degraded/unhealthy/unknown и реальные queuedJobs/processingJobs из БД. queue проверяет доступность таблицы очереди, но не подтверждает прогресс worker. Общий срок административного запроса ограничен HEALTH_CHECK_TIMEOUT_SECONDS; при его истечении возвращается 503. model — худший результат зарегистрированных model/worker health-проб; это доступность runtime, а не успешная генерация и не проверка качества модели. Внутренние адреса, сообщения исключений и credentials не публикуются. При недоступности БД административный запрос сам может завершиться ошибкой; для диагностики зависимостей доступен /health/ready.
 
 Чтение аудита реально: admin/auditor и отдельный текущий ACL события (прямой/группы), фильтрация до offset/limit, occurredAtUtc DESC/id ASC. Авторство и admin не дают неявного чтения. Неизвестный/закрытый eventId — 404. Changes не загружается и не выдаётся; отзыв применяется к следующему чтению.
 

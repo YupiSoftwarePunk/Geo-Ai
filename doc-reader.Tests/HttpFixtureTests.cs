@@ -44,6 +44,8 @@ public sealed class HttpFixtureTests
         await Capture(host, "documents.admin.versions.unauthorized", "anonymous", HttpMethod.Get, $"/api/admin/documents/{ChatId}/versions", "/api/admin/documents/{documentId}/versions");
         await Capture(host, "documents.admin.retry.unauthorized", "anonymous", HttpMethod.Post, $"/api/admin/documents/{ChatId}/retry", "/api/admin/documents/{documentId}/retry");
         await Capture(host, "documents.version-download.unauthorized", "anonymous", HttpMethod.Get, $"/api/documents/{ChatId}/versions/{new string('a', 64)}/download", "/api/documents/{documentId}/versions/{contentHash}/download");
+        await Capture(host, "documents.admin.source-delete.unauthorized", "anonymous", HttpMethod.Delete, $"/api/admin/documents/{ChatId}/source", "/api/admin/documents/{documentId}/source");
+        await Capture(host, "documents.admin.clear-index.unauthorized", "anonymous", HttpMethod.Post, $"/api/admin/documents/{ChatId}/clear-index", "/api/admin/documents/{documentId}/clear-index");
         await Capture(host, "document-files.unauthorized", "anonymous", HttpMethod.Get, "/api/admin/document-files", "/api/admin/document-files");
         await Capture(host, "admin.role.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/users/" + UserId + "/role", "/api/admin/users/{userId}/role", """{"roleId":"user"}""");
         await Capture(host, "admin.members.unauthorized", "anonymous", HttpMethod.Put, "/api/admin/groups/60000000-0000-0000-0000-000000000001/members", "/api/admin/groups/{groupId}/members", """{"userIds":[]}""");

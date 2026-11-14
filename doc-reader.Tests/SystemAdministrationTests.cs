@@ -2,6 +2,8 @@ using System.Net;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Administration;
 using doc_reader.Application.Exceptions;
+using doc_reader.Application.Options;
+using doc_reader.Application.Services;
 using doc_reader.Infrastructure.AI;
 using doc_reader.Infrastructure.Configuration;
 using doc_reader.Infrastructure.Documents;
@@ -70,14 +72,47 @@ public sealed class SystemAdministrationTests
     public async Task HealthMapsWorstWorkerAndNeverReturnsInternalDiagnostics()
     {
         var result = await new SystemHealth(new Checks()).ReadAsync(default);
-        Assert.Equal("unhealthy", result.Model); Assert.Equal("unknown", result.Qdrant);
+        Assert.Equal("unhealthy", result.Model); Assert.Equal("unknown", result.Qdrant); Assert.Equal("healthy", result.Queue);
         Assert.DoesNotContain("PRIVATE", System.Text.Json.JsonSerializer.Serialize(result));
     }
     private sealed class Checks : HealthCheckService
     {
         public override Task<HealthReport> CheckHealthAsync(Func<HealthCheckRegistration, bool>? predicate, CancellationToken cancellationToken = default) =>
             Task.FromResult(new HealthReport(new Dictionary<string, HealthReportEntry>
-            { ["self"] = new(HealthStatus.Healthy, "PRIVATE_URL", TimeSpan.Zero, null, null), ["ollama"] = new(HealthStatus.Healthy, null, TimeSpan.Zero, null, null), ["ollama-worker-2"] = new(HealthStatus.Unhealthy, "PRIVATE_SECRET", TimeSpan.Zero, new Exception("PRIVATE"), null) }, TimeSpan.Zero));
+            { ["self"] = new(HealthStatus.Healthy, "PRIVATE_URL", TimeSpan.Zero, null, null), ["ollama"] = new(HealthStatus.Healthy, null, TimeSpan.Zero, null, null), ["ollama-worker-2"] = new(HealthStatus.Unhealthy, "PRIVATE_SECRET", TimeSpan.Zero, new Exception("PRIVATE"), null), ["queue"] = new(HealthStatus.Healthy, null, TimeSpan.Zero, null, null) }, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task UnhealthyQueueDoesNotMisreportAnUnhealthyModel()
+    {
+        var result = await new SystemHealth(new QueueUnhealthy()).ReadAsync(default);
+        Assert.Equal("healthy", result.Model);
+        Assert.Equal("unhealthy", result.Queue);
+    }
+    private sealed class QueueUnhealthy : HealthCheckService
+    {
+        public override Task<HealthReport> CheckHealthAsync(Func<HealthCheckRegistration, bool>? predicate, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new HealthReport(new Dictionary<string, HealthReportEntry>
+            { ["ollama"] = new(HealthStatus.Healthy, null, TimeSpan.Zero, null, null), ["queue"] = new(HealthStatus.Unhealthy, null, TimeSpan.Zero, null, null) }, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task StatusDeadlineBoundsQueueQueryEvenWhenItIgnoresCancellation()
+    {
+        var service = new SystemAdministrationService(new StalledCounts(), new ImmediateHealth(), new SystemStatusOptions(TimeSpan.FromMilliseconds(50)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StatusAsync(Guid.NewGuid(), default).WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class StalledCounts : ISystemAdministrationStore
+    {
+        public Task RequireAdminAsync(Guid actorId, CancellationToken token) => Task.CompletedTask;
+        public Task<(int Queued, int Processing)> CountsAsync(Guid actorId, CancellationToken token) => new TaskCompletionSource<(int, int)>().Task;
+        public Task<SystemSettingsResponse> GetAsync(Guid actorId, CancellationToken token) => throw new NotSupportedException();
+        public Task<SystemSettingsResponse> SaveAsync(Guid actorId, SaveSystemSettingsRequest request, string requestId, CancellationToken token) => throw new NotSupportedException();
+    }
+    private sealed class ImmediateHealth : ISystemHealth
+    {
+        public Task<SystemStatusResponse> ReadAsync(CancellationToken token) => Task.FromResult(new SystemStatusResponse("healthy", "healthy", "healthy", "healthy", null, null));
     }
     internal sealed class Mutable : IRuntimeSettings
     { internal SystemSettingsResponse Value = new(null, null, null); public Task<SystemSettingsResponse> ReadAsync(CancellationToken token) => Task.FromResult(Value); }

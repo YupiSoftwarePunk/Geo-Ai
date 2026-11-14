@@ -26,6 +26,16 @@ namespace doc_reader.Tests;
 public sealed class PostgresSystemAdministrationTests
 {
     [PostgreSqlFact]
+    public async Task QueueReadinessChecksThePersistentQueueTable()
+    {
+        await using var f = await Fixture.Start();
+        await using var db = f.Database.CreateContext();
+        var check = new doc_reader.Infrastructure.Health.QueueHealthCheck(db);
+        var result = await check.CheckHealthAsync(new Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext());
+        Assert.Equal(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, result.Status);
+    }
+
+    [PostgreSqlFact]
     public async Task SettingsPersistApplyToDownloadsAndProtectRollback()
     {
         await using var f = await Fixture.Start();

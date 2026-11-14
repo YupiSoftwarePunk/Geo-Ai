@@ -16,6 +16,7 @@ public static class DependencyInjection
     {
         services.AddDbContext<ChatDbContext>(database => database.UseNpgsql(connectionString));
         services.AddSingleton(options);
+        services.AddSingleton(new doc_reader.Application.Options.SystemStatusOptions(probes.Timeout));
         services.AddSingleton<IRuntimeSettings, RuntimeSettings>();
         services.AddScoped<ISystemAdministrationStore, EfSystemAdministrationStore>();
         services.AddSingleton<ISystemHealth, SystemHealth>();

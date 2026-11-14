@@ -11,6 +11,7 @@ namespace doc_reader.Infrastructure.Documents;
 // Deliberately fail closed on platforms without an implementation that deletes an opened file.
 public sealed class WindowsDocumentSourceDeleter(BackendOptions options) : IDocumentSourceDeleter
 {
+    public bool IsSupported => OperatingSystem.IsWindows();
     private const uint GenericRead = 0x80000000, DeleteAccess = 0x00010000;
     private const uint ShareRead = 1, ShareWrite = 2;
     private const uint OpenExisting = 3, OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
@@ -25,7 +26,23 @@ public sealed class WindowsDocumentSourceDeleter(BackendOptions options) : IDocu
         try
         {
             var rootPath = Path.GetFullPath(options.Storage.DocumentRoot);
-            var filePath = DocumentContentReader.ResolvePath(rootPath, relativePath);
+            string filePath;
+            try { filePath = DocumentContentReader.ResolvePath(rootPath, relativePath); }
+            catch (FileNotFoundException)
+            {
+                // A recovered deletion may already have removed the file. Only treat it
+                // as complete when the root and every parent are reachable and safe.
+                var parent = rootPath;
+                if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0) throw new ResourceAccessDeniedException();
+                foreach (var component in relativePath.Split('/').SkipLast(1))
+                {
+                    parent = Path.Combine(parent, component);
+                    var attributes = File.GetAttributes(parent);
+                    if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                        throw new ResourceAccessDeniedException();
+                }
+                return;
+            }
             using var root = Open(rootPath, 0, ShareRead | ShareWrite, BackupSemantics | OpenReparsePoint);
             var rootAttributes = Attributes(root);
             if ((rootAttributes & ReparsePoint) != 0 || (rootAttributes & DirectoryAttribute) == 0) throw new ResourceAccessDeniedException();

@@ -43,6 +43,9 @@ public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, Backen
             try { await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().RecoverIndexRemovalAsync(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception error) { logger.LogError("Index removal recovery failed with {ExceptionType}.", error.GetType().Name); }
+            try { await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().RecoverSourceDeletionAsync(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error) { logger.LogError("Source deletion recovery failed with {ExceptionType}.", error.GetType().Name); }
             try { await scope.ServiceProvider.GetRequiredService<IDocumentCatalogStore>().PruneOneVersionArchiveAsync(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception error) { logger.LogError("Document version retention failed with {ExceptionType}.", error.GetType().Name); }

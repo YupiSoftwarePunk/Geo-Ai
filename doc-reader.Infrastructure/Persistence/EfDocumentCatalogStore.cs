@@ -233,6 +233,8 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
             throw new ArgumentException("Invalid document state change.");
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        if (enabled && await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_source_deletions WHERE \"DocumentId\" = {documentId}").AnyAsync(token))
+            throw new ProcessingJobConflictException();
         // PUT of the current state is a no-op: no redundant audit or invalidation of saved references/jobs.
         if (document.IsEnabled == enabled) { await transaction.CommitAsync(token); return; }
         document.IsEnabled = enabled;
@@ -262,6 +264,8 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
     {
         await using var transaction = database.Database.CurrentTransaction is null ? await database.Database.BeginTransactionAsync(token) : null;
         var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        if (await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_source_deletions WHERE \"DocumentId\" = {documentId}").AnyAsync(token))
+            throw new ProcessingJobConflictException();
         await SaveVersionBytesAsync(actorId, documentId, content.ContentHash, content.OriginalBytes, requestId, token);
         // Keep the access version and indexed point IDs when the complete persisted
         // extraction snapshot is unchanged. Authorization and the row lock are still

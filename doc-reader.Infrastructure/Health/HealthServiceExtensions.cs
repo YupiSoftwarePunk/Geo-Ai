@@ -8,6 +8,7 @@ public static class HealthServiceExtensions
 {
     public static IServiceCollection AddServiceHealth(this IServiceCollection services, HealthProbeOptions probes, BackendOptions? options = null)
     {
+        services.AddSingleton(probes);
         services.AddHttpClient("health-probes", client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false });
         services.AddHttpClient("inference-health-probes", client => client.Timeout = Timeout.InfiniteTimeSpan)
@@ -17,6 +18,7 @@ public static class HealthServiceExtensions
         services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
             .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"], timeout: probes.Timeout)
+            .AddCheck<QueueHealthCheck>("queue", tags: ["ready"], timeout: probes.Timeout)
             .Add(new HealthCheckRegistration(probes.InferenceName, provider =>
                 new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.OllamaEndpoint, "inference-health-probes"),
                 HealthStatus.Unhealthy, ["ready"], probes.Timeout))

@@ -72,11 +72,58 @@ public sealed class PostgresDocumentProcessingTests
             Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         await using (var db = f.Database.CreateContext())
             await db.KnowledgeSourceUserAccess.Where(access => access.UserId == f.Admin.Id && access.KnowledgeSourceId == f.Source.Id).ExecuteDeleteAsync();
-        foreach (var (method, suffix) in new[] { (HttpMethod.Get, "/status"), (HttpMethod.Get, "/versions"), (HttpMethod.Post, "/retry") })
+        foreach (var (method, suffix) in new[] { (HttpMethod.Get, "/status"), (HttpMethod.Get, "/versions"), (HttpMethod.Post, "/retry"), (HttpMethod.Delete, "/source") })
         {
             using var response = await f.Host.SendAsync(method, f.Route + suffix);
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
+    }
+
+    [PostgreSqlFact]
+    public async Task SourceDeletionRejectsActiveJobsAndRetainsArchivedVersion()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var f = await Fixture.Start();
+        using (var queued = await f.Refresh()) Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        using (var conflict = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/source")) Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.True(File.Exists(f.Path));
+        await f.Process();
+        using (var deleted = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/source")) Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.False(File.Exists(f.Path));
+        using (var duplicate = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/source")) Assert.Equal(HttpStatusCode.NoContent, duplicate.StatusCode);
+        using (var enable = await f.Host.SendAsync(HttpMethod.Put, f.Route + "/enabled", """{"isEnabled":true}""")) Assert.Equal(HttpStatusCode.Conflict, enable.StatusCode);
+        await using var db = f.Database.CreateContext();
+        Assert.False((await db.Documents.SingleAsync()).IsEnabled);
+        Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM document_version_bytes").SingleAsync());
+        Assert.Single(await db.AuditEvents.Where(item => item.Action == "document.source_deleted").ToArrayAsync());
+    }
+
+    [PostgreSqlFact]
+    public async Task SourceDeletionRecoversWhenProcessFailsAfterPhysicalDeletion()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await using var f = await Fixture.Start();
+        Guid documentId;
+        await using (var db = f.Database.CreateContext()) documentId = (await db.Documents.SingleAsync()).Id;
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IDocumentProcessingStore>();
+            var deleter = scope.ServiceProvider.GetRequiredService<IDocumentSourceDeleter>();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.DeleteSourceAsync(f.Admin.Id, documentId, "source-crash-test", async (document, token) =>
+            {
+                await deleter.DeleteIfUnchangedAsync(document.Source, document.ContentHash!, token);
+                throw new InvalidOperationException("Synthetic failure after physical deletion");
+            }, default));
+        }
+        Assert.False(File.Exists(f.Path));
+        await using (var scope = f.Host.Services.CreateAsyncScope())
+        {
+            var recovery = scope.ServiceProvider.GetRequiredService<DocumentProcessingService>();
+            Assert.True(await recovery.RecoverSourceDeletionAsync(default));
+            Assert.False(await recovery.RecoverSourceDeletionAsync(default));
+        }
+        await using var check = f.Database.CreateContext();
+        Assert.Single(await check.AuditEvents.Where(item => item.Action == "document.source_deleted").ToArrayAsync());
     }
 
     [PostgreSqlFact]

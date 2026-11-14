@@ -9,7 +9,7 @@ public sealed class SystemHealth(HealthCheckService health) : ISystemHealth
     {
         var report = await health.CheckHealthAsync(entry => entry.Tags.Contains("ready") || entry.Tags.Contains("live"), token);
         string State(string name) => report.Entries.TryGetValue(name, out var entry) ? entry.Status.ToString().ToLowerInvariant() : "unknown";
-        var model = report.Entries.Where(item => item.Key is not ("self" or "postgres" or "qdrant")).Select(item => item.Value.Status).ToArray();
-        return new(State("self"), model.Length == 0 ? "unknown" : model.Min().ToString().ToLowerInvariant(), State("postgres"), State("qdrant"), null, null);
+        var model = report.Entries.Where(item => item.Key is not ("self" or "postgres" or "qdrant" or "queue")).Select(item => item.Value.Status).ToArray();
+        return new(State("self"), model.Length == 0 ? "unknown" : model.Min().ToString().ToLowerInvariant(), State("postgres"), State("qdrant"), null, null) { Queue = State("queue") };
     }
 }

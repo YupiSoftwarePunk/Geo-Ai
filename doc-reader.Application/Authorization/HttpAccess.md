@@ -6,6 +6,7 @@
 |---|---|---|---|---|
 | DELETE | `/api/admin/agents/{agentId}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | DELETE | `/api/admin/documents/{documentId}/index` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права |
+| DELETE | `/api/admin/documents/{documentId}/source` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права |
 | DELETE | `/api/admin/groups/{groupId}` | real | admin | Admin; валидация объектов и атомарный аудит |
 | DELETE | `/api/admin/knowledge-sources/{sourceId}` | real | admin | Роль и текущий ACL до пагинации; метаданные не меняют назначения; создание/ACL/удаление только admin; аудит изменений |
 | DELETE | `/api/agent-chats/{chatId}` | real | user, department_head, knowledge_admin, admin | Владелец и актуальные ACL/подразделения агента; экспорт дополнительно проверяет документы всей истории |
@@ -62,6 +63,7 @@
 | POST | `/api/admin/agents/profiles/{profile}` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/agents` | real | admin | Admin; версия принадлежит указанному агенту; изменения с аудитом, удаление только без диалогов |
 | POST | `/api/admin/departments` | real | admin | Admin; валидация объектов и атомарный аудит |
+| POST | `/api/admin/documents/{documentId}/clear-index` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права |
 | POST | `/api/admin/documents/{documentId}/refresh` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; refresh требует назначения выбранного источника; версия документа, worker и индекс проверяют актуальные права |
 | POST | `/api/admin/documents/{documentId}/retry` | real | knowledge_admin, admin | Admin / knowledge_admin всех источников; задания доступны при назначении источника |
 | POST | `/api/admin/documents` | real | admin | Admin; защищённый выбор файла, снимок содержимого, атомарные документ/фрагменты/ACL/источники и аудит |

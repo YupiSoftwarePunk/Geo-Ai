@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using doc_reader.Api.Controllers;
 using doc_reader.Api.Middleware;
+using doc_reader.Infrastructure.Health;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -22,6 +23,26 @@ namespace doc_reader.Tests;
 
 public sealed class HealthAndRequestDiagnosticsTests
 {
+    [Fact]
+    public async Task ReadinessDeadlineReturns503WhenAProbeIgnoresCancellation()
+    {
+        using var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Response.Body = new MemoryStream();
+        var controller = new HealthController(new HungHealthService(), new HealthProbeOptions(new Uri("http://localhost"), new Uri("http://localhost"), TimeSpan.FromMilliseconds(50)))
+        { ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = context } };
+        await controller.Ready(default).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(503, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var json = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal("dependencies_unavailable", json.RootElement.GetProperty("code").GetString());
+    }
+
+    private sealed class HungHealthService : HealthCheckService
+    {
+        public override Task<HealthReport> CheckHealthAsync(Func<HealthCheckRegistration, bool>? predicate, CancellationToken cancellationToken = default) =>
+            new TaskCompletionSource<HealthReport>().Task;
+    }
     [Theory]
     [InlineData(HealthStatus.Healthy, 200)]
     [InlineData(HealthStatus.Degraded, 503)]
@@ -118,6 +139,7 @@ public sealed class HealthAndRequestDiagnosticsTests
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Services.AddControllers().AddApplicationPart(typeof(HealthController).Assembly).AddApiErrors();
+        builder.Services.AddSingleton(new HealthProbeOptions(new Uri("http://localhost"), new Uri("http://localhost"), TimeSpan.FromSeconds(2)));
         builder.Services.AddSingleton<ProbeCounter>();
         builder.Services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])

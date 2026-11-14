@@ -11,6 +11,8 @@ internal sealed class EmptyDocumentProcessingStore : IDocumentProcessingStore
     public Task ValidateRemovalAsync(Guid actorId, SourceDocument document, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task RemoveIndexExclusiveAsync(Guid actorId, Guid documentId, string requestId, Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task<bool> RecoverIndexRemovalAsync(Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token) => Task.FromResult(false);
+    public Task DeleteSourceAsync(Guid actorId, Guid documentId, string requestId, Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token) => throw new ResourceAccessDeniedException();
+    public Task<bool> RecoverSourceDeletionAsync(Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token) => Task.FromResult(false);
     public Task<SourceDocument> ReadWorkAsync(ProcessingJobClaim claim, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token) => throw new ResourceAccessDeniedException();
     public Task ValidateSourceAsync(ProcessingJobClaim claim, string contentHash, CancellationToken token) => throw new ResourceAccessDeniedException();

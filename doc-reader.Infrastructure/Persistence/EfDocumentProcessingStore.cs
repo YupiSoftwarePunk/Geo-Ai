@@ -67,12 +67,85 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         public string RequestId { get; set; } = "";
     }
 
+    public sealed class PendingSourceDeletion
+    {
+        public Guid DocumentId { get; set; }
+        public Guid ActorId { get; set; }
+        public string RequestId { get; set; } = "";
+        public string RelativePath { get; set; } = "";
+        public string ContentHash { get; set; } = "";
+        public DateTime? CompletedAtUtc { get; set; }
+    }
+
+    public async Task DeleteSourceAsync(Guid actorId, Guid documentId, string requestId,
+        Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
+    {
+        await using (var transaction = await database.Database.BeginTransactionAsync(token))
+        {
+            var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+            var existing = await database.Database.SqlQuery<PendingSourceDeletion>($"SELECT * FROM document_source_deletions WHERE \"DocumentId\" = {documentId}").SingleOrDefaultAsync(token);
+            if (existing is null)
+            {
+                if (await database.ProcessingJobs.AnyAsync(job => job.DocumentId == documentId && (job.Status == ProcessingJobState.Queued || job.Status == ProcessingJobState.Processing), token) ||
+                    await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals WHERE \"DocumentId\" = {documentId}").AnyAsync(token))
+                    throw new ProcessingJobConflictException();
+                var archived = await database.Database.SqlQuery<byte[]>($"SELECT \"Content\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {document.ContentHash}").SingleOrDefaultAsync(token);
+                if (archived is null || Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(archived)) != document.ContentHash)
+                    throw new ProcessingJobConflictException();
+                document.IsEnabled = false;
+                document.AccessVersion = checked(document.AccessVersion + 1);
+                Audit(actorId, document, "document.source_deletion_requested", requestId);
+                await database.SaveChangesAsync(token);
+                await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO document_source_deletions (\"DocumentId\", \"ActorId\", \"RequestId\", \"RelativePath\", \"ContentHash\") VALUES ({documentId}, {actorId}, {requestId}, {document.RelativePath}, {document.ContentHash})", token);
+            }
+            await transaction.CommitAsync(token);
+        }
+        await CompleteSourceDeletionAsync(documentId, actorId, requestId, remove, token);
+    }
+
+    public async Task<bool> RecoverSourceDeletionAsync(Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
+    {
+        Guid? after = null;
+        while (true)
+        {
+            var pending = after is null
+                ? await database.Database.SqlQueryRaw<PendingSourceDeletion>("SELECT * FROM document_source_deletions WHERE \"CompletedAtUtc\" IS NULL ORDER BY \"DocumentId\" LIMIT 1").FirstOrDefaultAsync(token)
+                : await database.Database.SqlQuery<PendingSourceDeletion>($"SELECT * FROM document_source_deletions WHERE \"CompletedAtUtc\" IS NULL AND \"DocumentId\" > {after.Value} ORDER BY \"DocumentId\" LIMIT 1").FirstOrDefaultAsync(token);
+            if (pending is null) return false;
+            try
+            {
+                await CompleteSourceDeletionAsync(pending.DocumentId, pending.ActorId, pending.RequestId, remove, token);
+                return true;
+            }
+            catch (ResourceAccessDeniedException) { after = pending.DocumentId; }
+            catch (DocumentFileChangedException) { after = pending.DocumentId; }
+        }
+    }
+
+    private async Task CompleteSourceDeletionAsync(Guid documentId, Guid actorId, string requestId,
+        Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+        var pending = await database.Database.SqlQuery<PendingSourceDeletion>($"SELECT * FROM document_source_deletions WHERE \"DocumentId\" = {documentId}").SingleOrDefaultAsync(token);
+        if (pending is null || pending.CompletedAtUtc.HasValue) { await transaction.CommitAsync(token); return; }
+        if (document.IsEnabled || document.RelativePath != pending.RelativePath || document.ContentHash != pending.ContentHash)
+            throw new DocumentFileChangedException();
+        await remove(new SourceDocument(pending.RelativePath, "", documentId, pending.ContentHash, document.AccessVersion, actorId), token);
+        await database.Database.ExecuteSqlInterpolatedAsync($"UPDATE document_source_deletions SET \"CompletedAtUtc\" = {DateTime.UtcNow} WHERE \"DocumentId\" = {documentId} AND \"CompletedAtUtc\" IS NULL", token);
+        Audit(actorId, document, "document.source_deleted", requestId);
+        await database.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
     public async Task RemoveIndexExclusiveAsync(Guid actorId, Guid documentId, string requestId,
         Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token)
     {
         await using (var transaction = await database.Database.BeginTransactionAsync(token))
         {
             var document = await DocumentWriteAuthorization.RequireManagerAsync(database, actorId, documentId, token);
+            if (await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_source_deletions WHERE \"DocumentId\" = {documentId} AND \"CompletedAtUtc\" IS NULL").AnyAsync(token))
+                throw new ProcessingJobConflictException();
             var pending = await database.Database.SqlQuery<Guid>($"SELECT \"DocumentId\" AS \"Value\" FROM document_index_removals WHERE \"DocumentId\" = {documentId}").AnyAsync(token);
             if (!pending)
             {

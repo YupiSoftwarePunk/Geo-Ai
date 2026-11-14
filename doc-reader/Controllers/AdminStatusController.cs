@@ -4,6 +4,8 @@ using doc_reader.Application.Authorization;
 using doc_reader.Application.DTO.Administration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using doc_reader.Api.Errors;
+using doc_reader.Application.DTO.Errors;
 
 namespace doc_reader.Api.Controllers;
 
@@ -15,5 +17,10 @@ public sealed class AdminStatusController(SystemAdministrationService service, I
     [HttpGet]
     [EndpointSummary("Проверить зависимости и получить счётчики очереди")]
     [ProducesResponseType<SystemStatusResponse>(200)]
-    public async Task<IActionResult> Get(CancellationToken token) => Ok(await service.StatusAsync(user.UserId, token));
+    [ProducesResponseType<ApiErrorResponse>(503)]
+    public async Task<IActionResult> Get(CancellationToken token)
+    {
+        try { return Ok(await service.StatusAsync(user.UserId, token)); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return ApiErrors.ToResult(HttpContext, ApiErrors.ServiceUnavailable); }
+    }
 }

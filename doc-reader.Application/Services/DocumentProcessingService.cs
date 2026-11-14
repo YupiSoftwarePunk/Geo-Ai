@@ -5,8 +5,21 @@ using doc_reader.Domain.Entities;
 namespace doc_reader.Application.Services;
 
 public sealed class DocumentProcessingService(IDocumentCatalogStore documents, IDocumentProcessingStore store,
-    IProcessingJobStore jobs, IDocumentContentReader reader, IDocumentIndex index, IInferenceExecutor executor)
+    IProcessingJobStore jobs, IDocumentContentReader reader, IDocumentIndex index, IInferenceExecutor executor, IDocumentSourceDeleter? sourceDeleter = null)
 {
+    public async Task DeleteSourceAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token)
+    {
+        _ = await documents.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();
+        if (sourceDeleter is null || !sourceDeleter.IsSupported) throw new DocumentFileUnavailableException();
+        await store.DeleteSourceAsync(actorId, documentId, requestId,
+            (document, ct) => sourceDeleter.DeleteIfUnchangedAsync(document.Source, document.ContentHash!, ct), token);
+    }
+
+    public Task<bool> RecoverSourceDeletionAsync(CancellationToken token)
+    {
+        if (sourceDeleter is null || !sourceDeleter.IsSupported) return Task.FromResult(false);
+        return store.RecoverSourceDeletionAsync((document, ct) => sourceDeleter.DeleteIfUnchangedAsync(document.Source, document.ContentHash!, ct), token);
+    }
     public async Task<ProcessingJobResponse> RefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token)
     {
         var entry = await documents.FindAdministrationAsync(actorId, documentId, token) ?? throw new ResourceAccessDeniedException();

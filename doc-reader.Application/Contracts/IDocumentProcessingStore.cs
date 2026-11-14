@@ -10,6 +10,8 @@ public interface IDocumentProcessingStore
     Task RemoveIndexExclusiveAsync(Guid actorId, Guid documentId, string requestId,
         Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token);
     Task<bool> RecoverIndexRemovalAsync(Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token);
+    Task DeleteSourceAsync(Guid actorId, Guid documentId, string requestId, Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token);
+    Task<bool> RecoverSourceDeletionAsync(Func<SourceDocument, CancellationToken, Task> remove, CancellationToken token);
     Task<SourceDocument> ReadWorkAsync(ProcessingJobClaim claim, CancellationToken token);
     Task ValidateWorkAsync(ProcessingJobClaim claim, CancellationToken token);
     Task ValidateSourceAsync(ProcessingJobClaim claim, string contentHash, CancellationToken token);
