@@ -15,6 +15,7 @@ public static class DependencyInjection
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString, BackendOptions options, HealthProbeOptions probes)
     {
         services.AddDbContext<ChatDbContext>(database => database.UseNpgsql(connectionString));
+        services.AddScoped<IChatOperationLock, PostgresChatOperationLock>();
         services.AddSingleton(options);
         services.AddSingleton(new doc_reader.Application.Options.SystemStatusOptions(probes.Timeout));
         services.AddSingleton<IRuntimeSettings, RuntimeSettings>();

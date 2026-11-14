@@ -11,6 +11,22 @@ public sealed class ToolExecutionServiceTests
     private static JsonElement ValidArguments() => JsonSerializer.SerializeToElement(new { operation = "add", left = 2, right = 3 });
 
     [Fact]
+    public async Task SamplingWaitsForChatAndRechecksAccessBeforeExecuting()
+    {
+        var chat = Guid.NewGuid();
+        var handler = new TestHandler { Name = "sampling_analysis" };
+        var access = new Access { RejectOnCall = 2 };
+        var service = new ToolExecutionService(new User(), access, new ToolCatalog([handler]));
+        using var lease = await ChatMessageLock.Shared.AcquireAsync(chat, default);
+        var pending = service.ExecuteConfirmedAsync(chat, "sampling_analysis", ValidArguments(), true, default);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(0, handler.Calls);
+        lease.Dispose();
+        await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => pending);
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
     public async Task ConfirmedCalculatorChecksAccessBeforeAndAfterCalculation()
     {
         var access = new Access();

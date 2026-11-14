@@ -6,6 +6,8 @@ namespace doc_reader.Infrastructure.Persistence;
 
 public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options) : DbContext(options)
 {
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+        optionsBuilder.AddInterceptors(ChatSessionGuard.Instance);
     private static Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<T?> JsonMetadataComparer<T>() where T : class => new(
         (left, right) => System.Text.Json.JsonSerializer.Serialize(left, (System.Text.Json.JsonSerializerOptions?)null) == System.Text.Json.JsonSerializer.Serialize(right, (System.Text.Json.JsonSerializerOptions?)null),
         value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null).GetHashCode(),

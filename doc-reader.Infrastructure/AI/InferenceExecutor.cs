@@ -12,6 +12,8 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
     private readonly TimeProvider _clock;
     private readonly IRuntimeSettings? _settings;
     private readonly AsyncLocal<ExecutionScope?> _current = new();
+    private readonly object _chatSync = new();
+    private readonly Dictionary<Guid, int> _chatAdmissions = [];
 
     internal InferenceExecutor(InferenceRequestLimits limits, TimeProvider? clock = null, IRuntimeSettings? settings = null)
     {
@@ -29,13 +31,41 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
 
     internal long QueuedRequests => _limiter.GetStatistics()?.CurrentQueuedCount ?? 0;
 
-    public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+    public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(null, action, cancellationToken);
+
+    public async Task<T> ExecuteAfterAsync<T>(Guid chatId, Func<CancellationToken, ValueTask<IDisposable>> acquire,
+        Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (chatId == Guid.Empty) throw new ArgumentException("Invalid chat id.", nameof(chatId));
+        lock (_chatSync)
+        {
+            _chatAdmissions.TryGetValue(chatId, out var count);
+            if ((long)count >= (long)_limits.QueueCapacity + 1) throw new InferenceOverloadedException();
+            _chatAdmissions[chatId] = count + 1;
+        }
+        try { return await ExecuteCoreAsync(acquire, action, cancellationToken); }
+        finally
+        {
+            lock (_chatSync)
+            {
+                var remaining = _chatAdmissions[chatId] - 1;
+                if (remaining == 0) _chatAdmissions.Remove(chatId);
+                else _chatAdmissions[chatId] = remaining;
+            }
+        }
+    }
+
+    private async Task<T> ExecuteCoreAsync<T>(Func<CancellationToken, ValueTask<IDisposable>>? acquire,
+        Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Application admission and nested RAG share one slot and one deadline.
         if (_current.Value is { Active: true } parent)
         {
             using var nested = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, parent.Token);
+            using var nestedLease = acquire is null ? null : await acquire(nested.Token);
             return await action(nested.Token);
         }
 
@@ -45,12 +75,20 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         using var queueTimeout = new CancellationTokenSource(_limits.QueueTimeout, _clock);
         using var queue = CancellationTokenSource.CreateLinkedTokenSource(request.Token, queueTimeout.Token);
+        IDisposable? preparation = null;
         RateLimitLease lease;
-        try { lease = await _limiter.AcquireAsync(1, queue.Token); }
+        try
+        {
+            if (acquire is not null) preparation = await acquire(queue.Token);
+            lease = await _limiter.AcquireAsync(1, queue.Token);
+        }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            preparation?.Dispose();
             throw new InferenceTimeoutException(deadline.IsCancellationRequested ? InferenceTimeoutStage.Request : InferenceTimeoutStage.Queue);
         }
+        catch { preparation?.Dispose(); throw; }
+        using (preparation)
         using (lease)
         {
             if (!lease.IsAcquired) throw new InferenceOverloadedException();

@@ -30,6 +30,72 @@ public sealed class InferenceAdmissionTests
         }).Build(), Path.GetTempPath());
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaitingForSameChatDoesNotOccupyInferenceQueue(bool agentChat)
+    {
+        using var executor = new InferenceExecutor(InferenceRequestLimits.Default with { QueueCapacity = 1 });
+        var entered = Signal();
+        var release = Signal();
+        using var model = new Model(async (request, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return Answer(request);
+        });
+        var pipeline = new RagPipeline(Options(), model, executor: executor);
+        var state = new State();
+        var store = new AgentStore();
+        var agent = AgentService(store, pipeline, state, executor);
+        var chat = new ChatService(state, pipeline, new(12), PaginationOptions.Default,
+            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+        var id = agentChat ? store.Conversation.Chat.Id : (await chat.CreateAsync("chat", default)).Id;
+        Task Send(CancellationToken token) => agentChat
+            ? agent.SendAsync(id, "question", false, token)
+            : chat.SendMessageAsync(id, "question", false, null, token);
+        var first = Send(default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var cancellation = new CancellationTokenSource();
+        var sameChat = Send(cancellation.Token);
+        Assert.Equal(0, executor.QueuedRequests);
+        var other = pipeline.QueryModelAsync("another user");
+        Assert.Equal(1, executor.QueuedRequests);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sameChat);
+        Assert.Equal(1, executor.QueuedRequests);
+        release.TrySetResult();
+        await first;
+        Assert.Equal("answer", await other);
+    }
+
+    [Fact]
+    public async Task WaitingForChatLockRespectsInferenceQueueTimeout()
+    {
+        var clock = new ManualInferenceClock();
+        using var executor = new InferenceExecutor(new(1, 1, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)), clock);
+        var entered = Signal(); var release = Signal();
+        using var model = new Model(async (request, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return Answer(request);
+        });
+        var pipeline = new RagPipeline(Options(), model, executor: executor);
+        var state = new State();
+        var chat = new ChatService(state, pipeline, new(12), PaginationOptions.Default,
+            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+        var id = (await chat.CreateAsync("chat", default)).Id;
+        var first = chat.SendMessageAsync(id, "first", false, null, default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var waiting = chat.SendMessageAsync(id, "second", false, null, default);
+        clock.Advance(TimeSpan.FromSeconds(3));
+        var error = await Assert.ThrowsAsync<InferenceTimeoutException>(() => waiting);
+        Assert.Equal(InferenceTimeoutStage.Queue, error.Stage);
+        release.TrySetResult();
+        await first;
+    }
+
+    [Theory]
     [InlineData("ollama", 0)]
     [InlineData("ollama", 1)]
     [InlineData("ollama", 2)]
@@ -220,17 +286,15 @@ public sealed class InferenceAdmissionTests
         Task Send() => service.SendMessageAsync(chatId, "hello", false, null, default, (_, _) => Task.CompletedTask);
         var first = Send();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var second = Send(); // Holds a slot while waiting for the chat lock.
-        var third = Send(); // Waits in the bounded global queue.
+        var second = Send(); // Waits for the chat without occupying a model slot.
         await Assert.ThrowsAsync<InferenceOverloadedException>(Send);
-        Assert.Equal(1, executor.QueuedRequests);
+        Assert.Equal(0, executor.QueuedRequests);
         try
         {
             // Keep the lock until all manual timer callbacks have canceled its waiters.
             // Releasing it between callbacks makes the assertion depend on thread scheduling.
             clock.Advance(TimeSpan.FromSeconds(11));
-            foreach (var request in new[] { second, third })
-                await Assert.ThrowsAsync<InferenceTimeoutException>(() => request);
+            await Assert.ThrowsAsync<InferenceTimeoutException>(() => second);
         }
         finally { release.TrySetResult(); }
         await Assert.ThrowsAsync<InferenceTimeoutException>(() => first);

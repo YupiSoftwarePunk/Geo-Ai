@@ -145,7 +145,7 @@ public sealed class PostgresMessageRequestTests
             }
             MessageRequestHttpTests.Key(host, pending);
             using var interrupted = await host.SendAsync(HttpMethod.Post, path, Body);
-            await MessageRequestHttpTests.Error(interrupted, 409, "message_request_in_progress");
+            await MessageRequestHttpTests.Error(interrupted, 409, "message_request_interrupted");
             MessageRequestHttpTests.Key(host, key);
             await using (var db = isolated.CreateContext()) await db.ChatMessages.Where(message => message.Id == messageId).ExecuteDeleteAsync();
             using var missingResult = await host.SendAsync(HttpMethod.Post, path, Body);
@@ -164,6 +164,211 @@ public sealed class PostgresMessageRequestTests
     }
 
     [PostgreSqlFact]
+    public async Task InitialMessageAndReservationLinkRollbackTogether()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("initial-rollback", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var db = isolated.CreateContext();
+        await db.Database.MigrateAsync(); db.Users.Add(user); db.Chats.Add(chat); await db.SaveChangesAsync();
+        var key = Guid.NewGuid(); var store = new EfMessageRequestStore(db);
+        await using var lease = await store.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(lease);
+        Assert.NotNull(await store.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        var assistant = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow };
+        db.ChatMessages.Add(assistant);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveInitialAsync(user.Id, chat.Id, key, assistant,
+            async token => { await db.SaveChangesAsync(token); throw new InvalidOperationException("simulated failure"); }, default));
+        await using var check = isolated.CreateContext();
+        Assert.Empty(await check.ChatMessages.AsNoTracking().Where(message => message.ChatId == chat.Id).ToListAsync());
+        var request = await check.Set<ChatMessageRequest>().AsNoTracking().SingleAsync(item => item.ChatId == chat.Id && item.Key == key);
+        Assert.Equal(MessageRequestStatus.Pending, request.Status);
+        Assert.Null(request.AssistantMessageId);
+    }
+
+    [PostgreSqlFact]
+    public async Task InterruptedRecoveryDoesNotReplaceACompletedLinkedMessage()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("completed-legacy", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var db = isolated.CreateContext();
+        await db.Database.MigrateAsync(); db.Users.Add(user); db.Chats.Add(chat);
+        var message = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow };
+        db.ChatMessages.Add(message); await db.SaveChangesAsync();
+        var key = Guid.NewGuid(); var store = new EfMessageRequestStore(db);
+        await using var lease = await store.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(lease);
+        Assert.NotNull(await store.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        Assert.True(await store.BindAsync(user.Id, chat.Id, key, message.Id, default));
+        message.Content = "saved answer"; message.Status = ChatMessageStatus.Completed; await db.SaveChangesAsync();
+        Assert.False(await store.InterruptAsync(user.Id, chat.Id, key, default));
+        Assert.True(await store.CompleteAsync(user.Id, chat.Id, key, message.Id, null, default));
+        await using var check = isolated.CreateContext();
+        Assert.Equal("saved answer", (await check.ChatMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id)).Content);
+        Assert.Equal(MessageRequestStatus.Completed, (await check.Set<ChatMessageRequest>().AsNoTracking().SingleAsync(item => item.Key == key)).Status);
+    }
+
+    [PostgreSqlFact]
+    public async Task LostAdvisorySessionDuringCommitCannotRaceRecovery()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("commit-race", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var first = isolated.CreateContext();
+        await first.Database.MigrateAsync();
+        first.Users.Add(user); first.Chats.Add(chat);
+        var message = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow };
+        first.ChatMessages.Add(message); await first.SaveChangesAsync();
+        var key = Guid.NewGuid(); var writer = new EfMessageRequestStore(first);
+        await using var writerLease = await writer.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(writerLease);
+        Assert.NotNull(await writer.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        Assert.True(await writer.BindAsync(user.Id, chat.Id, key, message.Id, default));
+        var staged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        message.Status = ChatMessageStatus.Completed; message.Content = "completed answer";
+        var writing = writer.SaveCompletedAsync(user.Id, chat.Id, key, message.Id, async token =>
+        {
+            await first.SaveChangesAsync(token);
+            staged.TrySetResult();
+            await release.Task.WaitAsync(token);
+        }, default);
+        try
+        {
+            await staged.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await using var second = isolated.CreateContext();
+            var processId = Assert.IsType<int>(writer.LeaseBackendProcessId);
+            await second.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_terminate_backend({processId})");
+            var recovery = new EfMessageRequestStore(second);
+            IAsyncDisposable? recoveryLease = null;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (recoveryLease is null)
+            {
+                recoveryLease = await recovery.TryAcquireAsync(chat.Id, key, timeout.Token);
+                if (recoveryLease is null) await Task.Delay(20, timeout.Token);
+            }
+            await using (recoveryLease)
+            {
+                var interrupt = recovery.InterruptAsync(user.Id, chat.Id, key, timeout.Token);
+                Assert.False(interrupt.IsCompleted);
+                release.TrySetResult();
+                await writing;
+                Assert.False(await interrupt);
+                var saved = await recovery.FindAsync(user.Id, chat.Id, key, timeout.Token);
+                Assert.Equal(MessageRequestStatus.Completed, saved!.Status);
+                Assert.Equal(message.Id, saved.AssistantMessageId);
+            }
+        }
+        finally { release.TrySetResult(); await writing; }
+    }
+
+    [PostgreSqlFact]
+    public async Task InterruptedReservationRejectsLateMessageFinalization()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("interrupted-request", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var db = isolated.CreateContext();
+        await db.Database.MigrateAsync();
+        db.Users.Add(user); db.Chats.Add(chat);
+        var message = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, Content = "unverified partial", CreatedAtUtc = DateTime.UtcNow };
+        db.ChatMessages.Add(message); await db.SaveChangesAsync();
+        var key = Guid.NewGuid(); var store = new EfMessageRequestStore(db);
+        await using var lease = await store.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(lease);
+        Assert.NotNull(await store.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        Assert.True(await store.BindAsync(user.Id, chat.Id, key, message.Id, default));
+        Assert.True(await store.InterruptAsync(user.Id, chat.Id, key, default));
+        var called = false;
+        await Assert.ThrowsAsync<doc_reader.Application.Exceptions.MessageRequestException>(() => store.SaveCompletedAsync(
+            user.Id, chat.Id, key, message.Id, _ => { called = true; return Task.CompletedTask; }, default));
+        Assert.False(called);
+        await using var check = isolated.CreateContext();
+        var savedMessage = await check.ChatMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id);
+        Assert.Equal(ChatMessageStatus.Failed, savedMessage.Status);
+        Assert.Empty(savedMessage.Content);
+        Assert.Equal(MessageRequestFailure.Interrupted, (await check.Set<ChatMessageRequest>().AsNoTracking().SingleAsync(item => item.Key == key)).Failure);
+    }
+
+    [PostgreSqlFact]
+    public async Task FailedFinalizationRollsBackMessageAndReservationTogether()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("atomic-request", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var db = isolated.CreateContext();
+        await db.Database.MigrateAsync();
+        db.Users.Add(user); db.Chats.Add(chat);
+        var message = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow };
+        db.ChatMessages.Add(message); await db.SaveChangesAsync();
+        var key = Guid.NewGuid(); var store = new EfMessageRequestStore(db);
+        await using var lease = await store.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(lease);
+        Assert.NotNull(await store.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        Assert.True(await store.BindAsync(user.Id, chat.Id, key, message.Id, default));
+        message.Status = ChatMessageStatus.Completed; message.Content = "not committed";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveCompletedAsync(user.Id, chat.Id, key, message.Id,
+            async token => { await db.SaveChangesAsync(token); throw new InvalidOperationException("simulated failure"); }, default));
+        await using var check = isolated.CreateContext();
+        var savedMessage = await check.ChatMessages.AsNoTracking().SingleAsync(item => item.Id == message.Id);
+        var savedRequest = await check.Set<ChatMessageRequest>().AsNoTracking().SingleAsync(item => item.ChatId == chat.Id && item.Key == key);
+        Assert.Equal(ChatMessageStatus.Pending, savedMessage.Status);
+        Assert.DoesNotContain("not committed", savedMessage.Content);
+        Assert.Equal(MessageRequestStatus.Pending, savedRequest.Status);
+        Assert.Equal(message.Id, savedRequest.AssistantMessageId);
+    }
+
+    [PostgreSqlFact]
+    public async Task LostLeaseCannotFinalizeUsingAnotherDatabaseConnection()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("lost-lease", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var db = isolated.CreateContext();
+        await db.Database.MigrateAsync();
+        db.Users.Add(user); db.Chats.Add(chat); await db.SaveChangesAsync();
+        var assistant = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow };
+        db.ChatMessages.Add(assistant); await db.SaveChangesAsync();
+        var store = new EfMessageRequestStore(db); var key = Guid.NewGuid();
+        await using var lease = await store.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(lease);
+        Assert.NotNull(await store.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        var processId = Assert.IsType<int>(store.LeaseBackendProcessId);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_terminate_backend({processId})");
+        await Assert.ThrowsAnyAsync<Exception>(() => store.BindAsync(user.Id, chat.Id, key, assistant.Id, default));
+        await Assert.ThrowsAnyAsync<Exception>(() => store.CompleteAsync(user.Id, chat.Id, key, null, MessageRequestFailure.Interrupted, default));
+        var saved = await store.FindAsync(user.Id, chat.Id, key, default);
+        Assert.Equal(MessageRequestStatus.Pending, saved!.Status);
+    }
+
+    [PostgreSqlFact]
+    public async Task CompletionRequiresTheBoundCompletedAssistantFromTheSameChat()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("bound-request", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        await using var db = isolated.CreateContext();
+        await db.Database.MigrateAsync();
+        db.Users.Add(user); db.Chats.Add(chat);
+        var pending = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow };
+        var unrelated = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, CreatedAtUtc = DateTime.UtcNow };
+        db.ChatMessages.AddRange(pending, unrelated);
+        await db.SaveChangesAsync();
+        var store = new EfMessageRequestStore(db); var key = Guid.NewGuid();
+        await using var lease = await store.TryAcquireAsync(chat.Id, key, default);
+        Assert.NotNull(lease);
+        Assert.NotNull(await store.BeginAsync(user.Id, chat.Id, key, new string('a', 64), false, default));
+        Assert.False(await store.BindAsync(user.Id, chat.Id, key, unrelated.Id, default));
+        Assert.True(await store.BindAsync(user.Id, chat.Id, key, pending.Id, default));
+        Assert.False(await store.CompleteAsync(user.Id, chat.Id, key, unrelated.Id, null, default));
+        Assert.False(await store.CompleteAsync(user.Id, chat.Id, key, pending.Id, null, default));
+        pending.Status = ChatMessageStatus.Completed;
+        await db.SaveChangesAsync();
+        Assert.True(await store.CompleteAsync(user.Id, chat.Id, key, pending.Id, null, default));
+    }
+
+    [PostgreSqlFact]
     public async Task ConcurrentIndependentConnectionsReserveOneKeyAndConstraintsRejectInvalidRows()
     {
         await using var isolated = await Database.CreateAsync();
@@ -176,6 +381,18 @@ public sealed class PostgresMessageRequestTests
             return (await new EfMessageRequestStore(db).BeginAsync(user.Id, chat.Id, key, hash, false, default))!.IsNew;
         }
         var results = await Task.WhenAll(Reserve(), Reserve()); Assert.Single(results, created => created);
+        await using (var first = isolated.CreateContext())
+        await using (var second = isolated.CreateContext())
+        {
+            var firstStore = new EfMessageRequestStore(first);
+            var secondStore = new EfMessageRequestStore(second);
+            var held = await firstStore.TryAcquireAsync(chat.Id, key, default);
+            Assert.NotNull(held);
+            try { Assert.Null(await secondStore.TryAcquireAsync(chat.Id, key, default)); }
+            finally { await held!.DisposeAsync(); }
+            await using var recovered = await secondStore.TryAcquireAsync(chat.Id, key, default);
+            Assert.NotNull(recovered);
+        }
         await using (var db = isolated.CreateContext())
         {
             Assert.Single(await db.Set<ChatMessageRequest>().ToArrayAsync());

@@ -1,8 +1,10 @@
+using doc_reader.Application.Contracts;
+
 namespace doc_reader.Application.Services;
 
 // Coordinates sends, renames and deletes across services inside one backend process.
 // Entries live only while held or awaited.
-internal sealed class ChatMessageLock
+internal sealed class ChatMessageLock : IChatOperationLock
 {
     internal static ChatMessageLock Shared { get; } = new();
 
@@ -14,7 +16,7 @@ internal sealed class ChatMessageLock
         get { lock (sync) return entries.Count; }
     }
 
-    internal async ValueTask<IDisposable> AcquireAsync(Guid chatId, CancellationToken token)
+    public async ValueTask<IDisposable> AcquireAsync(Guid chatId, CancellationToken token)
     {
         Entry entry;
         lock (sync)
@@ -34,6 +36,12 @@ internal sealed class ChatMessageLock
             Release(chatId, entry, acquired: false);
             throw;
         }
+    }
+
+    public Task ValidateAsync(Guid chatId, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
     }
 
     private void Release(Guid chatId, Entry entry, bool acquired)

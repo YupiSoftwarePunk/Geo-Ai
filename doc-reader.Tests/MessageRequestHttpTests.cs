@@ -17,6 +17,40 @@ public sealed class MessageRequestHttpTests
     private const string Body = """{"prompt":"Привет","useDocuments":false}""";
 
     [Fact]
+    public async Task LostLeaseDuringGenerationPreventsSuccessfulMessage()
+    {
+        var script = new Script { Block = true }; await using var host = await Start(script);
+        await host.LoginAsync("user"); var chat = await host.CreateChatAsync(); Key(host, Guid.NewGuid());
+        var store = (MemoryRequests)host.Services.GetRequiredService<IMessageRequestStore>();
+        var send = host.SendAsync(HttpMethod.Post, $"/api/chats/{chat.Id}/messages", Body);
+        await script.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try { store.FailLeaseValidation = true; }
+        finally { script.Release.TrySetResult(); }
+        using var response = await send;
+        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, script.Calls);
+        Assert.DoesNotContain(host.State.Messages, message => message.Role == ChatMessageRole.Assistant && message.Status == ChatMessageStatus.Completed);
+    }
+
+    [Fact]
+    public async Task OrphanedPendingRequestBecomesInterruptedWithoutRunningModel()
+    {
+        var script = new Script(); await using var host = await Start(script);
+        await host.LoginAsync("user"); var chat = await host.CreateChatAsync(); var key = Guid.NewGuid();
+        var store = (MemoryRequests)host.Services.GetRequiredService<IMessageRequestStore>();
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { prompt = "Привет", useDocuments = false, contextTokens = (int?)null, agent = false })));
+        await store.BeginAsync(Guid.Empty, chat.Id, key, hash, false, default);
+        Key(host, key);
+        var path = $"/api/chats/{chat.Id}/messages";
+        using var first = await host.SendAsync(HttpMethod.Post, path, Body);
+        await Error(first, 409, "message_request_interrupted");
+        using var retry = await host.SendAsync(HttpMethod.Post, path, Body);
+        await Error(retry, 409, "message_request_interrupted");
+        Assert.Equal(0, script.Calls);
+    }
+
+    [Fact]
     public async Task RetryRecoversSavedAssistantAfterBothFinalizationWritesFail()
     {
         var script = new Script(); await using var host = await Start(script);
@@ -242,6 +276,25 @@ public sealed class MessageRequestHttpTests
     }
     private sealed class MemoryRequests(State state) : IMessageRequestStore
     {
+        private readonly ConcurrentDictionary<(Guid, Guid), SemaphoreSlim> locks = new();
+        internal bool FailLeaseValidation;
+        public Task ValidateLeaseAsync(Guid chat, Guid key, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (FailLeaseValidation || !locks.TryGetValue((chat, key), out var gate) || gate.CurrentCount != 0)
+                throw new InvalidOperationException("Simulated lost request lease");
+            return Task.CompletedTask;
+        }
+        public Task<IAsyncDisposable?> TryAcquireAsync(Guid chat, Guid key, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var gate = locks.GetOrAdd((chat, key), _ => new SemaphoreSlim(1, 1));
+            return Task.FromResult<IAsyncDisposable?>(gate.Wait(0) ? new MemoryLease(gate) : null);
+        }
+        private sealed class MemoryLease(SemaphoreSlim gate) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync() { gate.Release(); return ValueTask.CompletedTask; }
+        }
         internal bool FailSuccessfulCompletionOnce;
         internal int CompletionFailuresRemaining;
         internal bool LoseSuccessfulCompletionAcknowledgementOnce;
@@ -257,6 +310,37 @@ public sealed class MessageRequestHttpTests
         }
         public Task<ChatMessageRequest?> FindAsync(Guid owner, Guid chat, Guid key, CancellationToken token) =>
             Task.FromResult(rows.GetValueOrDefault((chat, key)));
+        public Task SaveCompletedAsync(Guid owner, Guid chat, Guid key, long messageId,
+            Func<CancellationToken, Task> saveChanges, CancellationToken token) => saveChanges(token);
+        public async Task SaveInitialAsync(Guid owner, Guid chat, Guid key, ChatMessage assistant,
+            Func<CancellationToken, Task> saveChanges, CancellationToken token)
+        {
+            await saveChanges(token);
+            if (!await BindAsync(owner, chat, key, assistant.Id, token)) throw new InvalidOperationException("Unable to bind request.");
+        }
+        public Task<bool> InterruptAsync(Guid owner, Guid chat, Guid key, CancellationToken token)
+        {
+            var row = rows[(chat, key)];
+            lock (row)
+            {
+                if (row.Status != MessageRequestStatus.Pending) return Task.FromResult(false);
+                var message = state.Messages.SingleOrDefault(item => item.ChatId == chat && item.Id == row.AssistantMessageId);
+                if (message?.Status == ChatMessageStatus.Completed) return Task.FromResult(false);
+                if (message is { Role: ChatMessageRole.Assistant, Status: ChatMessageStatus.Pending })
+                {
+                    message.Status = ChatMessageStatus.Failed;
+                    message.Content = "";
+                    message.Sources = [];
+                    message.SourceFragments = [];
+                    message.DocumentsSearched = 0;
+                    message.Error = "Запрос был прерван. Повторите запрос с новым ключом.";
+                }
+                row.Status = MessageRequestStatus.Failed;
+                row.AssistantMessageId = null;
+                row.Failure = MessageRequestFailure.Interrupted;
+                return Task.FromResult(true);
+            }
+        }
         public Task<bool> BindAsync(Guid owner, Guid chat, Guid key, long messageId, CancellationToken token)
         {
             var row = rows[(chat, key)];
@@ -288,6 +372,19 @@ public sealed class MessageRequestHttpTests
             lock (row)
             {
                 if (row.Status != MessageRequestStatus.Pending) return Task.FromResult(false);
+                if (failure is not null && row.AssistantMessageId is long pendingId)
+                {
+                    var pending = state.Messages.SingleOrDefault(item => item.ChatId == chat && item.Id == pendingId);
+                    if (pending is { Role: ChatMessageRole.Assistant, Status: ChatMessageStatus.Pending })
+                    {
+                        pending.Status = ChatMessageStatus.Failed;
+                        pending.Content = "";
+                        pending.Sources = [];
+                        pending.SourceFragments = [];
+                        pending.DocumentsSearched = 0;
+                        pending.Error = "Не удалось получить ответ. Повторите запрос с новым ключом.";
+                    }
+                }
                 row.Status = failure == null ? MessageRequestStatus.Completed : MessageRequestStatus.Failed;
                 row.AssistantMessageId = message; row.Failure = failure;
                 if (message is not null && LoseSuccessfulCompletionAcknowledgementOnce)

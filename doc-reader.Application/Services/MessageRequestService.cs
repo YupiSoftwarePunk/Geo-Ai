@@ -17,6 +17,13 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
         if (key == Guid.Empty) throw new ArgumentException("Invalid idempotency key.");
         if (await AccessibleAsync(chatId, agent, token) is null) return null;
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { prompt, useDocuments, contextTokens, agent })));
+        await using var lease = await requests.TryAcquireAsync(chatId, key, token);
+        if (lease is null)
+        {
+            var existing = await requests.FindAsync(actor.UserId, chatId, key, token);
+            if (existing is not null && existing.BodyHash != hash) throw new MessageRequestException(MessageRequestFailure.Conflict);
+            throw new MessageRequestException(MessageRequestFailure.InProgress);
+        }
         var reservation = await requests.BeginAsync(actor.UserId, chatId, key, hash, agent, token);
         if (reservation is null) return null;
         var saved = reservation.Request;
@@ -27,7 +34,25 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
             {
                 if (saved.AssistantMessageId is not long pendingId ||
                     await requests.FindMessageAsync(actor.UserId, chatId, pendingId, token) is not { Role: ChatMessageRole.Assistant, Status: ChatMessageStatus.Completed })
-                    throw new MessageRequestException(MessageRequestFailure.InProgress);
+                {
+                    if (!await requests.InterruptAsync(actor.UserId, chatId, key, token))
+                    {
+                        var current = await requests.FindAsync(actor.UserId, chatId, key, token);
+                        if (current is null) return null;
+                        if (current.Status == MessageRequestStatus.Completed && current.AssistantMessageId is long completedId)
+                            return await ReadResultAsync(chatId, completedId, agent, token);
+                        if (current.Status == MessageRequestStatus.Pending && current.AssistantMessageId is long recoveredId &&
+                            await requests.FindMessageAsync(actor.UserId, chatId, recoveredId, token) is { Role: ChatMessageRole.Assistant, Status: ChatMessageStatus.Completed })
+                        {
+                            if (!await requests.CompleteAsync(actor.UserId, chatId, key, recoveredId, null, token))
+                                throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+                            return await ReadResultAsync(chatId, recoveredId, agent, token);
+                        }
+                        if (current.Status != MessageRequestStatus.Failed || current.Failure != MessageRequestFailure.Interrupted)
+                            throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+                    }
+                    throw new MessageRequestException(MessageRequestFailure.Interrupted);
+                }
                 if (!await requests.CompleteAsync(actor.UserId, chatId, key, pendingId, null, token))
                 {
                     var current = await requests.FindAsync(actor.UserId, chatId, key, token);
@@ -101,6 +126,17 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
         if (!await requests.BindAsync(actor.UserId, chatId, key, messageId, token))
             throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
     }
+
+    public Task SaveInitialAsync(Guid chatId, Guid key, ChatMessage assistant,
+        Func<CancellationToken, Task> saveChanges, CancellationToken token) =>
+        requests.SaveInitialAsync(actor.UserId, chatId, key, assistant, saveChanges, token);
+
+    public Task ValidateLeaseAsync(Guid chatId, Guid key, CancellationToken token) =>
+        requests.ValidateLeaseAsync(chatId, key, token);
+
+    public Task SaveCompletedAsync(Guid chatId, Guid key, long messageId,
+        Func<CancellationToken, Task> saveChanges, CancellationToken token) =>
+        requests.SaveCompletedAsync(actor.UserId, chatId, key, messageId, saveChanges, token);
 
     private async Task<ChatMessageResponse?> ReadResultAsync(Guid chatId, long id, bool agent, CancellationToken token)
     {

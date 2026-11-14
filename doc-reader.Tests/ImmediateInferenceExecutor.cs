@@ -6,4 +6,10 @@ namespace doc_reader.Tests;
 internal sealed class ImmediateInferenceExecutor : IInferenceExecutor
 {
     public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) => action(cancellationToken);
+    public async Task<T> ExecuteAfterAsync<T>(Guid chatId, Func<CancellationToken, ValueTask<IDisposable>> acquire,
+        Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+    {
+        using var lease = await acquire(cancellationToken);
+        return await action(cancellationToken);
+    }
 }

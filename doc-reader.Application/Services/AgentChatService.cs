@@ -7,8 +7,9 @@ using doc_reader.Domain.Entities;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments, IGenerationAccessValidator access)
+public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments, IGenerationAccessValidator access, IChatOperationLock? chatLock = null)
 {
+    private IChatOperationLock Locks => chatLock ?? ChatMessageLock.Shared;
     public async Task<PageResult<AgentChatResponse>> ListAsync(ListPageRequest page, CancellationToken token)
     {
         var limit = pagination.GetLimit(page.Limit);
@@ -26,20 +27,24 @@ public sealed class AgentChatService(IAgentChatStore store, ICurrentUser current
     {
         if (string.IsNullOrWhiteSpace(title) || title.Length > 200) throw new ArgumentException("Invalid chat title.");
         title = string.Join(' ', title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        using var lease = await ChatMessageLock.Shared.AcquireAsync(chatId, token);
+        using var lease = await Locks.AcquireAsync(chatId, token);
+        await Locks.ValidateAsync(chatId, token);
         if (await store.FindAsync(currentUser.UserId, chatId, token) is null) return null;
         // Validate the live session after waiting, without requiring an executable agent.
         // The store independently checks ownership and current agent assignments.
         await access.ValidateAsync(currentUser.UserId, currentUser.SessionId, null, token);
+        await Locks.ValidateAsync(chatId, token);
         var chat = await store.RenameAsync(currentUser.UserId, chatId, title, token);
         return chat is null ? null : ToResponse(chat);
     }
 
     public async Task<bool> DeleteAsync(Guid chatId, CancellationToken token)
     {
-        using var lease = await ChatMessageLock.Shared.AcquireAsync(chatId, token);
+        using var lease = await Locks.AcquireAsync(chatId, token);
+        await Locks.ValidateAsync(chatId, token);
         if (await store.FindAsync(currentUser.UserId, chatId, token) is null) return false;
         await access.ValidateAsync(currentUser.UserId, currentUser.SessionId, null, token);
+        await Locks.ValidateAsync(chatId, token);
         return await store.DeleteAsync(currentUser.UserId, chatId, token);
     }
 

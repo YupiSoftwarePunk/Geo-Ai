@@ -10,13 +10,15 @@ namespace doc_reader.Application.Services;
 
 public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
     IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor,
-    MessageRequestService? requests = null, IToolAccessValidator? toolAccess = null, IAgentDocumentStore? agentDocuments = null)
+    MessageRequestService? requests = null, IToolAccessValidator? toolAccess = null, IAgentDocumentStore? agentDocuments = null,
+    IChatOperationLock? chatLock = null)
 {
-    private static ChatMessageLock Locks => ChatMessageLock.Shared;
+    private IChatOperationLock Locks => chatLock ?? ChatMessageLock.Shared;
 
     public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, Guid? idempotencyKey = null)
     {
-        Task<ChatMessageResponse?> Generate(CancellationToken cancellation) => executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, useDocuments, inner, idempotencyKey: idempotencyKey), cancellation);
+        Task<ChatMessageResponse?> Generate(CancellationToken cancellation) => ExecuteWithChatLockAsync(chatId,
+            inner => SendCoreAsync(chatId, prompt, useDocuments, inner, idempotencyKey: idempotencyKey), cancellation);
         return idempotencyKey is Guid key
             ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, null, true, Generate, token)
             : Generate(token);
@@ -28,12 +30,16 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         var key = result.TryGetProperty("extractionKey", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
         var sampling = new StoredSamplingContext(criteria.GetProperty("documentId").GetGuid(),
             criteria.GetProperty("contentHash").GetString() ?? throw new InvalidOperationException("Invalid sampling result."), key, result.Clone());
-        return executor.ExecuteAsync(inner => SendCoreAsync(chatId, prompt, true, inner, sampling), token);
+        return ExecuteWithChatLockAsync(chatId, inner => SendCoreAsync(chatId, prompt, true, inner, sampling), token);
     }
+
+    private Task<ChatMessageResponse?> ExecuteWithChatLockAsync(Guid chatId,
+        Func<CancellationToken, Task<ChatMessageResponse?>> operation, CancellationToken token) =>
+        executor.ExecuteAfterAsync(chatId, cancellation => Locks.AcquireAsync(chatId, cancellation), operation, token);
 
     private async Task<ChatMessageResponse?> SendCoreAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, StoredSamplingContext? confirmedSampling = null, Guid? idempotencyKey = null)
     {
-        using var lease = await Locks.AcquireAsync(chatId, token);
+        await Locks.ValidateAsync(chatId, token);
         var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
         if (conversation is null) return null;
         var version = conversation.Version;
@@ -53,12 +59,16 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         var assistant = new ChatMessage { ChatId = chatId, Role = ChatMessageRole.Assistant, CreatedAtUtc = DateTime.UtcNow, UsedDocuments = useDocuments, Status = ChatMessageStatus.Pending, DocumentAccessTracked = true };
         store.AddMessages(user, assistant);
         conversation.Chat.UpdatedAtUtc = DateTime.UtcNow;
-        await store.SaveAsync(token);
+        var initialSaved = false;
+        var guardedFinalization = false;
         try
         {
+            await Locks.ValidateAsync(chatId, token);
             if (idempotencyKey is Guid key)
                 await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
-                    .BindAsync(chatId, key, assistant.Id, token);
+                    .SaveInitialAsync(chatId, key, assistant, store.SaveAsync, token);
+            else await store.SaveAsync(token);
+            initialSaved = true;
             IReadOnlyList<SourceDocument> corpus;
             try
             {
@@ -90,6 +100,10 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
             }
             async Task Validate(CancellationToken cancellation)
             {
+                await Locks.ValidateAsync(chatId, cancellation);
+                if (idempotencyKey is Guid requestKey)
+                    await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
+                        .ValidateLeaseAsync(chatId, requestKey, cancellation);
                 await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, cancellation);
                 await documents.ValidateHistoryAsync(version.Id, history, cancellation);
                 if (corpus.Count > 0) await documents.ValidateAsync(version.Id, corpus, cancellation);
@@ -121,7 +135,13 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
             assistant.Status = ChatMessageStatus.Completed;
             assistant.CreatedAtUtc = DateTime.UtcNow;
             conversation.Chat.UpdatedAtUtc = assistant.CreatedAtUtc;
-            await store.SaveAsync(token);
+            if (idempotencyKey is Guid completionKey)
+            {
+                guardedFinalization = true;
+                await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
+                    .SaveCompletedAsync(chatId, completionKey, assistant.Id, store.SaveAsync, token);
+            }
+            else await store.SaveAsync(token);
             await Validate(token);
             return ChatService.ToResponse(assistant, documentLinks[assistant.Id]);
 
@@ -136,10 +156,11 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         }
         catch
         {
+            if (!initialSaved || guardedFinalization || idempotencyKey.HasValue) throw;
             assistant.Content = ""; assistant.Sources = []; assistant.SourceFragments = []; assistant.DocumentsSearched = 0;
             assistant.Status = ChatMessageStatus.Failed; assistant.Error = "Не удалось получить ответ. Повторите запрос позже.";
             assistant.CreatedAtUtc = DateTime.UtcNow; conversation.Chat.UpdatedAtUtc = assistant.CreatedAtUtc;
-            try { await store.SaveAsync(CancellationToken.None); }
+            try { await Locks.ValidateAsync(chatId, CancellationToken.None); await store.SaveAsync(CancellationToken.None); }
             catch (Exception exception) { logger.LogError("Failed to record agent response state with {ExceptionType} for {ChatId}.", exception.GetType().Name, chatId); }
             throw;
         }

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using doc_reader.Api.Configuration;
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Services;
 using doc_reader.Application.DTO.Accounts;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Errors;
@@ -275,6 +276,7 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IAgentConfigurationStore, EmptyAgentStore>();
             builder.Services.AddSingleton<IAgentChatStore, EmptyAgentStore>();
             builder.Services.AddSingleton<IAgentMessageStore, EmptyAgentStore>();
+            builder.Services.AddSingleton<IChatOperationLock>(ChatMessageLock.Shared);
             builder.Services.AddSingleton<ISamplingContextStore, EmptySamplingContextStore>();
             builder.Services.AddSingleton<IKnowledgeSourceStore, EmptyKnowledgeSourceStore>();
             builder.Services.AddSingleton<IProcessingJobStore, EmptyProcessingJobStore>();

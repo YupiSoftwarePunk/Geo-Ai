@@ -20,10 +20,10 @@ public sealed class ChatService(
     IDocumentLibrary documentLibrary,
     IGenerationAccessValidator access,
     IInferenceExecutor executor,
-    MessageRequestService? requests = null)
+    MessageRequestService? requests = null, IChatOperationLock? chatLock = null)
 {
     private Guid CurrentUserId => currentUser.UserId;
-    private static ChatMessageLock ChatLocks => ChatMessageLock.Shared;
+    private IChatOperationLock ChatLocks => chatLock ?? ChatMessageLock.Shared;
 
     public IReadOnlyList<string> SupportedExtensions => documentLibrary.SupportedExtensions;
 
@@ -69,17 +69,20 @@ public sealed class ChatService(
     {
         if (string.IsNullOrWhiteSpace(title) || title.Length > 200) throw new ArgumentException("Invalid chat title.");
         using var lease = await ChatLocks.AcquireAsync(chatId, token);
+        await ChatLocks.ValidateAsync(chatId, token);
         if (await store.FindOwnedAsync(CurrentUserId, chatId, token) is null) return null;
         // Session/role may have changed while waiting for an in-flight send.
         await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, token);
+        await ChatLocks.ValidateAsync(chatId, token);
         var chat = await store.RenameAsync(CurrentUserId, chatId, NormalizeTitle(title)!, token);
         return chat is null ? null : new ChatDetailResponse(chat.Id, chat.Title, chat.CreatedAtUtc, chat.UpdatedAtUtc);
     }
     public Task<ChatMessageResponse?> SendMessageAsync(Guid chatId, string prompt, bool useDocuments, int? contextTokens,
         CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
     {
-        Task<ChatMessageResponse?> Generate(CancellationToken token) =>
-            executor.ExecuteAsync(cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta, idempotencyKey), token);
+        Task<ChatMessageResponse?> Generate(CancellationToken token) => executor.ExecuteAfterAsync(chatId,
+            cancellation => ChatLocks.AcquireAsync(chatId, cancellation),
+            cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta, idempotencyKey), token);
         return idempotencyKey is Guid key
             ? (requests ?? throw new InvalidOperationException("Message request storage is not configured.")).SubmitAsync(chatId, key, prompt, useDocuments, contextTokens, false, Generate, cancellationToken)
             : Generate(cancellationToken);
@@ -93,8 +96,8 @@ public sealed class ChatService(
         CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
     {
-        using (await ChatLocks.AcquireAsync(chatId, cancellationToken))
         {
+            await ChatLocks.ValidateAsync(chatId, cancellationToken);
             var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
             if (chat is null)
             {
@@ -133,16 +136,20 @@ public sealed class ChatService(
             }
 
             chat.UpdatedAtUtc = DateTime.UtcNow;
-            await store.SaveAsync(cancellationToken);
 
             var partialAnswer = new System.Text.StringBuilder();
             Func<CancellationToken, Task>? validatePartial = null;
             IReadOnlyList<SourceDocument> documents = Array.Empty<SourceDocument>();
+            var initialSaved = false;
+            var guardedFinalization = false;
             try
             {
+                await ChatLocks.ValidateAsync(chatId, cancellationToken);
                 if (idempotencyKey is Guid key)
                     await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
-                        .BindAsync(chatId, key, assistantMessage.Id, cancellationToken);
+                        .SaveInitialAsync(chatId, key, assistantMessage, store.SaveAsync, cancellationToken);
+                else await store.SaveAsync(cancellationToken);
+                initialSaved = true;
                 var historyEntities = await ConversationHistory.ReadablePairsAsync(
                     await store.GetHistoryAsync(CurrentUserId, chatId, userMessage.Id, historyOptions.MaxMessages, cancellationToken),
                     documentLibrary.FilterHistoryAsync, cancellationToken);
@@ -165,6 +172,10 @@ public sealed class ChatService(
 
                 async Task Validate(CancellationToken token)
                 {
+                    await ChatLocks.ValidateAsync(chatId, token);
+                    if (idempotencyKey is Guid requestKey)
+                        await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
+                            .ValidateLeaseAsync(chatId, requestKey, token);
                     await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, token);
                     await documentLibrary.EnsureHistoryReadableAsync(historyEntities, token);
                     if (documents.Count > 0) await documentLibrary.ValidateAsync(documents, token);
@@ -215,13 +226,22 @@ public sealed class ChatService(
                 assistantMessage.Status = ChatMessageStatus.Completed;
                 assistantMessage.CreatedAtUtc = DateTime.UtcNow;
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
-                await store.SaveAsync(cancellationToken);
+                if (idempotencyKey is Guid completionKey)
+                {
+                    guardedFinalization = true;
+                    await (requests ?? throw new InvalidOperationException("Message request storage is not configured."))
+                        .SaveCompletedAsync(chatId, completionKey, assistantMessage.Id, store.SaveAsync, cancellationToken);
+                }
+                else await store.SaveAsync(cancellationToken);
                 await Validate(cancellationToken);
 
                 return ToResponse(assistantMessage, links[assistantMessage.Id]);
             }
             catch (Exception)
             {
+                // A commit acknowledgement can be lost; do not overwrite a possibly
+                // committed response outside the request's guarded transaction.
+                if (!initialSaved || guardedFinalization || idempotencyKey.HasValue) throw;
                 // Keep interrupted streams only while the original access remains valid.
                 // A failed final check/save must never persist an unvalidated model result.
                 var partial = string.Empty;
@@ -254,6 +274,7 @@ public sealed class ChatService(
                 chat.UpdatedAtUtc = assistantMessage.CreatedAtUtc;
                 try
                 {
+                    await ChatLocks.ValidateAsync(chatId, CancellationToken.None);
                     await store.SaveAsync(CancellationToken.None);
                 }
                 catch (Exception saveException)
@@ -269,6 +290,7 @@ public sealed class ChatService(
     public async Task<bool> DeleteAsync(Guid chatId, CancellationToken cancellationToken)
     {
         using var lease = await ChatLocks.AcquireAsync(chatId, cancellationToken);
+        await ChatLocks.ValidateAsync(chatId, cancellationToken);
         var chat = await store.FindOwnedAsync(CurrentUserId, chatId, cancellationToken);
         if (chat is null)
         {
@@ -276,6 +298,7 @@ public sealed class ChatService(
         }
 
         await access.ValidateAsync(CurrentUserId, currentUser.SessionId, chatId, cancellationToken);
+        await ChatLocks.ValidateAsync(chatId, cancellationToken);
         store.Remove(chat);
         await store.SaveAsync(cancellationToken);
         return true;
