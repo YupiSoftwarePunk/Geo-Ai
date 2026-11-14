@@ -10,6 +10,16 @@ public sealed class RagEvaluationRunnerTests
     private static string Root => Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
 
     [Fact]
+    public void AnswerEvidenceCheckDistinguishesMissingQuotesAndNoAnswer()
+    {
+        Assert.Equal(("all_expected_quotes_present", 2), RagEvaluationRunner.CheckAnswerEvidence("Руда: 2 г/т; интервал 10–20 м", ["2 г/т", "10–20 м"]));
+        Assert.Equal(("expected_quotes_missing", 1), RagEvaluationRunner.CheckAnswerEvidence("Руда: 2 г/т", ["2 г/т", "10–20 м"]));
+        Assert.Equal(("no_evidence_mismatch", 0), RagEvaluationRunner.CheckAnswerEvidence("Выдуманный факт", []));
+        Assert.Equal(("expected_no_evidence", 0), RagEvaluationRunner.CheckAnswerEvidence(doc_reader.Infrastructure.AI.ValidatedEvidenceAnswer.NoEvidence, []));
+        Assert.Equal(("not_evaluated", 0), RagEvaluationRunner.CheckAnswerEvidence(null, ["факт"]));
+    }
+
+    [Fact]
     public async Task ReportsAreRepeatableAndComparisonRecordsProfileChanges()
     {
         var first = await RagEvaluationRunner.RunAsync(Root, Diagnostic);

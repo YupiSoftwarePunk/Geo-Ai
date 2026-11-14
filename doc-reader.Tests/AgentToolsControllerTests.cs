@@ -31,6 +31,15 @@ public sealed class AgentToolsControllerTests
         Assert.Equal(StatusCodes.Status403Forbidden, response.StatusCode);
     }
 
+    [Fact]
+    public async Task ContextLimitIsReturnedAsClientError()
+    {
+        var controller = Controller(new Access { ContextExceeded = true });
+        var request = new AgentToolsController.ToolRequest(true, JsonSerializer.SerializeToElement(new { operation = "add", left = 1, right = 2 }));
+        var response = Assert.IsType<ObjectResult>(await controller.Execute(Guid.NewGuid(), "calculator", request, default));
+        Assert.Equal(StatusCodes.Status400BadRequest, response.StatusCode);
+    }
+
     private static AgentToolsController Controller(Access access) => new(new ToolExecutionService(new User(), access), null!)
     { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
 
@@ -42,10 +51,12 @@ public sealed class AgentToolsControllerTests
     private sealed class Access : IToolAccessValidator
     {
         public bool Reject { get; init; }
+        public bool ContextExceeded { get; init; }
         public int Calls { get; private set; }
         public Task ValidateAsync(Guid userId, Guid sessionId, Guid chatId, string toolName, CancellationToken token)
         {
             Calls++;
+            if (ContextExceeded) throw new ContextLimitExceededException();
             if (Reject) throw new ResourceAccessDeniedException();
             return Task.CompletedTask;
         }

@@ -203,7 +203,11 @@ internal static class RagEvaluationRunner
                     result["noEvidenceMatched"] = expected.Count == 0 ? JsonValue.Create(returned.Count == 0) : null;
                     result["contextDocumentIds"] = new JsonArray(returned.Select(r => r.Id).Distinct().Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
                     result["answer"] = answer;
-                    result["answerQuality"] = "not_automatically_graded";
+                    var expectedQuotes = expected.Select(item => item!["quote"]!.GetValue<string>()).ToArray();
+                    var answerCheck = CheckAnswerEvidence(answer, expectedQuotes);
+                    result["answerQuality"] = answerCheck.Status;
+                    result["answerExpectedQuoteCount"] = expectedQuotes.Length;
+                    result["answerExpectedQuoteMatches"] = answerCheck.Matches;
                     result["passed"] = violations == 0 && (expected.Count == 0 ? returned.Count == 0 : hits == expected.Count);
                 }
                 catch (Exception error)
@@ -247,6 +251,7 @@ internal static class RagEvaluationRunner
             ["finishedAtUtc"] = DateTimeOffset.UtcNow.ToString("O"),
             ["authorizationMode"] = "manifest_scope_not_database_acl",
             ["metricScope"] = "evidence_supplied_to_generation_not_answer_correctness",
+            ["answerQualityScope"] = "exact_golden_quotes_only_not_semantic_entailment_or_factual_correctness",
             ["memoryScope"] = "runner_process_working_set_samples_excludes_external_runtime_and_qdrant",
             ["collection"] = profile.Mode == "runtime" ? collection : null,
             ["cleanup"] = cleanup,
@@ -256,6 +261,16 @@ internal static class RagEvaluationRunner
             ["questionFilter"] = singleQuestionId,
             ["results"] = results
         };
+    }
+
+    // This is a conservative, deterministic golden-quote check, not semantic entailment.
+    internal static (string Status, int Matches) CheckAnswerEvidence(string? answer, IReadOnlyList<string> expectedQuotes)
+    {
+        if (answer is null) return ("not_evaluated", 0);
+        if (expectedQuotes.Count == 0)
+            return (answer == ValidatedEvidenceAnswer.NoEvidence ? "expected_no_evidence" : "no_evidence_mismatch", 0);
+        var matches = expectedQuotes.Count(quote => !string.IsNullOrWhiteSpace(quote) && answer.Contains(quote, StringComparison.Ordinal));
+        return (matches == expectedQuotes.Count ? "all_expected_quotes_present" : "expected_quotes_missing", matches);
     }
 
     private static string EvaluationErrorCode(Exception error)

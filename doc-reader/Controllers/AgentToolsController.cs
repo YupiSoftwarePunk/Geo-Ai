@@ -40,6 +40,7 @@ public sealed class AgentToolsController(ToolExecutionService tools, AgentMessag
             return Ok(new ToolResponse(result));
         }
         catch (ResourceAccessDeniedException) { return ApiErrors.ToResult(HttpContext, ApiErrors.AccessDenied); }
+        catch (ContextLimitExceededException) { return ApiErrors.ToResult(HttpContext, ApiErrors.ContextLimitExceeded); }
         catch (ArgumentException) { return ApiErrors.ToResult(HttpContext, toolName == "sampling_analysis" ? ApiErrors.SamplingValidationFailed : ApiErrors.ValidationFailed); }
     }
 }
