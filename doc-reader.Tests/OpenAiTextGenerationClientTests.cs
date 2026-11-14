@@ -108,10 +108,13 @@ public sealed class OpenAiTextGenerationClientTests
     [InlineData("make_payment", "{}")]
     public async Task RejectsToolCallsBeforeReturningAnyModelContent(string name, string arguments)
     {
-        var response = JsonSerializer.Serialize(new { choices = new[] { new { finish_reason = "stop", message = new
+        var response = JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { finish_reason = "stop", message = new
         {
             role = "assistant", content = "unsafe model content", tool_calls = new[] { new { function = new { name, arguments } } }
-        } } } });
+        } } }
+        });
         using var handler = new Handler { Response = response };
         using var http = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1/v1/") };
         var deltas = new List<string>();

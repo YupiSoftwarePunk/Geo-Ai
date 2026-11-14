@@ -348,15 +348,18 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
         // Catalog documents are published by the worker. A search must never
         // resurrect a removed index or publish only part of a failed refresh.
         var registered = documents.Where(document => document.DocumentId.HasValue).ToArray();
+        await ValidateRequestAsync(documents, validateAccess, token);
         foreach (var document in registered)
         {
-            await ValidateRequestAsync(documents, validateAccess, token);
             if (document.Fragments is null || document.Fragments.Count == 0) throw IndexUnavailable();
             var filter = new Filter();
             filter.Must.Add(Conditions.MatchKeyword("document_key", IndexKey(document)));
             var count = await _qdrant.CountAsync(_options.Vector.Collection, filter, exact: true, cancellationToken: token);
             if (count != (ulong)document.Fragments.Count) throw IndexUnavailable();
         }
+        // Recheck the entire scope after external I/O, before any retrieval or model call.
+        // This preserves revocation handling without repeating the same full ACL query for each document.
+        await ValidateRequestAsync(documents, validateAccess, token);
 
         // Non-catalog documents are used by the standalone local evaluation path.
         var transient = documents.Where(document => !document.DocumentId.HasValue).ToArray();

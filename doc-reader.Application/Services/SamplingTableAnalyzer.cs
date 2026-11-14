@@ -93,8 +93,11 @@ public sealed class SamplingTableAnalyzer
         SamplingComparison? comparison = null;
         if (present.Length >= 2)
         {
-            try { comparison = new(present[0].Value!.Value, present[^1].Value!.Value,
-                checked(present[^1].Value!.Value - present[0].Value!.Value), present[0].ValueCell, present[^1].ValueCell); }
+            try
+            {
+                comparison = new(present[0].Value!.Value, present[^1].Value!.Value,
+                checked(present[^1].Value!.Value - present[0].Value!.Value), present[0].ValueCell, present[^1].ValueCell);
+            }
             catch (OverflowException) { throw Invalid("Comparison exceeds supported numeric precision."); }
         }
         return new("interval gaps: next.start - previous.end in interval order; sequence: next - previous in source-row order; comparison: last - first in source-row order; anomaly: explicit inclusive bounds",

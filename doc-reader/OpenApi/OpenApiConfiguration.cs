@@ -22,7 +22,7 @@ public static class OpenApiConfiguration
                         Title = "Geo-AI backend HTTP API",
                         Version = documentName,
                         Description = (documentName == "fixtures" ? "Зарегистрированные заглушки, бизнес-логика НЕ РЕАЛИЗОВАНА. API_FIXTURES_ENABLED=true включает синтетические ответы без сохранения данных; иначе 501/not_implemented. " : "Только реализованные HTTP-маршруты. ") + "Cookie-аутентификация; изменяющие запросы требуют CSRF-токен и соответствующую cookie. " +
-                            "Ответ чата — один JSON после завершения генерации, без SSE и без фонового задания. " +
+                            "Обычный чат возвращает JSON после генерации или NDJSON при Accept: application/x-ndjson; агентный чат возвращает JSON. SSE не используется. " +
                             "Ошибки: application/problem+json, стабильный code и requestId, совпадающий с X-Request-ID. " +
                             "Неизвестный маршрут возвращает 404/not_found, неподдерживаемый метод — 405/method_not_allowed после проверки доступа и CSRF. " +
                             "Списки возвращают JSON-массивы; параметры и заголовки пагинации описаны у операций."

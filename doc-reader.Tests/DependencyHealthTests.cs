@@ -65,8 +65,11 @@ public sealed class DependencyHealthTests
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["INFERENCE_PROVIDER"] = "openai", ["INFERENCE_BASE_URL"] = "http://127.0.0.1:8000/v1/",
-            ["INFERENCE_MODEL"] = "test-model", ["INFERENCE_CONTEXT_LENGTH"] = "4096", ["INFERENCE_REQUEST_TIMEOUT_SECONDS"] = "10"
+            ["INFERENCE_PROVIDER"] = "openai",
+            ["INFERENCE_BASE_URL"] = "http://127.0.0.1:8000/v1/",
+            ["INFERENCE_MODEL"] = "test-model",
+            ["INFERENCE_CONTEXT_LENGTH"] = "4096",
+            ["INFERENCE_REQUEST_TIMEOUT_SECONDS"] = "10"
         }).Build();
         var options = BackendOptions.Read(configuration, Path.GetTempPath());
         var services = new ServiceCollection();

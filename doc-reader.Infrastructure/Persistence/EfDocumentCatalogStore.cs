@@ -69,8 +69,14 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
         var removed = await database.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM document_version_bytes WHERE \"DocumentId\" = {document.Id} AND \"ContentHash\" IN (SELECT \"ContentHash\" FROM document_version_bytes WHERE \"DocumentId\" = {document.Id} AND \"ContentHash\" <> {document.ContentHash} ORDER BY \"CreatedAtUtc\" DESC, \"ContentHash\" OFFSET {offset})", token);
         if (removed > 0)
         {
-            database.AuditEvents.Add(new AuditEvent { ActorUserId = null, Action = "document.versions_pruned", EntityId = document.Id.ToString(),
-                RequestId = "retention-" + Guid.NewGuid().ToString("N"), Changes = JsonSerializer.Serialize(new { RemovedCount = removed, RetentionCount = keep }) });
+            database.AuditEvents.Add(new AuditEvent
+            {
+                ActorUserId = null,
+                Action = "document.versions_pruned",
+                EntityId = document.Id.ToString(),
+                RequestId = "retention-" + Guid.NewGuid().ToString("N"),
+                Changes = JsonSerializer.Serialize(new { RemovedCount = removed, RetentionCount = keep })
+            });
             await database.SaveChangesAsync(token);
         }
         await transaction.CommitAsync(token);

@@ -213,6 +213,39 @@ public sealed class ConcurrentGenerationTests
         public Task ValidateAsync(IReadOnlyList<SourceDocument> documents, CancellationToken token) => Task.CompletedTask;
     }
 
+    [Fact]
+    public async Task RevocationDuringIndexVerificationStopsBeforeEmbeddingOrGeneration()
+    {
+        var allowed = true;
+        var generationCalls = 0;
+        var embeddingCalls = 0;
+        var handler = new ModelHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/embed")
+            {
+                embeddingCalls++;
+                return Task.FromResult(Json("{\"embeddings\":[[1.0,0.0]]}"));
+            }
+            generationCalls++;
+            return Task.FromResult(Json("{\"message\":{\"role\":\"assistant\",\"content\":\"unexpected\"},\"done\":true}\n"));
+        });
+        var vectors = new VectorInvoker();
+        using var client = new QdrantClient(new QdrantGrpcClient(vectors));
+        var options = BackendOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["EMBEDDING_DIMENSIONS"] = "2" }).Build(), Path.GetTempPath());
+        var pipeline = new RagPipeline(options, handler, new AllowedScope(), client);
+        var source = new SourceDocument("test.txt", "CONFIDENTIAL", Guid.NewGuid(), new string('a', 64),
+            Fragments: [new SourceFragment("CONFIDENTIAL", 0)]);
+        await pipeline.IndexAsync(source, _ => Task.CompletedTask, default);
+        var embeddingsBeforeQuery = embeddingCalls;
+        vectors.OnCount = () => allowed = false;
+        Task Validate(CancellationToken _) => allowed ? Task.CompletedTask : Task.FromException(new doc_reader.Application.Exceptions.ResourceAccessDeniedException());
+        await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ResourceAccessDeniedException>(() =>
+            pipeline.AnswerInConversationAsync("question", [], true, [source], validateAccess: Validate));
+        Assert.Equal(0, generationCalls);
+        Assert.Equal(embeddingsBeforeQuery, embeddingCalls);
+    }
+
     private sealed class ModelHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
@@ -223,6 +256,7 @@ public sealed class ConcurrentGenerationTests
         private bool _exists;
         private VectorParams? _vectorParameters;
         private PointStruct[] _points = [];
+        internal Action? OnCount { get; set; }
         public int IndexBuilds { get; private set; }
         internal VectorInvoker(VectorParams? existing = null) { _exists = existing is not null; _vectorParameters = existing; }
         public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(Method<TRequest, TResponse> method,
@@ -246,14 +280,7 @@ public sealed class ConcurrentGenerationTests
                 DeleteCollection => new CollectionOperationResponse { Result = true },
                 UpsertPoints points => Upsert(points),
                 DeletePoints => new PointsOperationResponse { Result = new UpdateResult { Status = UpdateStatus.Completed } },
-                CountPoints count => new CountResponse
-                {
-                    Result = new CountResult
-                    {
-                        Count = (ulong)_points.Count(point =>
-                    point.Payload.TryGetValue("document_key", out var key) && key.StringValue == count.Filter.Must[0].Field.Match.Keyword)
-                    }
-                },
+                CountPoints count => Count(count),
                 QueryPoints => Query(),
                 _ => throw new InvalidOperationException("Unexpected vector operation: " + method.Name)
             };
@@ -261,6 +288,18 @@ public sealed class ConcurrentGenerationTests
         }
         private CollectionOperationResponse Create(CreateCollection request) { _exists = true; _points = []; _vectorParameters = request.VectorsConfig.Params; return new() { Result = true }; }
         private PointsOperationResponse Upsert(UpsertPoints points) { _points = points.Points.ToArray(); IndexBuilds++; return new() { Result = new UpdateResult { Status = UpdateStatus.Completed } }; }
+        private CountResponse Count(CountPoints count)
+        {
+            OnCount?.Invoke();
+            return new CountResponse
+            {
+                Result = new CountResult
+                {
+                    Count = (ulong)_points.Count(point =>
+                point.Payload.TryGetValue("document_key", out var key) && key.StringValue == count.Filter.Must[0].Field.Match.Keyword)
+                }
+            };
+        }
         private QueryResponse Query()
         {
             var result = new QueryResponse();

@@ -91,8 +91,12 @@ public sealed class PostgresAgentMessageTests
             try
             {
                 await vectors.CreateCollectionAsync(collection, new VectorParams { Size = 4, Distance = Distance.Cosine });
-                PointStruct Point(string key, string text) => new() { Id = new PointId { Uuid = Guid.NewGuid().ToString() },
-                    Vectors = new float[] { 1, 0, 0, 0 }, Payload = { ["document_key"] = key, ["text"] = text } };
+                PointStruct Point(string key, string text) => new()
+                {
+                    Id = new PointId { Uuid = Guid.NewGuid().ToString() },
+                    Vectors = new float[] { 1, 0, 0, 0 },
+                    Payload = { ["document_key"] = key, ["text"] = text }
+                };
                 await vectors.UpsertAsync(collection, [Point(generalKey, "GENERAL_EXCLUSIVE"), Point(geologyKey, "GEOLOGY_EXCLUSIVE")], wait: true);
                 var generalHits = await vectors.QueryAsync(collection, new float[] { 1, 0, 0, 0 }, filter: generalFilter, limit: 10, payloadSelector: true);
                 var geologyHits = await vectors.QueryAsync(collection, new float[] { 1, 0, 0, 0 }, filter: geologyFilter, limit: 10, payloadSelector: true);

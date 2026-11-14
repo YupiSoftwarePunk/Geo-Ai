@@ -30,8 +30,15 @@ public sealed class PostgresAuditHttpTests
         var actor = new AppUser { Username = "filter-actor", NormalizedUsername = "FILTER-ACTOR", Role = "admin", PasswordHash = "fixture" };
         var other = new AppUser { Username = "filter-other", NormalizedUsername = "FILTER-OTHER", Role = "admin", PasswordHash = "fixture" };
         var timestamp = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
-        AuditEvent Event(Guid user, string action, int minutes) => new() { ActorUserId = user, EntityType = "user", EntityId = "fixture", Action = action,
-            OccurredAtUtc = timestamp.AddMinutes(minutes), RequestId = "audit-filter-fixture" };
+        AuditEvent Event(Guid user, string action, int minutes) => new()
+        {
+            ActorUserId = user,
+            EntityType = "user",
+            EntityId = "fixture",
+            Action = action,
+            OccurredAtUtc = timestamp.AddMinutes(minutes),
+            RequestId = "audit-filter-fixture"
+        };
         var first = Event(actor.Id, "user.role_changed", 0); var second = Event(actor.Id, "group.members_replaced", 1);
         var differentActor = Event(other.Id, "user.role_changed", 2); var hidden = Event(actor.Id, "user.role_changed", 3);
         await using (var db = isolated.CreateContext())
@@ -42,8 +49,13 @@ public sealed class PostgresAuditHttpTests
         }
         await using var check = isolated.CreateContext();
         var store = new EfAuditStore(check);
-        var filter = new AuditEventFilter { Category = "access", ActorUserId = actor.Id,
-            FromUtc = new DateTimeOffset(timestamp), ToUtc = new DateTimeOffset(timestamp.AddMinutes(10)) };
+        var filter = new AuditEventFilter
+        {
+            Category = "access",
+            ActorUserId = actor.Id,
+            FromUtc = new DateTimeOffset(timestamp),
+            ToUtc = new DateTimeOffset(timestamp.AddMinutes(10))
+        };
         Assert.Equal(second.Id, Assert.Single(await store.ReadAssignedFilteredAsync(reader.Id, 0, 1, filter, default)).Id);
         Assert.Equal(first.Id, Assert.Single(await store.ReadAssignedFilteredAsync(reader.Id, 1, 1, filter, default)).Id);
         Assert.Empty(await store.ReadAssignedFilteredAsync(reader.Id, 2, 1, filter, default));

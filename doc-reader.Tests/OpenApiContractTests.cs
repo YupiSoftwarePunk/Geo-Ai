@@ -121,6 +121,9 @@ public sealed class OpenApiContractTests
     {
         await using var host = await TestHost.StartAsync();
         var document = await ReadDocument(host);
+        var overview = document["info"]!["description"]!.GetValue<string>();
+        Assert.Contains("application/x-ndjson", overview);
+        Assert.Contains("агентный чат возвращает JSON", overview);
         var security = document["components"]!["securitySchemes"]!;
         Assert.Equal("cookie", security["SessionCookie"]!["in"]!.GetValue<string>());
         Assert.Equal("doc-reader.session", security["SessionCookie"]!["name"]!.GetValue<string>());

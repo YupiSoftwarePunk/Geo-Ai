@@ -32,6 +32,9 @@ public sealed class EfMessageRequestStore(ChatDbContext database) : IMessageRequ
             .SetProperty(request => request.Status, failure == null ? MessageRequestStatus.Completed : MessageRequestStatus.Failed)
             .SetProperty(request => request.AssistantMessageId, messageId).SetProperty(request => request.Failure, failure), token) != 0;
 
+    public Task<ChatMessageRequest?> FindAsync(Guid ownerId, Guid chatId, Guid key, CancellationToken token) =>
+        Owned(ownerId, chatId, key).AsNoTracking().SingleOrDefaultAsync(token);
+
     public Task<ChatMessage?> FindMessageAsync(Guid ownerId, Guid chatId, long messageId, CancellationToken token) =>
         database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences).SingleOrDefaultAsync(message =>
             message.Id == messageId && message.ChatId == chatId && message.Chat.UserId == ownerId, token);

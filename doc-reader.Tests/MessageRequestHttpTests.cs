@@ -19,6 +19,38 @@ public sealed class MessageRequestHttpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task TransientReservationWriteFailureRecoversWithoutRunningGenerationAgain(bool afterCommit)
+    {
+        var script = new Script(); await using var host = await Start(script);
+        await host.LoginAsync("user"); var chat = await host.CreateChatAsync(); Key(host, Guid.NewGuid());
+        var requests = (MemoryRequests)host.Services.GetRequiredService<IMessageRequestStore>();
+        requests.FailSuccessfulCompletionOnce = !afterCommit;
+        requests.LoseSuccessfulCompletionAcknowledgementOnce = afterCommit;
+        var path = $"/api/chats/{chat.Id}/messages";
+        using var first = await host.SendAsync(HttpMethod.Post, path, Body);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        using var retry = await host.SendAsync(HttpMethod.Post, path, Body);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.Equal(1, script.Calls);
+        Assert.Contains(host.State.Messages, message => message.Role == ChatMessageRole.Assistant && message.Status == ChatMessageStatus.Completed);
+    }
+
+    [Fact]
+    public async Task MissingReservationAfterWriteFailureIsNotRecreated()
+    {
+        var script = new Script(); await using var host = await Start(script);
+        await host.LoginAsync("user"); var chat = await host.CreateChatAsync(); var key = Guid.NewGuid(); Key(host, key);
+        var requests = (MemoryRequests)host.Services.GetRequiredService<IMessageRequestStore>();
+        requests.RemoveOnSuccessfulCompletion = true;
+        using var first = await host.SendAsync(HttpMethod.Post, $"/api/chats/{chat.Id}/messages", Body);
+        Assert.NotEqual(HttpStatusCode.OK, first.StatusCode);
+        Assert.Null(await requests.FindAsync(Guid.Empty, chat.Id, key, default));
+        Assert.Equal(1, script.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RepeatReturnsSameMessageAndStreamingReplayHasOnlyCompleted(bool stream)
     {
         var script = new Script(); await using var host = await Start(script);
@@ -194,6 +226,9 @@ public sealed class MessageRequestHttpTests
     }
     private sealed class MemoryRequests(State state) : IMessageRequestStore
     {
+        internal bool FailSuccessfulCompletionOnce;
+        internal bool LoseSuccessfulCompletionAcknowledgementOnce;
+        internal bool RemoveOnSuccessfulCompletion;
         private readonly ConcurrentDictionary<(Guid, Guid), ChatMessageRequest> rows = new();
         internal bool Interrupted(Guid chat, Guid key)
         { if (!rows.TryGetValue((chat, key), out var row)) return false; lock (row) return row.Failure == MessageRequestFailure.Interrupted; }
@@ -203,14 +238,32 @@ public sealed class MessageRequestHttpTests
             var row = rows.GetOrAdd((chat, key), candidate);
             return Task.FromResult<MessageRequestReservation?>(new(row, ReferenceEquals(row, candidate)));
         }
+        public Task<ChatMessageRequest?> FindAsync(Guid owner, Guid chat, Guid key, CancellationToken token) =>
+            Task.FromResult(rows.GetValueOrDefault((chat, key)));
         public Task<bool> CompleteAsync(Guid owner, Guid chat, Guid key, long? message, MessageRequestFailure? failure, CancellationToken token)
         {
+            if (message is not null && RemoveOnSuccessfulCompletion)
+            {
+                rows.TryRemove((chat, key), out _);
+                throw new InvalidOperationException("Simulated removed reservation");
+            }
+            if (message is not null && FailSuccessfulCompletionOnce)
+            {
+                FailSuccessfulCompletionOnce = false;
+                throw new InvalidOperationException("Simulated reservation write failure");
+            }
             var row = rows[(chat, key)];
             lock (row)
             {
                 if (row.Status != MessageRequestStatus.Pending) return Task.FromResult(false);
                 row.Status = failure == null ? MessageRequestStatus.Completed : MessageRequestStatus.Failed;
-                row.AssistantMessageId = message; row.Failure = failure; return Task.FromResult(true);
+                row.AssistantMessageId = message; row.Failure = failure;
+                if (message is not null && LoseSuccessfulCompletionAcknowledgementOnce)
+                {
+                    LoseSuccessfulCompletionAcknowledgementOnce = false;
+                    throw new InvalidOperationException("Simulated lost commit acknowledgement");
+                }
+                return Task.FromResult(true);
             }
         }
         public Task<ChatMessage?> FindMessageAsync(Guid owner, Guid chat, long id, CancellationToken token) =>

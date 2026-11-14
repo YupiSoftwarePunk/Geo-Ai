@@ -73,9 +73,12 @@ public sealed class GeologistPilotTests
             await using (var db = isolated.CreateContext()) { db.Chats.AddRange(generalChat, geologyChat); await db.SaveChangesAsync(); }
             var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["OLLAMA_URL"] = Environment.GetEnvironmentVariable("OLLAMA_URL"), ["OLLAMA_MODEL"] = profile.Model,
-                ["OLLAMA_EMBEDDING_MODEL"] = profile.EmbeddingModel, ["OLLAMA_CONTEXT_LENGTH"] = profile.ContextTokens.ToString(),
-                ["OLLAMA_REQUEST_TIMEOUT_SECONDS"] = profile.DeadlineSeconds.ToString(), ["RAG_VERIFY_EVIDENCE_RELEVANCE"] = profile.VerifyEvidenceRelevance ? "true" : "false"
+                ["OLLAMA_URL"] = Environment.GetEnvironmentVariable("OLLAMA_URL"),
+                ["OLLAMA_MODEL"] = profile.Model,
+                ["OLLAMA_EMBEDDING_MODEL"] = profile.EmbeddingModel,
+                ["OLLAMA_CONTEXT_LENGTH"] = profile.ContextTokens.ToString(),
+                ["OLLAMA_REQUEST_TIMEOUT_SECONDS"] = profile.DeadlineSeconds.ToString(),
+                ["RAG_VERIFY_EVIDENCE_RELEVANCE"] = profile.VerifyEvidenceRelevance ? "true" : "false"
             }).Build();
             ProbeGenerator? probe = null;
             await using var host = await Host.StartAsync(configureServices: services =>

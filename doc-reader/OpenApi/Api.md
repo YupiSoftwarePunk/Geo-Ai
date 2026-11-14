@@ -1,6 +1,6 @@
 # HTTP API: зарегистрированные маршруты
 
-84 зарегистрированные операции подключены к бизнес-логике; HTTP-заглушек не осталось. Это не означает завершение всех backend-карточек и проверку настоящих моделей. Backend-карточки BE-01–BE-09 ранее сверены на доступной доске Kaiten. Остальные маршруты конкретизируют функции ТЗ v1.0, §§3–9. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
+На проверенном срезе опубликованы 94 операции контроллеров; зарегистрированных HTTP-заглушек нет. Это не означает завершение всех backend-карточек и проверку настоящих моделей. Данные о прежней сверке карточек являются историческими: актуальная доска в данном аудите недоступна. ТЗ не задаёт готовые URL. OCR, AD, дополнительные специализированные агенты и автоматические действия во внешних системах остаются отдельной очередью.
 
 [Приёмка объектной авторизации BE-06](../../doc-reader.Application/Authorization/ObjectAuthorizationAcceptance.md): проверенные каналы, тесты и разграничение готовой авторизации и будущей функциональности. Готовый фикстурный контракт не подтверждает выполнение операции над реальным ресурсом.
 
@@ -15,7 +15,7 @@
 - JSON-тело: Content-Type: application/json. UUID не пустые; ID сообщений и курсор — строки. head в таблице означает роль department_head.
 - Списки: limit/offset; история сообщений: limit/beforeMessageId. Читайте X-Page-Limit, X-Has-More, X-Next-Offset или X-Next-Cursor.
 - Ошибка: application/problem+json с code и requestId, совпадающим с X-Request-ID. Неизвестный путь — 404/not_found после проверок сессии/CSRF.
-- Оба чата возвращают один полный JSON; streaming/SSE не используется.
+- Обычный чат по умолчанию возвращает полный JSON; при `Accept: application/x-ndjson` он отдаёт поток NDJSON. Агентный чат возвращает JSON. SSE не используется; формат потока описан в [README OpenAPI](README.md#выдача-ответа-чата).
 
 ## Аудит создания и удаления пользователей
 
@@ -83,7 +83,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | POST | `/api/admin/agents/profiles/{profile}` | `{"model":{"model":"local"},"knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}` | 201 черновик AgentConfigurationResponse; profile = general или geologist |
 | GET | `/api/admin/agents/{agentId}` | — | 200 AgentConfigurationResponse |
 | PUT | `/api/admin/agents/{agentId}` | `{"name":"Общий помощник","description":"Тестовый агент","status":"draft","systemInstructions":"Отвечай по разрешённым источникам.","model":{"model":"fixture-model","contextTokens":null,"temperature":null,"maxOutputTokens":null},"knowledgeSourceIds":[],"allowedTools":[],"access":{"userIds":["20000000-0000-0000-0000-000000000001"],"groupIds":[]},"responseFormat":"fixture-format-v1"}` | 200 AgentConfigurationResponse |
-| DELETE | `/api/admin/agents/{agentId}` | — | 204 JSON |
+| DELETE | `/api/admin/agents/{agentId}` | — | 204 без тела |
 | GET | `/api/admin/agents/{agentId}/versions` | — | 200 AgentVersionResponse[] |
 | GET | `/api/admin/agents/{agentId}/versions/{versionId}` | — | 200 AgentVersionResponse |
 | GET | `/api/agents` | — | 200 AgentResponse[], limit/offset |
@@ -98,12 +98,12 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | GET | `/api/agent-chats/{chatId}/messages` | — | 200 ChatMessageResponse[], limit/beforeMessageId |
 | POST | `/api/agent-chats/{chatId}/geological-drafts` | `{"goal":"report","documentIds":["40000000-0000-0000-0000-000000000001"],"includeSamplingAnalysis":false}` | 200 черновик с проверяемыми ссылками; доступ ограничен владельцем диалога и ACL источников |
 | POST | `/api/agent-chats/{chatId}/tools/{toolName}` | `{"confirmed":true,"arguments":{"operation":"add","left":1,"right":2}}` (`toolName=calculator`) | 200 `{"result":3}`; `sampling_analysis` — см. `SamplingAnalysis.md` |
-| POST | `/api/auth/logout` | — | 204 JSON |
+| POST | `/api/auth/logout` | — | 204 без тела |
 | POST | `/api/chats` | `{"title":"Диалог из HTTP-фикстуры"}` | 201 ChatSummaryResponse |
 | GET | `/api/chats` | — | 200 ChatSummaryResponse[] |
 | GET | `/api/chats/{chatId}` | — | 200 ChatDetailResponse |
 | PATCH | `/api/chats/{chatId}` | `{"title":"Новое название"}` | 200 ChatDetailResponse |
-| DELETE | `/api/chats/{chatId}` | — | 204 JSON |
+| DELETE | `/api/chats/{chatId}` | — | 204 без тела |
 | GET | `/api/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
 | POST | `/api/chats/{chatId}/messages` | `{"prompt":"Привет","useDocuments":false,"contextTokens":1024}` | 200 ChatMessageResponse |
 | GET | `/health/live` | — | 200 HealthResponse |
@@ -114,7 +114,7 @@ expectedUserIds, PUT ACL агента/источника/документа/ау
 | POST | `/api/users` | `{"username":"new-user","password":"<password-12-or-more-characters>","role":"user"}` | 201 UserResponse |
 | GET | `/api/users/{userId}/chats` | — | 200 ChatSummaryResponse[] |
 | GET | `/api/users/{userId}/chats/{chatId}/messages` | — | 200 ChatMessageResponse[] |
-| DELETE | `/api/users/{userId}` | — | 204 JSON |
+| DELETE | `/api/users/{userId}` | — | 204 без тела |
 
 Если при `useDocuments=true` поиск по текущим разрешённым версиям не нашёл
 подтверждающих фрагментов, сервер возвращает **200**, а не ошибку зависимости:
@@ -199,7 +199,7 @@ LLM. Пример непустого массива — Fixtures/DTO/current-api
 
 documentLinks перечисляет документы, от которых зависит содержимое/контекст, включая унаследованные зависимости продолжения диалога с useDocuments=false. Это не обещание, что каждый такой документ заново цитировался в текущем ответе. История восстанавливает ссылки по сохранённым MessageDocumentReference и актуально разрешённым метаданным одним запросом на страницу, без чтения исходных файлов. Непроверяемые старые источники и несоответствие сохранённого источника его документам закрывают чтение; при отзыве зависимого документа защищённая история возвращает 403/access_denied. Старый downloadUrl после отзыва — 404/not_found. Ссылка не содержит токена и не предоставляет дополнительных прав.
 
-Скачивается текущий зарегистрированный файл; исторические копии исходников и ссылки на точные страницы этим изменением не создаются. Тексты прежних сообщений не переписываются. Страницы и версии источников не придумываются. Поля documentLinks и sources проверяются сервером; произвольная ссылка внутри текста ответа модели не становится проверенным источником.
+Обычная ссылка скачивания указывает на текущий зарегистрированный файл; сохранённые файловые версии скачиваются отдельным маршрутом, описанным ниже. Тексты прежних сообщений не переписываются. Страницы и версии источников не придумываются. Поля documentLinks и sources проверяются сервером; произвольная ссылка внутри текста ответа модели не становится проверенным источником.
 
 ### Доступные агенты и создание диалога
 
@@ -284,7 +284,7 @@ DELETE — только admin с назначением. Источник без
 | PUT | `/api/admin/documents/{documentId}/access` | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AccessPolicy |
 | PUT | `/api/admin/audit-events/{eventId}/access` | `{"access":{"userIds":[],"groupIds":[]}}` | 200 AccessPolicy |
 
-Четыре команды ACL требуют admin и CSRF, заменяют полный набор назначений и атомарно сохраняют аудит. AccessPolicy ответа: {"userIds":[],"groupIds":[]}; списки дедуплицируются, пустые списки отзывают назначения. Доступ владельца документа сохраняется. Назначение источника разрешает управление, но не чтение его документов. Некорректное тело — 400/validation_failed, отсутствующий объект — 404/not_found, отсутствующий пользователь/группа назначения — 409/conflict. Режим фикстур не влияет на эти команды. Объекты должны уже существовать; их CRUD этим дополнением не реализован.
+Четыре команды ACL требуют admin и CSRF, заменяют полный набор назначений и атомарно сохраняют аудит. AccessPolicy ответа: {"userIds":[],"groupIds":[]}; списки дедуплицируются, пустые списки отзывают назначения. Доступ владельца документа сохраняется. Назначение источника разрешает управление, но не чтение его документов. Некорректное тело — 400/validation_failed, отсутствующий объект — 404/not_found, отсутствующий пользователь/группа назначения — 409/conflict. Режим фикстур не влияет на эти команды. Объекты назначения должны уже существовать; соответствующие операции управления описаны в разделах каталогов.
 
 Изменение контракта: ответы PUT документа /access и события аудита /access теперь содержат только AccessPolicy, вместо прежних фикстурных DocumentAdministrationResponse/AuditEventResponse. Содержимое и метаданные ресурсов не возвращаются как побочный результат выдачи прав. Основной /openapi/v1.json является актуальным контрактом; исторические planned-примеры этих ответов сохранены отдельно.
 
@@ -399,7 +399,7 @@ sourceFileId — UUID зарегистрированного документа,
 задание выбирается только среди текущих назначенных источников документа.
 Наличие метаданных/ACL не разрешает чтение и download: они проверяют отдельные
 права. Изменение ACL и регистрация доступны только системному admin.
-Оставшиеся операции перечислены в таблице заглушек.
+Исторические сведения о заглушках ниже не являются текущим реестром маршрутов; действующий состав публикуется в `/openapi/v1.json`.
 
 ### Включение и отключение документа (BE-08, шаг 6.1)
 

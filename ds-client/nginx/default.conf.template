@@ -53,7 +53,7 @@ server {
 
     # Only the current browser API contract is forwarded. Readiness, metrics,
     # inference APIs, diagnostic routes and future backend endpoints stay private.
-    location ~ ^/backend/(?:api/(?:auth|chats|users)(?:/|$)|query$) {
+    location ~ ^/backend/(?:api/(?:auth|chats|users|agents|agent-chats|documents|jobs|admin/(?:agents|audit-events|departments|document-files|documents|groups|jobs|knowledge-sources|roles|settings|status|users))(?:/|$)|query$) {
         include /etc/nginx/conf.d/snippets/backend-proxy.conf;
     }
     location /backend { return 404; }

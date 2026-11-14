@@ -30,6 +30,7 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
             if (saved.AssistantMessageId is not long id) throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
             return await ReadResultAsync(chatId, id, agent, token);
         }
+        var generatedResult = false;
         try
         {
             var result = await generate(token);
@@ -38,15 +39,40 @@ public sealed class MessageRequestService(IMessageRequestStore requests, IChatSt
                 await requests.CompleteAsync(actor.UserId, chatId, key, null, agent ? MessageRequestFailure.NotFound : MessageRequestFailure.ChatNotFound, token);
                 return null;
             }
-            if (!await requests.CompleteAsync(actor.UserId, chatId, key, result.Id, null, token)) return null;
+            // Once generation has returned, its answer may already be durable. A failure
+            // recording the reservation must not turn it into a generation failure.
+            generatedResult = true;
+            try
+            {
+                if (!await requests.CompleteAsync(actor.UserId, chatId, key, result.Id, null, token)) return null;
+            }
+            catch (Exception) when (!token.IsCancellationRequested)
+            {
+                // The first write might have committed even though its acknowledgement
+                // was lost. Re-read before retrying; never run inference a second time.
+                var current = await requests.FindAsync(actor.UserId, chatId, key, token);
+                if (current is null) return null;
+                if (current.BodyHash != hash)
+                    throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+                if (current.Status == MessageRequestStatus.Pending)
+                {
+                    if (!await requests.CompleteAsync(actor.UserId, chatId, key, result.Id, null, token))
+                        throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+                }
+                else if (current.Status != MessageRequestStatus.Completed || current.AssistantMessageId != result.Id)
+                    throw new MessageRequestException(MessageRequestFailure.ResultUnavailable);
+            }
             return await ReadResultAsync(chatId, result.Id, agent, token);
         }
         catch (Exception exception)
         {
             // Store only a bounded classification, never exception text, prompt or response bodies.
             // On database failure the reservation stays Pending and cannot invoke the model again.
-            try { await requests.CompleteAsync(actor.UserId, chatId, key, null, Classify(exception), CancellationToken.None); }
-            catch (Exception) { }
+            if (!generatedResult)
+            {
+                try { await requests.CompleteAsync(actor.UserId, chatId, key, null, Classify(exception), CancellationToken.None); }
+                catch (Exception) { }
+            }
             throw;
         }
     }

@@ -21,6 +21,6 @@ public static class AgentProfileTemplates
         };
         return new SaveAgentRequest(name, description, AgentStatus.Draft, instructions, model,
             sources.ToArray(), [], access, "Текст с обоснованием, источниками и ограничениями при необходимости.")
-            { RequiresDocumentGrounding = true };
+        { RequiresDocumentGrounding = true };
     }
 }

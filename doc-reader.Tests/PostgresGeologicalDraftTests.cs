@@ -43,8 +43,15 @@ public sealed class PostgresGeologicalDraftTests
         await using (var db = isolated.CreateContext())
             version = await new AgentConfigurationService(new EfAgentConfigurationStore(db)).SaveAsync(owner.Id, null,
                 PostgresAgentConfigurationTests.Request([reader.Id], [], [sourceId]) with { AllowedTools = ["sampling_analysis"] }, "fixture", default);
-        var chat = new Chat { UserId = reader.Id, AgentId = version.AgentId, AgentVersionId = version.Id, Title = "draft",
-            CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        var chat = new Chat
+        {
+            UserId = reader.Id,
+            AgentId = version.AgentId,
+            AgentVersionId = version.Id,
+            Title = "draft",
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow
+        };
         await using (var db = isolated.CreateContext()) { db.Chats.Add(chat); await db.SaveChangesAsync(); }
         using var model = new ConversationContextTests.Model();
         await using var host = await Host.StartAsync(configureServices: services =>
@@ -58,8 +65,18 @@ public sealed class PostgresGeologicalDraftTests
             services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 10));
             services.AddSingleton<IDocumentContentReader>(provider => new DocumentContentReader(provider.GetRequiredService<BackendOptions>() with
             {
-                Extraction = new DocumentExtractionOptions { Csv = new CsvExtractionOptions { MaxBytes = 10000, MaxRows = 20,
-                    MaxColumns = 10, MaxCells = 200, Delimiter = ';', HeaderRow = 1 } }
+                Extraction = new DocumentExtractionOptions
+                {
+                    Csv = new CsvExtractionOptions
+                    {
+                        MaxBytes = 10000,
+                        MaxRows = 20,
+                        MaxColumns = 10,
+                        MaxCells = 200,
+                        Delimiter = ';',
+                        HeaderRow = 1
+                    }
+                }
             }));
             services.AddSingleton(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>(), model, provider.GetRequiredService<IDocumentScopeValidator>()));
             services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());

@@ -46,9 +46,16 @@ public sealed class PostgresSamplingAnalysisTests
         var version = await Configure(null, request);
         var chat = new Chat { UserId = reader.Id, AgentId = version.AgentId, AgentVersionId = version.Id, Title = "samples", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
         var snapshot = JsonSerializer.Serialize(SamplingTableAnalyzerTests.Snapshot());
-        Document Document(Guid id, string path, Guid source) => new() { Id = id, OwnerId = owner.Id, RelativePath = path,
-            ContentHash = SamplingTableAnalyzerTests.Hash, SpreadsheetData = snapshot,
-            Users = [new() { UserId = reader.Id }], KnowledgeSources = [new() { KnowledgeSourceId = source }] };
+        Document Document(Guid id, string path, Guid source) => new()
+        {
+            Id = id,
+            OwnerId = owner.Id,
+            RelativePath = path,
+            ContentHash = SamplingTableAnalyzerTests.Hash,
+            SpreadsheetData = snapshot,
+            Users = [new() { UserId = reader.Id }],
+            KnowledgeSources = [new() { KnowledgeSourceId = source }]
+        };
         var document = Document(SamplingTableAnalyzerTests.DocumentId, "samples.xlsx", sourceId);
         var outside = Document(Guid.NewGuid(), "outside.xlsx", outsideSourceId);
         await using (var database = isolated.CreateContext()) { database.Documents.AddRange(document, outside); database.Chats.Add(chat); await database.SaveChangesAsync(); }
@@ -108,9 +115,15 @@ public sealed class PostgresSamplingAnalysisTests
         var owner = new AppUser { Username = "sampling-owner", NormalizedUsername = "SAMPLING-OWNER", Role = "admin", PasswordHash = "fixture" };
         var reader = new AppUser { Username = "sampling-reader", NormalizedUsername = "SAMPLING-READER", Role = "user", PasswordHash = "fixture" };
         var outsider = new AppUser { Username = "sampling-outsider", NormalizedUsername = "SAMPLING-OUTSIDER", Role = "user", PasswordHash = "fixture" };
-        var document = new Document { Id = SamplingTableAnalyzerTests.DocumentId, OwnerId = owner.Id, RelativePath = "samples.xlsx",
-            ContentHash = SamplingTableAnalyzerTests.Hash, SpreadsheetData = JsonSerializer.Serialize(SamplingTableAnalyzerTests.Snapshot()),
-            Users = [new() { UserId = reader.Id }] };
+        var document = new Document
+        {
+            Id = SamplingTableAnalyzerTests.DocumentId,
+            OwnerId = owner.Id,
+            RelativePath = "samples.xlsx",
+            ContentHash = SamplingTableAnalyzerTests.Hash,
+            SpreadsheetData = JsonSerializer.Serialize(SamplingTableAnalyzerTests.Snapshot()),
+            Users = [new() { UserId = reader.Id }]
+        };
         await using (var database = isolated.CreateContext())
         {
             await database.Database.MigrateAsync(); database.Users.AddRange(owner, reader, outsider); database.Documents.Add(document); await database.SaveChangesAsync();
