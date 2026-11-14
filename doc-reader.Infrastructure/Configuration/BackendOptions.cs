@@ -84,6 +84,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     public DocumentExtractionOptions Extraction { get; init; } = new();
     public InferenceRequestLimits InferenceRequests { get; init; } = InferenceRequestLimits.Default;
     public TimeSpan DocumentWorkerPollInterval { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan? QueueWorkerHeartbeatTimeout { get; init; }
     // Empty disables automatic pruning; no archive retention value is assumed by default.
     public int? DocumentVersionRetentionCount { get; init; }
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
@@ -170,6 +171,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             Extraction = DocumentExtractionOptions.Read(configuration),
             InferenceRequests = InferenceRequestLimits.Read(configuration),
             DocumentWorkerPollInterval = TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "DOCUMENT_WORKER_POLL_SECONDS", 1, 1, int.MaxValue / 1000)),
+            QueueWorkerHeartbeatTimeout = ConfigurationValue.OptionalPositiveInteger(configuration, "QUEUE_WORKER_HEARTBEAT_TIMEOUT_SECONDS") is int heartbeat ? TimeSpan.FromSeconds(heartbeat) : null,
             DocumentVersionRetentionCount = ConfigurationValue.OptionalPositiveInteger(configuration, "DOCUMENT_VERSION_RETENTION_COUNT"),
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",

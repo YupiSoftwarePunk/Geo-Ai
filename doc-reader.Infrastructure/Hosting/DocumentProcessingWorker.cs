@@ -2,13 +2,15 @@ using doc_reader.Application.Contracts;
 using doc_reader.Application.Services;
 using doc_reader.Infrastructure.Configuration;
 using Microsoft.Extensions.Hosting;
+using doc_reader.Infrastructure.Health;
 namespace doc_reader.Infrastructure.Hosting;
 
-public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, BackendOptions options, ILogger<DocumentProcessingWorker> logger) : BackgroundService
+public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, BackendOptions options, ILogger<DocumentProcessingWorker> logger, QueueWorkerState? state = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken token)
     {
         var active = new List<Task<bool>>();
+        state?.Started();
         try
         {
             while (!token.IsCancellationRequested)
@@ -18,6 +20,7 @@ public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, Backen
                     active.RemoveAll(task => task.IsCompleted);
                     await using var scope = scopes.CreateAsyncScope();
                     var settings = await scope.ServiceProvider.GetRequiredService<IRuntimeSettings>().ReadAsync(token);
+                    state?.Progress();
                     var capacity = Math.Min(settings.MaxConcurrentJobs ?? 1, (long)options.InferenceRequests.MaxConcurrentRequests + options.InferenceRequests.QueueCapacity);
                     while (active.Count < capacity) active.Add(RunOne(token));
                     if (active.Count > 0)
@@ -27,12 +30,12 @@ public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, Backen
                     }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
-                catch (Exception error) { logger.LogError("Document worker failed with {ExceptionType}.", error.GetType().Name); }
+                catch (Exception error) { state?.PollFailed(); logger.LogError("Document worker failed with {ExceptionType}.", error.GetType().Name); }
                 await Task.Delay(options.DocumentWorkerPollInterval, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally { await Task.WhenAll(active); }
+        finally { state?.Stopped(); await Task.WhenAll(active); }
     }
     private async Task<bool> RunOne(CancellationToken token)
     {
@@ -49,9 +52,9 @@ public sealed class DocumentProcessingWorker(IServiceScopeFactory scopes, Backen
             try { await scope.ServiceProvider.GetRequiredService<IDocumentCatalogStore>().PruneOneVersionArchiveAsync(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception error) { logger.LogError("Document version retention failed with {ExceptionType}.", error.GetType().Name); }
-            return await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().ProcessNextAsync(token);
+            return await scope.ServiceProvider.GetRequiredService<DocumentProcessingService>().ProcessNextAsync(token, state is null ? null : state.PollSucceeded);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
-        catch (Exception error) { logger.LogError("Document worker failed with {ExceptionType}.", error.GetType().Name); return false; }
+        catch (Exception error) { state?.PollFailed(); logger.LogError("Document worker failed with {ExceptionType}.", error.GetType().Name); return false; }
     }
 }

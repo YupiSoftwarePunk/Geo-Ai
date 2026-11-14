@@ -9,6 +9,7 @@ public static class HealthServiceExtensions
     public static IServiceCollection AddServiceHealth(this IServiceCollection services, HealthProbeOptions probes, BackendOptions? options = null)
     {
         services.AddSingleton(probes);
+        services.AddSingleton<QueueWorkerState>();
         services.AddHttpClient("health-probes", client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false });
         services.AddHttpClient("inference-health-probes", client => client.Timeout = Timeout.InfiniteTimeSpan)
@@ -20,16 +21,20 @@ public static class HealthServiceExtensions
             .AddCheck<PostgresHealthCheck>("postgres", tags: ["ready"], timeout: probes.Timeout)
             .AddCheck<QueueHealthCheck>("queue", tags: ["ready"], timeout: probes.Timeout)
             .Add(new HealthCheckRegistration(probes.InferenceName, provider =>
-                new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.OllamaEndpoint, "inference-health-probes"),
+                options is null
+                    ? new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.OllamaEndpoint, "inference-health-probes")
+                    : new InferenceModelHealthCheck(provider.GetRequiredService<IHttpClientFactory>(),
+                        options.Inference.Provider == InferenceProvider.Ollama ? new Uri(probes.OllamaEndpoint, "show") : new Uri(probes.OllamaEndpoint.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(options.Model.ChatModel)),
+                        options.Model.ChatModel, options.Inference.Provider == InferenceProvider.Ollama),
                 HealthStatus.Unhealthy, ["ready"], probes.Timeout))
             .Add(new HealthCheckRegistration("qdrant", provider =>
                 new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), probes.QdrantEndpoint),
                 HealthStatus.Unhealthy, ["ready"], probes.Timeout));
         foreach (var endpoint in options?.Inference.Provider == InferenceProvider.Ollama ? options.OllamaWorkerEndpoints.Skip(1) : [])
         {
-            var health = new Uri(endpoint, "api/tags");
+            var health = new Uri(endpoint, "api/show");
             services.AddHealthChecks().Add(new HealthCheckRegistration("ollama-worker-" + endpoint.Port, provider =>
-                new HttpDependencyHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), health, "inference-health-probes"),
+                new InferenceModelHealthCheck(provider.GetRequiredService<IHttpClientFactory>(), health, options!.Model.ChatModel, true),
                 HealthStatus.Unhealthy, ["ready"], probes.Timeout));
         }
         return services;

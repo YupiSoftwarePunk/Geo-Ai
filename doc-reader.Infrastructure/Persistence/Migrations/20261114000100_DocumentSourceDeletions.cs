@@ -20,7 +20,7 @@ public sealed class DocumentSourceDeletions : Migration
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM document_source_deletions) THEN
-                RAISE EXCEPTION 'Cannot discard document source deletion history';
+                RAISE EXCEPTION 'Cannot discard document source deletion history' USING ERRCODE = '23514';
             END IF;
         END $$;
         DROP TABLE document_source_deletions;

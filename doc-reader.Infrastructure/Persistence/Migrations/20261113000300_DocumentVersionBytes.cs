@@ -20,7 +20,7 @@ public sealed class DocumentVersionBytes : Migration
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM document_version_bytes) THEN
-                RAISE EXCEPTION 'Cannot discard archived document versions';
+                RAISE EXCEPTION 'Cannot discard archived document versions' USING ERRCODE = '23514';
             END IF;
         END $$;
         DROP TABLE document_version_bytes;

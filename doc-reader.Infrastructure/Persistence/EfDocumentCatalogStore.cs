@@ -45,8 +45,16 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
         return document is null ? null : (await WithJobsAsync([document], token)).Single();
     }
 
-    public async Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token) =>
-        await database.Database.SqlQuery<byte[]>($"SELECT \"Content\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash}").SingleOrDefaultAsync(token);
+    public async Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token)
+    {
+        var limit = await database.Set<SystemSettings>().AsNoTracking().Select(value => value.MaxFileSizeBytes).SingleAsync(token);
+        var sizes = await database.Database.SqlQuery<long>($"SELECT octet_length(\"Content\")::bigint AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash}").ToArrayAsync(token);
+        if (sizes.Length == 0) return null;
+        if (limit.HasValue && sizes.Single() > limit.Value) throw new DocumentTooLargeException();
+        var content = await database.Database.SqlQuery<byte[]>($"SELECT \"Content\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash}").SingleOrDefaultAsync(token);
+        if (limit.HasValue && content is not null && content.LongLength > limit.Value) throw new DocumentTooLargeException();
+        return content;
+    }
 
     public async Task<bool> PruneOneVersionArchiveAsync(CancellationToken token)
     {

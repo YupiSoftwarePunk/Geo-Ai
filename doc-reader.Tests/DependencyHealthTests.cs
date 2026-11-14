@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using doc_reader.Infrastructure.Configuration;
 using doc_reader.Infrastructure.Health;
 using Microsoft.Extensions.Configuration;
@@ -11,6 +12,94 @@ namespace doc_reader.Tests;
 
 public sealed class DependencyHealthTests
 {
+    [Theory]
+    [InlineData(true, 200, HealthStatus.Healthy)]
+    [InlineData(true, 404, HealthStatus.Unhealthy)]
+    [InlineData(false, 200, HealthStatus.Healthy)]
+    [InlineData(false, 404, HealthStatus.Unhealthy)]
+    public async Task ConfiguredModelProbeRequiresTheSpecificModel(bool ollama, int status, HealthStatus expected)
+    {
+        var handler = new StubHandler(async (request, token) =>
+        {
+            Assert.Equal(ollama ? HttpMethod.Post : HttpMethod.Get, request.Method);
+            if (ollama) Assert.Contains("configured-model", await request.Content!.ReadAsStringAsync(token));
+            return new HttpResponseMessage((HttpStatusCode)status);
+        });
+        var check = new InferenceModelHealthCheck(new ClientFactory(handler), new Uri("http://localhost/model"), "configured-model", ollama);
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+        Assert.Equal(expected, result.Status);
+        Assert.Null(result.Exception);
+        Assert.Null(result.Description);
+    }
+
+    [Theory]
+    [InlineData(200, HealthStatus.Healthy)]
+    [InlineData(404, HealthStatus.Unhealthy)]
+    public async Task RegisteredOllamaProbeChecksConfiguredModelInsteadOfRuntimeOnly(int status, HealthStatus expected)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OLLAMA_MODEL"] = "test-model:latest" }).Build();
+        var options = BackendOptions.Read(configuration, Path.GetTempPath());
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddServiceHealth(HealthProbeOptions.FromConfiguration(configuration, options.Endpoints), options);
+        var calls = 0;
+        services.AddHttpClient("inference-health-probes").ConfigurePrimaryHttpMessageHandler(() => new StubHandler(async (request, token) =>
+        {
+            calls++;
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/api/show", request.RequestUri!.AbsolutePath);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.Equal("test-model:latest", body.RootElement.GetProperty("model").GetString());
+            return new HttpResponseMessage((HttpStatusCode)status);
+        }));
+        using var provider = services.BuildServiceProvider();
+        var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(entry => entry.Name == "ollama");
+        Assert.Equal(expected, report.Status);
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData(200, HealthStatus.Healthy)]
+    [InlineData(404, HealthStatus.Unhealthy)]
+    public async Task RegisteredOpenAiProbeChecksConfiguredModelIdentifier(int status, HealthStatus expected)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["INFERENCE_PROVIDER"] = "openai", ["INFERENCE_BASE_URL"] = "http://127.0.0.1:8000/v1/",
+            ["INFERENCE_MODEL"] = "test-model", ["INFERENCE_CONTEXT_LENGTH"] = "4096", ["INFERENCE_REQUEST_TIMEOUT_SECONDS"] = "10"
+        }).Build();
+        var options = BackendOptions.Read(configuration, Path.GetTempPath());
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddServiceHealth(HealthProbeOptions.FromConfiguration(configuration, options.Endpoints), options);
+        services.AddHttpClient("inference-health-probes").ConfigurePrimaryHttpMessageHandler(() => new StubHandler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/v1/models/test-model", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status));
+        }));
+        using var provider = services.BuildServiceProvider();
+        var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(entry => entry.Name == "inference");
+        Assert.Equal(expected, report.Status);
+    }
+
+    [Fact]
+    public void WorkerHeartbeatRequiresProgressAndClearsOnStop()
+    {
+        var state = new QueueWorkerState();
+        Assert.False(state.IsResponsive(TimeSpan.FromMinutes(1)));
+        state.Started();
+        Assert.False(state.IsResponsive(TimeSpan.FromMinutes(1)));
+        state.PollSucceeded();
+        Assert.True(state.IsResponsive(TimeSpan.FromMinutes(1)));
+        Assert.False(state.IsResponsive(TimeSpan.FromTicks(-1)));
+        state.PollFailed(); state.Progress();
+        Assert.False(state.IsResponsive(TimeSpan.FromMinutes(1)));
+        state.PollSucceeded();
+        state.Stopped();
+        Assert.False(state.IsResponsive(TimeSpan.FromMinutes(1)));
+    }
+
     [Theory]
     [InlineData(200, HealthStatus.Healthy)]
     [InlineData(302, HealthStatus.Unhealthy)]

@@ -20,6 +20,21 @@ public sealed class PostgresDocumentFragmentTests
     private const string Previous = "20261027131032_ChatAgentVersionBinding";
 
     [PostgreSqlFact]
+    public async Task DowngradeRejectsLossOfArchivedSourceVersionsWithCheckViolation()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var document = await fixture.RegisterAsync("first.txt", [fixture.SourceId]);
+        await using var database = fixture.Database.CreateContext();
+        var before = await database.Database.SqlQueryRaw<byte[]>("SELECT \"Content\" AS \"Value\" FROM document_version_bytes").SingleAsync();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => database.GetService<IMigrator>().MigrateAsync("20261113000200_DocumentIndexRemovals"));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        var after = await database.Database.SqlQueryRaw<byte[]>("SELECT \"Content\" AS \"Value\" FROM document_version_bytes").SingleAsync();
+        Assert.Equal(before, after);
+        await database.Database.MigrateAsync();
+        Assert.Equal(document.Id, (await database.Documents.AsNoTracking().SingleAsync()).Id);
+    }
+
+    [PostgreSqlFact]
     public async Task MetadataFragmentsAndSourcesPersistAndRepeatedRefreshDoesNotAccumulateDuplicates()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -134,6 +149,8 @@ public sealed class PostgresDocumentFragmentTests
         // Exercise this older migration's own data-loss guard, after explicitly discarding only new test metadata.
         await check.Documents.ExecuteUpdateAsync(update => update.SetProperty(document => document.Extraction, (DocumentExtractionMetadata?)null));
         await check.DocumentFragments.ExecuteUpdateAsync(update => update.SetProperty(fragment => fragment.Origin, (DocumentFragmentOrigin?)null));
+        // Remove only the isolated fixture's newer archive data to reach the older guard.
+        await check.Database.ExecuteSqlRawAsync("DELETE FROM document_version_bytes");
         var error = await Assert.ThrowsAsync<PostgresException>(() => check.GetService<IMigrator>().MigrateAsync(Previous));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(8, (await check.Database.GetAppliedMigrationsAsync()).Count());

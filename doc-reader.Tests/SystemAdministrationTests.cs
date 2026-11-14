@@ -10,6 +10,7 @@ using doc_reader.Infrastructure.Documents;
 using doc_reader.Infrastructure.Health;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Host = doc_reader.Tests.ApiErrorHttpTests.TestHost;
 namespace doc_reader.Tests;
@@ -25,7 +26,13 @@ public sealed class SystemAdministrationTests
     {
         await using var host = await Host.StartAsync(); await host.LoginAsync(role);
         foreach (var path in new[] { "/api/admin/settings", "/api/admin/status" })
-        { using var response = await host.SendAsync(HttpMethod.Get, path); Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode); }
+        {
+            using var response = await host.SendAsync(HttpMethod.Get, path);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("11435", body);
+            Assert.DoesNotContain("SYNTHETIC_SECRET", body);
+        }
         using var write = await host.SendAsync(HttpMethod.Put, "/api/admin/settings", """{"maxFileSizeBytes":null,"modelTimeoutSeconds":null,"maxConcurrentJobs":null}""");
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
     }
@@ -101,6 +108,23 @@ public sealed class SystemAdministrationTests
     {
         var service = new SystemAdministrationService(new StalledCounts(), new ImmediateHealth(), new SystemStatusOptions(TimeSpan.FromMilliseconds(50)));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StatusAsync(Guid.NewGuid(), default).WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task AdministrativeStatusReturns503WhenQueueDiagnosticsStall()
+    {
+        await using var host = await Host.StartAsync(configureServices: services =>
+        {
+            services.AddSingleton<ISystemAdministrationStore>(new StalledCounts());
+            services.AddSingleton<ISystemHealth>(new ImmediateHealth());
+            services.AddSingleton(new SystemStatusOptions(TimeSpan.FromMilliseconds(50)));
+        });
+        await host.LoginAsync("admin");
+        using var response = await host.SendAsync(HttpMethod.Get, "/api/admin/status").WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("11435", body);
+        Assert.DoesNotContain("SYNTHETIC_SECRET", body);
     }
 
     private sealed class StalledCounts : ISystemAdministrationStore

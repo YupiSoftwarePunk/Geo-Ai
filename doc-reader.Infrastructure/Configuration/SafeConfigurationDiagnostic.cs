@@ -79,6 +79,7 @@ public static class SafeConfigurationDiagnostic
         "QDRANT_GRPC_PORT",
         "QDRANT_HOST",
         "QDRANT_HTTP_PORT",
+        "QUEUE_WORKER_HEARTBEAT_TIMEOUT_SECONDS",
         "RAG_CHUNK_OVERLAP",
         "RAG_CHUNK_SIZE",
         "RAG_CONTEXT_BUDGET_TOKENS",

@@ -280,7 +280,7 @@ internal sealed class ApiOperationTransformer(PaginationOptions pagination) : IO
             };
         }
         if (action.ControllerName == "Health")
-            operation.Description = "Проверка не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с healthStatus и results без деталей исключений.";
+            operation.Description = "Проверка возвращает только общий статус и request ID; подробности зависимостей доступны администратору. Она не подтверждает качество генерации или наличие загруженных моделей. При неготовности: 503/dependencies_unavailable с общим healthStatus.";
     }
 
     private void DescribePagination(OpenApiOperation operation, Type pageType)

@@ -18,7 +18,7 @@ public sealed class DocumentIndexRemovals : Migration
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM document_index_removals) THEN
-                RAISE EXCEPTION 'Cannot discard pending index removals';
+                RAISE EXCEPTION 'Cannot discard pending index removals' USING ERRCODE = '23514';
             END IF;
         END $$;
         DROP TABLE document_index_removals;

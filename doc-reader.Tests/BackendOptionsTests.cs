@@ -75,6 +75,8 @@ public sealed class BackendOptionsTests
     [InlineData("RAG_SEARCH_LIMIT", "0")]
     [InlineData("RAG_CONTEXT_BUDGET_TOKENS", "0")]
     [InlineData("DOCUMENT_VERSION_RETENTION_COUNT", "0")]
+    [InlineData("QUEUE_WORKER_HEARTBEAT_TIMEOUT_SECONDS", "0")]
+    [InlineData("QUEUE_WORKER_HEARTBEAT_TIMEOUT_SECONDS", "invalid")]
     [InlineData("DOCUMENT_VERSION_RETENTION_COUNT", "invalid")]
     [InlineData("RAG_CONTEXT_BUDGET_TOKENS", "SYNTHETIC_SECRET")]
     [InlineData("CHAT_HISTORY_MESSAGES", "0")]

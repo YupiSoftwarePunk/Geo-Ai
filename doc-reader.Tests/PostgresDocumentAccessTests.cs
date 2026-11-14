@@ -197,6 +197,9 @@ public sealed class PostgresDocumentAccessTests
         // Exercise the older ACL migration's guard, not BE-11's independent metadata guard.
         await database.Documents.ExecuteUpdateAsync(update => update.SetProperty(row => row.Extraction, (DocumentExtractionMetadata?)null));
         await database.DocumentFragments.ExecuteUpdateAsync(update => update.SetProperty(row => row.Origin, (DocumentFragmentOrigin?)null));
+        // This isolated fixture intentionally exercises the older ACL guard, not the
+        // newer independent guard that protects retained source-version bytes.
+        await database.Database.ExecuteSqlRawAsync("DELETE FROM document_version_bytes");
         var error = await Assert.ThrowsAsync<PostgresException>(() => database.GetService<IMigrator>()
             .MigrateAsync("20261027105519_SpecificationRolesAndAccess"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);

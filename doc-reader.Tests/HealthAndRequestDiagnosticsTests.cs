@@ -55,7 +55,10 @@ public sealed class HealthAndRequestDiagnosticsTests
         var body = await response.Content.ReadAsStringAsync();
         Assert.Equal(code, (int)response.StatusCode);
         Assert.DoesNotContain("SYNTHETIC_SECRET", body);
+        Assert.DoesNotContain("11435", body);
+        Assert.DoesNotContain("internal-model", body);
         using var json = JsonDocument.Parse(body);
+        Assert.False(json.RootElement.TryGetProperty("results", out _));
         Assert.Equal(status.ToString(), json.RootElement.GetProperty(code == 200 ? "status" : "healthStatus").GetString());
         if (code == 503)
         {
@@ -75,6 +78,8 @@ public sealed class HealthAndRequestDiagnosticsTests
         using var response = await client.GetAsync("/health/live");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(0, app.Services.GetRequiredService<ProbeCounter>().Calls);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.False(json.RootElement.TryGetProperty("results", out _));
     }
 
     [Theory]
@@ -143,7 +148,7 @@ public sealed class HealthAndRequestDiagnosticsTests
         builder.Services.AddSingleton<ProbeCounter>();
         builder.Services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
-            .Add(new HealthCheckRegistration("dependency", provider => new ControlledCheck(provider.GetRequiredService<ProbeCounter>(), status), null, ["ready"]));
+            .Add(new HealthCheckRegistration("internal-model-11435", provider => new ControlledCheck(provider.GetRequiredService<ProbeCounter>(), status), null, ["ready"]));
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddRateLimiter(options =>

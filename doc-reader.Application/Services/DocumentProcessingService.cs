@@ -35,9 +35,10 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
             return true;
         }, token);
 
-    public async Task<bool> ProcessNextAsync(CancellationToken token)
+    public async Task<bool> ProcessNextAsync(CancellationToken token, Action? onQueuePolled = null)
     {
         var claim = await jobs.ClaimNextAsync(token);
+        onQueuePolled?.Invoke();
         if (claim is null) return false;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         if (claim.DeadlineAtUtc.HasValue) deadline.CancelAfter(TimeSpan.FromTicks(Math.Max(0, (claim.DeadlineAtUtc.Value - DateTime.UtcNow).Ticks)));

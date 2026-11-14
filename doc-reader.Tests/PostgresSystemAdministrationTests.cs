@@ -26,13 +26,85 @@ namespace doc_reader.Tests;
 public sealed class PostgresSystemAdministrationTests
 {
     [PostgreSqlFact]
+    public async Task OrdinaryUserCannotReadOrChangePersistedLimits()
+    {
+        await using var f = await Fixture.Start();
+        using (var saved = await f.Save(4, 10, 2)) Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        long revision;
+        await using (var db = f.Database.CreateContext())
+        {
+            revision = (await db.Set<SystemSettings>().SingleAsync()).Revision;
+            var user = new AppUser { Username = "limits-user", NormalizedUsername = "LIMITS-USER", Role = "user" };
+            user.PasswordHash = new UserPasswordHasher().Hash(user, "limits-test-password");
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+        }
+        using (var login = await f.Host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"limits-user","password":"limits-test-password"}"""))
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        foreach (var path in new[] { "/api/admin/settings", "/api/admin/status" })
+        {
+            using var denied = await f.Host.SendAsync(HttpMethod.Get, path);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            var body = await denied.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("limits-test-password", body);
+            Assert.DoesNotContain("127.0.0.1", body);
+        }
+        using (var denied = await f.Save(5, 20, 3)) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await using var check = f.Database.CreateContext();
+        var current = await check.Set<SystemSettings>().SingleAsync();
+        Assert.Equal(revision, current.Revision);
+        Assert.Equal(4, current.MaxFileSizeBytes);
+        Assert.Equal(10, current.ModelTimeoutSeconds);
+        Assert.Equal(2, current.MaxConcurrentJobs);
+        Assert.Single(await check.AuditEvents.Where(item => item.Action == "system_settings.updated").ToArrayAsync());
+    }
+
+    [PostgreSqlFact]
     public async Task QueueReadinessChecksThePersistentQueueTable()
     {
         await using var f = await Fixture.Start();
         await using var db = f.Database.CreateContext();
-        var check = new doc_reader.Infrastructure.Health.QueueHealthCheck(db);
+        var state = new doc_reader.Infrastructure.Health.QueueWorkerState();
+        var probes = new doc_reader.Infrastructure.Health.HealthProbeOptions(new Uri("http://localhost"), new Uri("http://localhost"), TimeSpan.FromSeconds(2));
+        var check = new doc_reader.Infrastructure.Health.QueueHealthCheck(db, state, f.Options, probes);
+        Assert.Equal(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy,
+            (await check.CheckHealthAsync(new Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext())).Status);
+        state.Started(); state.PollSucceeded();
         var result = await check.CheckHealthAsync(new Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext());
         Assert.Equal(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy, result.Status);
+        state.Stopped();
+        Assert.Equal(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy,
+            (await check.CheckHealthAsync(new Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext())).Status);
+    }
+
+    [PostgreSqlFact]
+    public async Task QueueWorkerHeartbeatTracksActualWorkerLifecycle()
+    {
+        await using var f = await Fixture.Start();
+        var state = new doc_reader.Infrastructure.Health.QueueWorkerState();
+        using var worker = new DocumentProcessingWorker(f.Host.Services.GetRequiredService<IServiceScopeFactory>(), f.Options,
+            NullLogger<DocumentProcessingWorker>.Instance, state);
+        await worker.StartAsync(default);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (!state.IsResponsive(TimeSpan.FromSeconds(10))) await Task.Delay(25, timeout.Token);
+            await using var db = f.Database.CreateContext();
+            var probes = new doc_reader.Infrastructure.Health.HealthProbeOptions(new Uri("http://localhost"), new Uri("http://localhost"), TimeSpan.FromSeconds(2));
+            var check = new doc_reader.Infrastructure.Health.QueueHealthCheck(db, state, f.Options, probes);
+            Assert.Equal(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy,
+                (await check.CheckHealthAsync(new Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext()).WaitAsync(timeout.Token)).Status);
+            Guid jobId;
+            await using (var scope = f.Host.Services.CreateAsyncScope())
+                jobId = (await scope.ServiceProvider.GetRequiredService<IProcessingJobStore>()
+                    .EnqueueAsync(f.Admin.Id, f.Docs[0].Id, f.Source.Id, null, "heartbeat-job", timeout.Token)).Id;
+            ((IndexProbe)f.Host.Services.GetRequiredService<IDocumentIndex>()).Release.TrySetResult();
+            while (!await db.ProcessingJobs.AsNoTracking().AnyAsync(job => job.Id == jobId && job.Status == ProcessingJobState.Succeeded, timeout.Token))
+                await Task.Delay(25, timeout.Token);
+            Assert.True(state.IsResponsive(TimeSpan.FromSeconds(10)));
+        }
+        finally { await worker.StopAsync(default); }
+        Assert.False(state.IsResponsive(TimeSpan.FromSeconds(10)));
     }
 
     [PostgreSqlFact]
@@ -43,6 +115,17 @@ public sealed class PostgresSystemAdministrationTests
         await using (var scope = f.Host.Services.CreateAsyncScope()) Assert.Equal(new SystemSettingsResponse(4, 10, 2), await scope.ServiceProvider.GetRequiredService<IRuntimeSettings>().ReadAsync(default));
         using var tooLarge = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download");
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
+        var archivedRoute = $"/api/documents/{f.Docs[0].Id}/versions/{f.Docs[0].ContentHash}/download";
+        using (var tooLargeArchive = await f.Host.SendAsync(HttpMethod.Get, archivedRoute))
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLargeArchive.StatusCode);
+        foreach (var invalid in new[] { (Size: (long?)0, Timeout: (int?)10, Jobs: (int?)2), (Size: (long?)4, Timeout: (int?)0, Jobs: (int?)2),
+            (Size: (long?)4, Timeout: (int?)int.MaxValue, Jobs: (int?)2), (Size: (long?)4, Timeout: (int?)10, Jobs: (int?)0) })
+        {
+            using var rejected = await f.Save(invalid.Size, invalid.Timeout, invalid.Jobs);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            using var settings = await f.Host.SendAsync(HttpMethod.Get, "/api/admin/settings");
+            Assert.Equal(new SystemSettingsResponse(4, 10, 2), await settings.Content.ReadFromJsonAsync<SystemSettingsResponse>());
+        }
         using var noOp = await f.Save(4, 10, 2); Assert.Equal(HttpStatusCode.OK, noOp.StatusCode);
         await using (var db = f.Database.CreateContext())
         {
@@ -54,6 +137,11 @@ public sealed class PostgresSystemAdministrationTests
         }
         using var clear = await f.Save(null, null, null); Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
         using var download = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download"); Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        using (var archive = await f.Host.SendAsync(HttpMethod.Get, archivedRoute))
+        {
+            Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+            Assert.Equal("DOCUMENT_CONTENT", await archive.Content.ReadAsStringAsync());
+        }
         await using var second = await Fixture.StartHost(f.Database);
         using var login = await second.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"settings-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         using var get = await second.SendAsync(HttpMethod.Get, "/api/admin/settings");

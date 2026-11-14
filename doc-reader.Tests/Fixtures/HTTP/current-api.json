@@ -53,12 +53,7 @@
         },
         "body": {
           "status": "Healthy",
-          "requestId": "fixture-health-live",
-          "results": {
-            "self": {
-              "status": "Healthy"
-            }
-          }
+          "requestId": "fixture-health-live"
         }
       }
     },
@@ -83,18 +78,7 @@
         },
         "body": {
           "status": "Healthy",
-          "requestId": "fixture-health-ready",
-          "results": {
-            "postgres": {
-              "status": "Healthy"
-            },
-            "ollama": {
-              "status": "Healthy"
-            },
-            "qdrant": {
-              "status": "Healthy"
-            }
-          }
+          "requestId": "fixture-health-ready"
         }
       }
     },
@@ -3815,18 +3799,7 @@
           "status": 503,
           "code": "dependencies_unavailable",
           "requestId": "fixture-health-dependencies-unavailable",
-          "healthStatus": "Unhealthy",
-          "results": {
-            "postgres": {
-              "status": "Healthy"
-            },
-            "ollama": {
-              "status": "Unhealthy"
-            },
-            "qdrant": {
-              "status": "Unhealthy"
-            }
-          }
+          "healthStatus": "Unhealthy"
         }
       }
     },
