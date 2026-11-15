@@ -61,14 +61,14 @@ public sealed class PostgresSamplingAnalysisTests
         await using (var database = isolated.CreateContext()) { database.Documents.AddRange(document, outside); database.Chats.Add(chat); await database.SaveChangesAsync(); }
         await using var host = await Host.StartAsync(configureServices: services =>
         {
-            services.AddSingleton(TestPromptLimits.Default);
+            services.AddSingleton(TestPromptLimits.AgentModels);
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>();
             services.AddScoped<IAgentMessageStore, EfAgentMessageStore>(); services.AddScoped<ISamplingContextStore, EfSamplingContextStore>(); services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>();
             services.AddSingleton<IAgentAnswerGenerator>(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>(),
                 new ConversationContextTests.Model { ResponseOverride = "untrusted model text 999" }, provider.GetRequiredService<IDocumentScopeValidator>()));
-            services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 3));
+            services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 3, 100000));
         });
         using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"sampling-user","password":"SYNTHETIC_SAMPLING_PASSWORD"}"""))
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -131,18 +131,21 @@ public sealed class PostgresSamplingAnalysisTests
         }
         await using (var database = isolated.CreateContext())
         {
-            var service = new SamplingAnalysisService(new EfDocumentCatalogStore(database), 3);
+            var service = new SamplingAnalysisService(new EfDocumentCatalogStore(database), 3, 100000);
             var result = await service.AnalyzeAsync(reader.Id, SamplingTableAnalyzerTests.Request(), default);
             Assert.Equal(7m, result.Comparison!.Difference);
             Assert.Equal(document.Id, result.Comparison.FirstCell.DocumentId);
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => service.AnalyzeAsync(outsider.Id, SamplingTableAnalyzerTests.Request(), default));
             await Assert.ThrowsAsync<ArgumentException>(() => service.AnalyzeAsync(reader.Id, SamplingTableAnalyzerTests.Request() with { ContentHash = new string('b', 64) }, default));
             await Assert.ThrowsAsync<ArgumentException>(() => service.AnalyzeAsync(reader.Id, SamplingTableAnalyzerTests.Request() with { MaxRows = 4 }, default));
+            var bounded = new SamplingAnalysisService(new EfDocumentCatalogStore(database), 3, 1);
+            await Assert.ThrowsAsync<DocumentTooLargeException>(() => bounded.AnalyzeAsync(reader.Id, SamplingTableAnalyzerTests.Request(), default));
+            await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => bounded.AnalyzeAsync(outsider.Id, SamplingTableAnalyzerTests.Request(), default));
         }
         await using (var database = isolated.CreateContext())
             await database.DocumentUserAccess.Where(item => item.DocumentId == document.Id && item.UserId == reader.Id).ExecuteDeleteAsync();
         await using (var database = isolated.CreateContext())
-            await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => new SamplingAnalysisService(new EfDocumentCatalogStore(database), 3)
+            await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => new SamplingAnalysisService(new EfDocumentCatalogStore(database), 3, 100000)
                 .AnalyzeAsync(reader.Id, SamplingTableAnalyzerTests.Request(), default));
     }
 }

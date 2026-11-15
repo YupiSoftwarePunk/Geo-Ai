@@ -5,13 +5,14 @@ using System.Text.Json;
 using doc_reader.Application.Contracts;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Models;
+using doc_reader.Application.Options;
 
 namespace doc_reader.Application.Services;
 
 public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, IAgentDocumentLibrary documents,
     IGenerationAccessValidator access, ICurrentUser user, IGeologicalDraftInspector inspector, GeologicalDraftLimits limits,
     ISamplingContextStore samplingContexts, IToolAccessValidator tools, SamplingAnalysisService sampling,
-    IGeologicalDraftSummarizer summarizer)
+    IGeologicalDraftSummarizer summarizer, PromptInputLimits? inputLimits = null)
 {
     private const string Missing = "[ДАННЫЕ ОТСУТСТВУЮТ — ТРЕБУЕТСЯ ДОПОЛНИТЕЛЬНЫЙ ИСТОЧНИК]";
     private const string Review = "[ТРЕБУЕТ ПРОВЕРКИ СПЕЦИАЛИСТОМ]";
@@ -43,7 +44,10 @@ public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, 
         if (conversation is null) return null;
         var version = conversation.Version;
         await access.ValidateAgentAsync(user.UserId, user.SessionId, chatId, version.Id, token);
-        var corpus = await documents.LoadAsync(version.Id, token);
+        if (request.Goal == "summary")
+            inputLimits?.Validate("", version.ContextTokens, version.MaxOutputTokens);
+        var corpus = await documents.LoadSelectedAsync(version.Id, request.DocumentIds, limits.MaxFragments.Value,
+            limits.MaxCharacters.Value, token);
         var selected = corpus.Where(document => document.DocumentId is Guid id && request.DocumentIds.Contains(id))
             .Select(document => document with { RequireExtractionKey = true }).ToArray();
         if (selected.Length != request.DocumentIds.Count) throw new ResourceAccessDeniedException();

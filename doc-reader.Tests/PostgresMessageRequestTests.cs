@@ -118,7 +118,7 @@ public sealed class PostgresMessageRequestTests
         {
             var host = await Host.StartAsync(configureServices: services =>
             {
-            services.AddSingleton(TestPromptLimits.Default);
+            services.AddSingleton(TestPromptLimits.AgentModels);
                 services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
                 services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>(); services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
                 services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();

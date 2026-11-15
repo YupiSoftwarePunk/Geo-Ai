@@ -35,7 +35,17 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
                 throw new DocumentOcrRequiredException();
             if (!extraction.CanIndex && extraction.Outcome != ExtractionOutcome.Empty) throw new DocumentExtractionException(extraction);
             var text = string.Join("\n", extraction.Segments.Select(segment => segment.Text));
-            var spreadsheetData = extraction.Spreadsheet is null ? null : JsonSerializer.Serialize(extraction.Spreadsheet);
+            string? spreadsheetData = null;
+            if (extraction.Spreadsheet is not null)
+            {
+                try
+                {
+                    using var output = new SpreadsheetSnapshotBuffer(options.Extraction.MaxSpreadsheetSnapshotBytes);
+                    await JsonSerializer.SerializeAsync(output, extraction.Spreadsheet, cancellationToken: token);
+                    spreadsheetData = Encoding.UTF8.GetString(output.GetBuffer(), 0, checked((int)output.Length));
+                }
+                catch (ExtractionLimitExceededException) { throw LimitExceeded(); }
+            }
             var extractionKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                 hash + "\0catalog-fragments-v2\0" + extraction.ExtractorVersion + "\0" + options.Rag.ChunkSize.ToString(System.Globalization.CultureInfo.InvariantCulture) +
                 "\0" + options.Rag.Overlap.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0" +
@@ -48,15 +58,22 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
                 var table = segment.Table;
                 var origin = new DocumentFragmentOrigin(segment.Ordinal, segment.Kind.ToString(), segment.SectionPath.ToArray(), segment.HeadingLevel,
                     table is null ? null : new(table.TableId, table.Sheet, table.StartRow, table.EndRow, table.StartColumn, table.EndColumn));
-                fragments.AddRange(DocumentTextSplitter.Split(segment.Text, options.Rag.ChunkSize, options.Rag.Overlap, token,
-                        preserveEdgeTabs: segment.Kind == ExtractionSegmentKind.Table)
-                    .Select(chunk => new DocumentFragmentSnapshot(chunk, segment.Page,
-                        segment.SectionPath.Count == 0 ? null : string.Join(" / ", segment.SectionPath), origin)));
+                var section = segment.SectionPath.Count == 0 ? null : string.Join(" / ", segment.SectionPath);
+                foreach (var chunk in DocumentTextSplitter.Enumerate(segment.Text, options.Rag.ChunkSize, options.Rag.Overlap, token,
+                    preserveEdgeTabs: segment.Kind == ExtractionSegmentKind.Table))
+                {
+                    if (options.Extraction.MaxFragments is int maxFragments && fragments.Count >= maxFragments)
+                        throw LimitExceeded();
+                    fragments.Add(new(chunk, segment.Page, section, origin));
+                }
             }
             var metadata = new DocumentExtractionMetadata(extraction.ExtractorVersion, extraction.Outcome.ToString(),
                 extraction.Warnings.Select(warning => new DocumentExtractionDiagnostic(warning.Code.ToString(), warning.SegmentOrdinal, warning.Page)).ToArray(),
                 extraction.Errors.Select(error => new DocumentExtractionDiagnostic(error.Code.ToString(), error.SegmentOrdinal)).ToArray());
             return new(text, hash, source.FileName, source.MediaType, bytes.LongLength, modified, extractionKey, fragments, metadata, spreadsheetData) { OriginalBytes = bytes };
+
+            DocumentExtractionException LimitExceeded() => new(new(source, extraction.ExtractorVersion, [],
+                errors: [new(ExtractionErrorCode.LimitExceeded)]));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
@@ -65,6 +82,26 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
         catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentFileChangedException && exception is not DocumentTooLargeException && exception is not FeatureNotConfiguredException && exception is not DocumentExtractionException && exception is not DocumentOcrRequiredException)
         {
             throw new InvalidOperationException("The registered document could not be read. Check the document storage and format.");
+        }
+    }
+
+    private sealed class SpreadsheetSnapshotBuffer(int? maxBytes) : MemoryStream
+    {
+        private void Check(int count)
+        {
+            if (maxBytes.HasValue && count > maxBytes.Value - Length) throw new ExtractionLimitExceededException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Check(count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Check(buffer.Length);
+            return base.WriteAsync(buffer, cancellationToken);
         }
     }
 

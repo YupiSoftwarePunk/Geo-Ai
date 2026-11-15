@@ -20,6 +20,14 @@ public sealed class EfAgentDocumentStore(ChatDbContext database) : IAgentDocumen
     public async Task<IReadOnlyList<Document>> ReadableAsync(Guid userId, Guid versionId, CancellationToken token) =>
         await Allowed(userId, versionId).Include(document => document.Users).Include(document => document.Groups)
             .Include(document => document.KnowledgeSources).AsSplitQuery().OrderBy(document => document.Id).ToArrayAsync(token);
+    public async Task<IReadOnlyList<Document>> ReadSelectedAsync(Guid userId, Guid versionId, IReadOnlyCollection<Guid> ids, CancellationToken token) =>
+        await Allowed(userId, versionId).Where(document => ids.Contains(document.Id)).OrderBy(document => document.Id)
+            .Select(document => new Document
+            {
+                Id = document.Id, RelativePath = document.RelativePath, ContentHash = document.ContentHash,
+                ExtractionKey = document.ExtractionKey, AccessVersion = document.AccessVersion,
+                ModifiedAtUtc = document.ModifiedAtUtc, VersionFamilyId = document.VersionFamilyId
+            }).ToArrayAsync(token);
     public async Task EnsureReadableAsync(Guid userId, Guid versionId, IReadOnlyCollection<Guid> ids, CancellationToken token)
     {
         var unique = ids.Distinct().ToArray();

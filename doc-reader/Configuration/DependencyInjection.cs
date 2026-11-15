@@ -38,6 +38,8 @@ public static class DependencyInjection
         builder.Services.AddInfrastructure(connectionString, backendOptions, healthProbes);
         builder.Services.AddSingleton(new ChatHistoryOptions(backendOptions.Rag.HistoryMessages));
         builder.Services.AddSingleton(new PromptInputLimits(backendOptions.Model.ContextLength, backendOptions.Model.MaxOutputTokens, backendOptions.Model.ContextOverheadTokens));
+        if ((long)backendOptions.Model.ContextLength - backendOptions.Model.MaxOutputTokens - backendOptions.Model.ContextOverheadTokens <= 0)
+            throw new ApplicationConfigurationException("INFERENCE_MAX_OUTPUT_TOKENS and INFERENCE_CONTEXT_OVERHEAD_TOKENS must leave room for input.");
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
         builder.Services.AddScoped<QueryService>();
         builder.Services.AddScoped<ChatService>();
@@ -81,6 +83,8 @@ public static class DependencyInjection
             return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) && value > 0
                 ? value : throw new ApplicationConfigurationException($"{key} must be a positive integer.");
         }
+        if (OptionalPositiveLimit(builder.Configuration, "HTTP_MAX_REQUEST_BODY_BYTES") is int requestBytes)
+            builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = requestBytes);
         builder.Services.AddSingleton(new ChatExportLimits(
             OptionalPositiveLimit(builder.Configuration, "CHAT_EXPORT_MAX_MESSAGES"),
             OptionalPositiveLimit(builder.Configuration, "CHAT_EXPORT_MAX_UTF8_BYTES")));
@@ -95,7 +99,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<ProcessingJobService>();
         builder.Services.AddScoped<DocumentCatalogService>();
         var samplingRowLimit = OptionalPositiveLimit(builder.Configuration, "SAMPLING_ANALYSIS_MAX_ROWS");
-        builder.Services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), samplingRowLimit));
+        var samplingSnapshotLimit = OptionalPositiveLimit(builder.Configuration, "SAMPLING_ANALYSIS_MAX_SNAPSHOT_CHARACTERS");
+        builder.Services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), samplingRowLimit, samplingSnapshotLimit));
         builder.Services.AddScoped(provider => new ToolCatalog(provider.GetRequiredService<SamplingAnalysisService>(),
             provider.GetRequiredService<IAgentMessageStore>(), provider.GetRequiredService<IAgentDocumentStore>()));
         builder.Services.AddScoped<DocumentDownloadService>();

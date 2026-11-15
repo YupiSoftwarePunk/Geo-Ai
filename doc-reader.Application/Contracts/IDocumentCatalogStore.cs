@@ -9,6 +9,8 @@ public interface IDocumentCatalogStore
     Task<IReadOnlyList<Document>> ReadReferenceDocumentsAsync(Guid userId, IReadOnlyCollection<Guid> documentIds, CancellationToken token);
     Task<IReadOnlyList<DocumentCatalogEntry>> ListReadableAsync(Guid userId, int offset, int limit, CancellationToken token);
     Task<DocumentCatalogEntry?> FindReadableAsync(Guid userId, Guid documentId, CancellationToken token);
+    Task<Document?> ReadSamplingSnapshotAsync(Guid userId, Guid documentId, int maxCharacters, CancellationToken token) =>
+        throw new doc_reader.Application.Exceptions.FeatureNotConfiguredException();
     Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token) =>
         throw new NotSupportedException("Document version download is not configured.");
     Task<bool> PruneOneVersionArchiveAsync(CancellationToken token) => Task.FromResult(false);
@@ -24,6 +26,8 @@ public interface IDocumentCatalogStore
     Task RefreshAsync(Guid actorId, Guid documentId, DocumentContentSnapshot content, string requestId, CancellationToken token);
     Task<DocumentCatalogEntry> ReplaceSourcesAsync(Guid actorId, Guid documentId, IReadOnlyCollection<Guid> sourceIds, string requestId, CancellationToken token);
     Task<IReadOnlyList<DocumentFragment>> ReadFragmentsAsync(Guid userId, Guid documentId, CancellationToken token);
+    Task<IReadOnlyList<DocumentFragment>> ReadFragmentsBoundedAsync(Guid userId, Guid documentId, int maxFragments,
+        int maxCharacters, CancellationToken token) => throw new doc_reader.Application.Exceptions.FeatureNotConfiguredException();
     Task SetOwnerAsync(Guid actorId, Guid documentId, Guid ownerId, string requestId, CancellationToken token);
     Task SetVersionFamilyAsync(Guid actorId, Guid documentId, Guid? familyId, string requestId, CancellationToken token) =>
         throw new NotSupportedException();

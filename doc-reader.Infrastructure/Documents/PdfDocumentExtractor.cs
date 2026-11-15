@@ -8,11 +8,13 @@ internal static class PdfDocumentExtractor
 {
     internal const string Version = "pdf-text-v2";
 
-    internal static DocumentExtractionResult Extract(ExtractionSource source, ReadOnlyMemory<byte> bytes, CancellationToken token, int? maxCharacters = null, int? maxSegments = null, int? maxStackDepth = null)
+    internal static DocumentExtractionResult Extract(ExtractionSource source, ReadOnlyMemory<byte> bytes, CancellationToken token,
+        int? maxCharacters = null, int? maxSegments = null, int? maxStackDepth = null, int? maxPages = null)
     {
         var parsing = new ParsingOptions();
         if (maxStackDepth.HasValue) parsing.MaxStackDepth = maxStackDepth.Value;
         using var pdf = PdfDocument.Open(bytes, parsing);
+        if (maxPages.HasValue && pdf.NumberOfPages > maxPages.Value) throw new ExtractionLimitExceededException();
         var segments = new List<ExtractionSegment>();
         var warnings = new List<ExtractionWarning>();
         long characters = 0;

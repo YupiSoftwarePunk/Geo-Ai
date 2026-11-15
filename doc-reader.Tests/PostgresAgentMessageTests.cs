@@ -135,7 +135,7 @@ public sealed class PostgresAgentMessageTests
         await using (var database = isolated.CreateContext()) { database.Chats.Add(chat); await database.SaveChangesAsync(); }
         await using var host = await Host.StartAsync(configureServices: services =>
         {
-            services.AddSingleton(TestPromptLimits.Default);
+            services.AddSingleton(TestPromptLimits.AgentModels);
             services.AddScoped(_ => isolated.CreateContext());
             services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>();
@@ -226,7 +226,7 @@ public sealed class PostgresAgentMessageTests
         using var logs = new LogCapture();
         await using var host = await Host.StartAsync(configureServices: services =>
         {
-            services.AddSingleton(TestPromptLimits.Default);
+            services.AddSingleton(TestPromptLimits.AgentModels);
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IChatStore, EfChatStore>();
             services.AddScoped<IAgentChatStore, EfAgentChatStore>(); services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();

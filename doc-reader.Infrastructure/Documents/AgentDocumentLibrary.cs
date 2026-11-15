@@ -5,7 +5,8 @@ using doc_reader.Domain.Entities;
 
 namespace doc_reader.Infrastructure.Documents;
 
-public sealed class AgentDocumentLibrary(IAgentDocumentStore store, IDocumentContentReader reader, IDocumentLibrary library, ICurrentUser currentUser, IDocumentCatalogStore catalog) : IAgentDocumentLibrary
+public sealed class AgentDocumentLibrary(IAgentDocumentStore store, IDocumentContentReader reader, IDocumentLibrary library,
+    ICurrentUser currentUser, IDocumentCatalogStore catalog, IDocumentFileReader files) : IAgentDocumentLibrary
 {
     public async Task<IReadOnlyList<SourceDocument>> LoadAsync(Guid versionId, CancellationToken token)
     {
@@ -18,6 +19,30 @@ public sealed class AgentDocumentLibrary(IAgentDocumentStore store, IDocumentCon
             await ValidateAsync(versionId, [metadata], token);
             var document = await SourceDocumentReader.ReadAsync(row, currentUser.UserId, catalog, reader, token);
             if (document is not null) result.Add(document);
+        }
+        await ValidateAsync(versionId, result, token);
+        return result;
+    }
+
+    public async Task<IReadOnlyList<SourceDocument>> LoadSelectedAsync(Guid versionId, IReadOnlyCollection<Guid> ids,
+        int maxFragments, int maxCharacters, CancellationToken token)
+    {
+        var rows = await store.ReadSelectedAsync(currentUser.UserId, versionId, ids, token);
+        if (rows.Count != ids.Count) throw new ResourceAccessDeniedException();
+        var result = new List<SourceDocument>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (row.ExtractionKey is null) throw new ResourceAccessDeniedException();
+            var fragments = await catalog.ReadFragmentsBoundedAsync(currentUser.UserId, row.Id, maxFragments, maxCharacters, token);
+            if (fragments.Count == 0) throw new ResourceAccessDeniedException();
+            if (await files.ReadHashAsync(row.RelativePath, token) != row.ContentHash) throw new ResourceAccessDeniedException();
+            maxFragments -= fragments.Count;
+            foreach (var fragment in fragments) maxCharacters -= fragment.Text.Length;
+            var source = new SourceDocument(row.RelativePath, "", row.Id, row.ContentHash, row.AccessVersion,
+                currentUser.UserId, fragments.Select(fragment => new SourceFragment(fragment.Text, fragment.Ordinal,
+                    fragment.Id, fragment.Page, fragment.Section, fragment.Origin)).ToArray(),
+                row.ExtractionKey, row.ModifiedAtUtc, RequireExtractionKey: true, VersionFamilyId: row.VersionFamilyId);
+            result.Add(source);
         }
         await ValidateAsync(versionId, result, token);
         return result;

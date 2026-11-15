@@ -24,7 +24,8 @@ internal static class DocumentLoader
     public static IReadOnlyList<string> GetSupportedExtensions() =>
         SupportedExtensions.OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase).ToArray();
 
-    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null, int? maxCharacters = null)
+    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token,
+        long? maxCharactersInPart = null, int? maxCharacters = null, int? maxRtfDepth = null)
     {
         using var stream = new MemoryStream(bytes, writable: false);
         if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return ExtractPdfText(stream, token);
@@ -33,12 +34,14 @@ internal static class DocumentLoader
         if (extension.Equals(".pptx", StringComparison.OrdinalIgnoreCase)) return ExtractPresentationText(stream, maxCharactersInPart, maxCharacters, token);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var text = reader.ReadToEnd();
-        return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text, token, maxCharacters) : text;
+        return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text, token, maxCharacters, maxRtfDepth) : text;
     }
 
-    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null, int? maxCharacters = null)
+    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token,
+        long? maxCharactersInPart = null, int? maxCharacters = null, int? maxRtfDepth = null)
     {
-        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token, maxCharactersInPart, maxCharacters))];
+        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            return [new(ExtractSnapshot(bytes, extension, token, maxCharactersInPart, maxCharacters, maxRtfDepth))];
         using var stream = new MemoryStream(bytes, writable: false);
         using var pdf = PdfDocument.Open(stream);
         var pages = new List<DocumentFragmentSnapshot>();
@@ -204,7 +207,7 @@ internal static class DocumentLoader
         return output.ToString();
     }
 
-    private static string ExtractRtfText(string rtf, CancellationToken token, int? maxCharacters)
+    private static string ExtractRtfText(string rtf, CancellationToken token, int? maxCharacters, int? maxDepth)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var codePageMatch = Regex.Match(rtf, @"\\ansicpg(\d+)");
@@ -222,15 +225,25 @@ internal static class DocumentLoader
             ansiEncoding = Encoding.GetEncoding(1252);
         }
 
-        var content = RemoveNonTextGroups(rtf);
         var output = new StringBuilder();
+        var depth = 0;
+        var content = rtf;
         for (var index = 0; index < content.Length; index++)
         {
             token.ThrowIfCancellationRequested();
             if (maxCharacters.HasValue && output.Length > maxCharacters.Value) throw new ExtractionLimitExceededException();
             var current = content[index];
-            if (current == '{' || current == '}')
+            if (current == '{')
             {
+                if (maxDepth.HasValue && depth >= maxDepth.Value) throw new ExtractionLimitExceededException();
+                if (TryGetIgnoredGroupEnd(content, index, IgnoredRtfDestinations, depth, maxDepth, token, out var end))
+                    index = end;
+                else depth++;
+                continue;
+            }
+            if (current == '}')
+            {
+                if (depth-- == 0) throw new InvalidDataException("Invalid RTF group.");
                 continue;
             }
 
@@ -316,36 +329,24 @@ internal static class DocumentLoader
             }
         }
 
+        if (depth != 0) throw new InvalidDataException("RTF group was not terminated.");
         if (maxCharacters.HasValue && output.Length > maxCharacters.Value) throw new ExtractionLimitExceededException();
         return Regex.Replace(output.ToString(), @"[ \t]+", " ").Trim();
     }
 
-    private static string RemoveNonTextGroups(string rtf)
+    private static readonly HashSet<string> IgnoredRtfDestinations = new(StringComparer.Ordinal)
     {
-        var ignoredDestinations = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "headerl",
-            "headerr", "footer", "footerl", "footerr", "generator"
-        };
-        var output = new StringBuilder(rtf.Length);
-        for (var index = 0; index < rtf.Length; index++)
-        {
-            if (rtf[index] == '{' && TryGetIgnoredGroupEnd(rtf, index, ignoredDestinations, out var endIndex))
-            {
-                index = endIndex;
-                continue;
-            }
-
-            output.Append(rtf[index]);
-        }
-
-        return output.ToString();
-    }
+        "fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "headerl",
+        "headerr", "footer", "footerl", "footerr", "generator"
+    };
 
     private static bool TryGetIgnoredGroupEnd(
         string rtf,
         int groupStart,
         HashSet<string> ignoredDestinations,
+        int parentDepth,
+        int? maxDepth,
+        CancellationToken token,
         out int groupEnd)
     {
         groupEnd = groupStart;
@@ -375,6 +376,7 @@ internal static class DocumentLoader
         var depth = 0;
         for (index = groupStart; index < rtf.Length; index++)
         {
+            token.ThrowIfCancellationRequested();
             if (rtf[index] == '\\')
             {
                 index++;
@@ -384,6 +386,8 @@ internal static class DocumentLoader
             if (rtf[index] == '{')
             {
                 depth++;
+                if (maxDepth.HasValue && (long)parentDepth + depth > maxDepth.Value)
+                    throw new ExtractionLimitExceededException();
             }
             else if (rtf[index] == '}' && --depth == 0)
             {
@@ -392,6 +396,6 @@ internal static class DocumentLoader
             }
         }
 
-        return false;
+        throw new InvalidDataException("RTF destination was not terminated.");
     }
 }

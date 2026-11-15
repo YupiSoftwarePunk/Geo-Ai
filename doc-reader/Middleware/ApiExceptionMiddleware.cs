@@ -15,6 +15,7 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
             logger.LogError("Request failed with {ExceptionType}.", exception.GetType().Name);
             context.Response.Clear();
             var error = exception is FeatureNotConfiguredException ? ApiErrors.FeatureNotConfigured :
+                exception is ContextLimitExceededException ? ApiErrors.ContextLimitExceeded :
                 exception is ChatExportTooLargeException ? ApiErrors.RequestTooLarge :
                 exception is doc_reader.Application.Exceptions.DocumentTooLargeException ? ApiErrors.DocumentTooLarge :
                 exception is KeyNotFoundException ? ApiErrors.NotFound :
