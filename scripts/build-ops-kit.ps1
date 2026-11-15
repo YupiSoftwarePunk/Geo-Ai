@@ -5,6 +5,7 @@ param(
     [string] $Ref = 'HEAD',
     [switch] $IncludeVerificationReport,
     [string] $VerificationReportPath,
+    [string] $ComponentInventoryPath,
     [switch] $IncludeSource
 )
 
@@ -69,7 +70,10 @@ $handoffFiles = @(
     'doc-reader.Application/Services/UserAdministration.md'
     'doc-reader.Application/Services/AgentConfigurationAcceptance.md'
     'doc-reader.Application/Services/ChatHistory.md'
-    'doc-reader.Application/DTO/Errors/README.md', 'doc-reader.Tests/README.md'
+    'doc-reader.Application/DTO/Errors/README.md', 'doc-reader.Application/DTO/Pagination/README.md'
+    'doc-reader.Tests/README.md'
+    'doc-reader/OpenApi/README.md', 'doc-reader/OpenApi/PlannedApi.md'
+    'doc-reader.Tests/Fixtures/HTTP/README.md'
     'scripts/check-ops-scenario.ps1', 'scripts/check-handoff-secrets.ps1'
 )
 $files += @(git -C $repo ls-tree -r --name-only $revision -- @handoffFiles)
@@ -114,6 +118,12 @@ try {
                 $zip, $sourceArchive, $sourceEntry, [IO.Compression.CompressionLevel]::NoCompression) | Out-Null
             $manifest.sourceArchive = $sourceEntry
             $manifest.sourceArchiveSha256 = (Get-FileHash -LiteralPath $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        if ($ComponentInventoryPath) {
+            $inventoryEntry = 'docs/component-inventory.csv'
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $ComponentInventoryPath, $inventoryEntry) | Out-Null
+            $manifest.componentInventory = $inventoryEntry
+            $manifest.componentInventorySha256 = (Get-FileHash -LiteralPath $ComponentInventoryPath -Algorithm SHA256).Hash.ToLowerInvariant()
         }
         if ($IncludeVerificationReport -or $VerificationReportPath) {
             $report = if ($VerificationReportPath) { $VerificationReportPath } else {

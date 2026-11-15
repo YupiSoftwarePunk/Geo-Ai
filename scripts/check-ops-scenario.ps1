@@ -11,6 +11,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Utility
 if ($Api.Scheme -ne 'http' -or $Api.Host -ne '127.0.0.1' -or $Api.AbsolutePath -ne '/' -or
     $Api.UserInfo -or $Api.Query -or $Api.Fragment) {
     throw 'Use the disposable drill API on http://127.0.0.1:<port>.'

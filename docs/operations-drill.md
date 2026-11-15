@@ -89,8 +89,9 @@ function Get-Migrations([string[]] $Arguments) {
 $evidence = New-Item -ItemType Directory -Path (Join-Path $private.FullName 'evidence')
 $identity = Join-Path $private.FullName 'drill.agekey'
 $archive = Join-Path $private.FullName 'drill.age'
-age-keygen -o $identity
-Protect-PrivatePath $identity
+$identityText = (age-keygen) -join "`n"
+Write-PrivateFile $identity "$identityText`n"
+Remove-Variable identityText
 $recipient = age-keygen -y $identity
 ```
 

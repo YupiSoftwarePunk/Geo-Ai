@@ -31,9 +31,11 @@ references. The kit uses the same revision for the migration files and source.
 Run the [isolated installation and recovery drill](operations-drill.md)
 against the candidate kit and release bundle. Record the evidence using the
 [release handoff review](handoff-review.md). Build the handoff ZIP at a new
-path with `-IncludeSource -VerificationReportPath <protocol.md>` and send
-the final SHA-256 alongside it. The protocol records the candidate kit
-checksum. The final archive also contains the protocol and its checksum.
+path with `-IncludeSource -VerificationReportPath <protocol.md>
+-ComponentInventoryPath <inventory.csv>` and send the final SHA-256 alongside
+it. The protocol records the candidate kit checksum. The final archive also
+contains the protocol and component inventory, with their checksums in
+`kit.json`.
 
 After verifying and loading both matching images, scan the final artifacts
 using credential file paths supplied by the release operator. For example,
