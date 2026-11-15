@@ -29,4 +29,6 @@
 Для включения задайте положительные `GEOLOGICAL_DRAFT_MAX_DOCUMENTS`,
 `GEOLOGICAL_DRAFT_MAX_FRAGMENTS` и `GEOLOGICAL_DRAFT_MAX_CHARACTERS`; значение
 по умолчанию намеренно не назначено. При отсутствии лимитов запрос отклоняется.
+API возвращает 503 `feature_not_configured`; некорректное непустое значение
+конфигурации приводит к отказу запуска приложения.
 Для повторного расчёта также нужен `SAMPLING_ANALYSIS_MAX_ROWS`.

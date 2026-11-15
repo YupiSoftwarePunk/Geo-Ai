@@ -52,6 +52,35 @@ public sealed class EfAgentChatStore(ChatDbContext database) : IAgentChatStore
         return messages;
     }
 
+    public async Task<IReadOnlyList<ChatMessage>?> GetExportMessagesAsync(Guid ownerId, Guid chatId, int maxMessages, int maxBytes, CancellationToken token)
+    {
+        if (maxMessages <= 0 || maxMessages == int.MaxValue || maxBytes <= 0) throw new FeatureNotConfiguredException();
+        if (!await Accessible(ownerId).AnyAsync(chat => chat.Id == chatId, token)) return null;
+        if (await database.ChatMessages.AnyAsync(message => message.ChatId == chatId && !message.DocumentAccessTracked &&
+                (message.UsedDocuments || message.Sources.Length > 0), token)) throw new ResourceAccessDeniedException();
+        var expected = await database.ChatMessages.Where(message => message.ChatId == chatId)
+            .OrderByDescending(message => message.Id).Take(maxMessages + 1).CountAsync(token);
+        if (expected > maxMessages) throw new ChatExportTooLargeException();
+        // Keep the cumulative bound in the same SQL statement that reads the rows.
+        // JSON/text arrays and reference rows are included in the database budget.
+        var safeIds = database.Database.SqlQuery<long>($"""
+            SELECT bounded."Id" AS "Value" FROM (
+              SELECT m."Id", SUM(octet_length(m."Content")::bigint + COALESCE(octet_length(m."Error"), 0)
+                + octet_length(m."SourceFragments"::text) + octet_length(array_to_string(m."Sources", ''))
+                + COALESCE((SELECT SUM(pg_column_size(r))::bigint FROM message_document_references r WHERE r."MessageId" = m."Id"), 0))
+                OVER (ORDER BY m."Id" DESC) AS used
+              FROM (SELECT * FROM chat_messages WHERE "ChatId" = {chatId} ORDER BY "Id" DESC LIMIT {maxMessages + 1}) m
+            ) bounded WHERE bounded.used <= {maxBytes}
+            """);
+        var accessible = Accessible(ownerId).Select(chat => chat.Id);
+        var messages = await database.ChatMessages.AsNoTracking().Include(message => message.DocumentReferences)
+            .Where(message => message.ChatId == chatId && accessible.Contains(message.ChatId) && safeIds.Contains(message.Id))
+            .OrderByDescending(message => message.Id).Take(maxMessages + 1).ToArrayAsync(token);
+        if (messages.Length != expected) throw new ChatExportTooLargeException();
+        Array.Reverse(messages);
+        return messages;
+    }
+
     public async Task<Chat?> CreateAsync(Guid ownerId, Guid agentId, string title, CancellationToken token)
     {
         var id = Guid.NewGuid();

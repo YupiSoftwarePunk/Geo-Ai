@@ -501,7 +501,7 @@ public class RagPipeline : IAnswerGenerator, IAgentAnswerGenerator, IDocumentInd
     }
 
     public Task<int> IndexAsync(SourceDocument document, Func<CancellationToken, Task> validate, CancellationToken token) =>
-        _executor.ExecuteAsync(async cancellation =>
+        _executor.ExecuteIndexingAsync(async cancellation =>
         {
             await _indexGate.WaitAsync(cancellation);
             try

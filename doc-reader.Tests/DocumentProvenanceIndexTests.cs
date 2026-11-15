@@ -227,7 +227,7 @@ public sealed class DocumentProvenanceIndexTests
             builder.AddPage(200, 200).AddText("SECOND", 12, new UglyToad.PdfPig.Core.PdfPoint(20, 100), font);
             await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "source.pdf"), builder.Build());
             var options = Options() with { Storage = new(directory.FullName, directory.FullName) };
-            var reader = new DocumentContentReader(options);
+            var reader = new DocumentContentReader(options, settings: TestDocumentLimits.Settings);
             var snapshot = await reader.ReadAsync("source.pdf", default);
             var row = new DocumentEntity { RelativePath = "source.pdf" }; snapshot.ApplyTo(row);
             // Existing catalog IDs are authoritative even if older data used a different generator.

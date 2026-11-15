@@ -167,7 +167,7 @@ public sealed class PostgresDocumentEnabledTests
                 await File.WriteAllTextAsync(fixture.FilePath, "PRIVATE_DOCUMENT");
                 await using (var db = database.CreateContext())
                 {
-                    var service = new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()));
+                    var service = new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings));
                     fixture.Document = await service.RegisterAsync(users[0].Id, fixture.Reader.Id, "shared.txt", [fixture.Reader.Id], [], "state-register", default, [sources[0].Id, sources[1].Id]);
                     await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(fixture.FilePath)!, "no-source.txt"), "NO_SOURCE");
                     fixture.NoSources = await service.RegisterAsync(users[0].Id, users[0].Id, "no-source.txt", [], [], "state-no-source", default);

@@ -24,21 +24,21 @@ internal static class DocumentLoader
     public static IReadOnlyList<string> GetSupportedExtensions() =>
         SupportedExtensions.OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase).ToArray();
 
-    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null)
+    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null, int? maxCharacters = null)
     {
         using var stream = new MemoryStream(bytes, writable: false);
         if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return ExtractPdfText(stream, token);
         if (extension.Equals(".docx", StringComparison.OrdinalIgnoreCase)) return ExtractWordText(stream, maxCharactersInPart);
         if (extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)) return ExtractSpreadsheetText(stream, maxCharactersInPart);
-        if (extension.Equals(".pptx", StringComparison.OrdinalIgnoreCase)) return ExtractPresentationText(stream, maxCharactersInPart);
+        if (extension.Equals(".pptx", StringComparison.OrdinalIgnoreCase)) return ExtractPresentationText(stream, maxCharactersInPart, maxCharacters, token);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var text = reader.ReadToEnd();
-        return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text) : text;
+        return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text, token, maxCharacters) : text;
     }
 
-    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null)
+    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null, int? maxCharacters = null)
     {
-        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token, maxCharactersInPart))];
+        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token, maxCharactersInPart, maxCharacters))];
         using var stream = new MemoryStream(bytes, writable: false);
         using var pdf = PdfDocument.Open(stream);
         var pages = new List<DocumentFragmentSnapshot>();
@@ -48,57 +48,6 @@ internal static class DocumentLoader
             pages.Add(new(PdfTextExtractor.GetText(page), page.Number));
         }
         return pages;
-    }
-
-    public static async Task<IReadOnlyList<SourceDocument>> LoadAllAsync(
-        string documentRoot,
-        CancellationToken cancellationToken)
-    {
-        var files = Directory.EnumerateFiles(documentRoot, "*", SearchOption.AllDirectories)
-            .Where(path => SupportedExtensions.Contains(Path.GetExtension(path)))
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var documents = new List<SourceDocument>(files.Length);
-        foreach (var path in files)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var extension = Path.GetExtension(path);
-            string text;
-            try
-            {
-                text = extension.ToLowerInvariant() switch
-                {
-                    ".pdf" => ExtractPdfText(path, cancellationToken),
-                    ".docx" => ExtractWordText(path),
-                    ".xlsx" => ExtractSpreadsheetText(path),
-                    ".pptx" => ExtractPresentationText(path),
-                    ".rtf" => ExtractRtfText(await File.ReadAllTextAsync(path, cancellationToken)),
-                    _ => await File.ReadAllTextAsync(path, cancellationToken)
-                };
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                var relativePath = Path.GetRelativePath(documentRoot, path)
-                    .Replace(Path.DirectorySeparatorChar, '/');
-                throw new InvalidOperationException($"Could not read document '{relativePath}': {exception.Message}", exception);
-            }
-
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                var source = Path.GetRelativePath(documentRoot, path)
-                    .Replace(Path.DirectorySeparatorChar, '/');
-                documents.Add(new SourceDocument(source, text));
-            }
-        }
-
-        return documents;
-    }
-
-    private static string ExtractPdfText(string path, CancellationToken cancellationToken)
-    {
-        using var stream = File.OpenRead(path);
-        return ExtractPdfText(stream, cancellationToken);
     }
 
     private static string ExtractPdfText(Stream stream, CancellationToken cancellationToken)
@@ -112,12 +61,6 @@ internal static class DocumentLoader
         }
 
         return string.Join(Environment.NewLine, pages);
-    }
-
-    private static string ExtractWordText(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return ExtractWordText(stream);
     }
 
     private static string ExtractWordText(Stream stream, long? maxCharactersInPart = null)
@@ -142,12 +85,6 @@ internal static class DocumentLoader
                     row.Elements<DocumentFormat.OpenXml.Wordprocessing.TableCell>().Select(ReadWordBlocks)))),
             _ => ReadWordBlocks(element)
         }).Where(text => !string.IsNullOrWhiteSpace(text)));
-
-    private static string ExtractSpreadsheetText(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return ExtractSpreadsheetText(stream);
-    }
 
     private static string ExtractSpreadsheetText(Stream stream, long? maxCharactersInPart = null)
     {
@@ -229,32 +166,45 @@ internal static class DocumentLoader
         return cell.InlineString?.InnerText ?? cell.CellValue?.Text ?? string.Empty;
     }
 
-    private static string ExtractPresentationText(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return ExtractPresentationText(stream);
-    }
-
-    private static string ExtractPresentationText(Stream stream, long? maxCharactersInPart = null)
+    private static string ExtractPresentationText(Stream stream, long? maxCharactersInPart, int? maxCharacters, CancellationToken token)
     {
         using var document = PresentationDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart ?? 0 });
         var slides = document.PresentationPart?.SlideParts ?? Enumerable.Empty<SlidePart>();
-        return string.Join(Environment.NewLine + Environment.NewLine,
-            slides.Select((slide, index) =>
+        var output = new StringBuilder();
+        void Append(string value)
+        {
+            if (maxCharacters.HasValue && value.Length > maxCharacters.Value - (long)output.Length)
+                throw new ExtractionLimitExceededException();
+            output.Append(value);
+        }
+        var index = 0;
+        var hasPreviousSlide = false;
+        foreach (var slide in slides)
+        {
+            token.ThrowIfCancellationRequested();
+            index++;
+            if (slide.Slide is null) continue;
+            var firstText = true;
+            foreach (var item in slide.Slide.Descendants<PresentationText>())
             {
-                if (slide.Slide is null)
+                token.ThrowIfCancellationRequested();
+                var value = item.Text;
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                if (firstText)
                 {
-                    return string.Empty;
+                    if (hasPreviousSlide) Append(Environment.NewLine + Environment.NewLine);
+                    Append($"Slide {index}:{Environment.NewLine}");
+                    firstText = false;
+                    hasPreviousSlide = true;
                 }
-
-                var text = string.Join(Environment.NewLine,
-                    slide.Slide.Descendants<PresentationText>().Select(item => item.Text)
-                        .Where(value => !string.IsNullOrWhiteSpace(value)));
-                return string.IsNullOrWhiteSpace(text) ? string.Empty : $"Slide {index + 1}:{Environment.NewLine}{text}";
-            }).Where(slide => !string.IsNullOrWhiteSpace(slide)));
+                else Append(Environment.NewLine);
+                Append(value);
+            }
+        }
+        return output.ToString();
     }
 
-    private static string ExtractRtfText(string rtf)
+    private static string ExtractRtfText(string rtf, CancellationToken token, int? maxCharacters)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         var codePageMatch = Regex.Match(rtf, @"\\ansicpg(\d+)");
@@ -273,9 +223,11 @@ internal static class DocumentLoader
         }
 
         var content = RemoveNonTextGroups(rtf);
-        var output = new StringBuilder(content.Length);
+        var output = new StringBuilder();
         for (var index = 0; index < content.Length; index++)
         {
+            token.ThrowIfCancellationRequested();
+            if (maxCharacters.HasValue && output.Length > maxCharacters.Value) throw new ExtractionLimitExceededException();
             var current = content[index];
             if (current == '{' || current == '}')
             {
@@ -364,6 +316,7 @@ internal static class DocumentLoader
             }
         }
 
+        if (maxCharacters.HasValue && output.Length > maxCharacters.Value) throw new ExtractionLimitExceededException();
         return Regex.Replace(output.ToString(), @"[ \t]+", " ").Trim();
     }
 

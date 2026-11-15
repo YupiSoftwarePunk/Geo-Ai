@@ -131,7 +131,7 @@ public sealed class DocumentProvenanceResponseTests
             await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "a.pdf"), builder.Build());
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory.FullName) with
             { Storage = new(directory.FullName, directory.FullName) };
-            return await new DocumentContentReader(options).ReadAsync("a.pdf", default);
+            return await new DocumentContentReader(options, settings: TestDocumentLimits.Settings).ReadAsync("a.pdf", default);
         }
 
         public void Dispose() => directory.Delete(recursive: true);

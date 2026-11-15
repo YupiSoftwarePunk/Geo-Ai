@@ -12,7 +12,7 @@ public sealed class SamplingAnalysisService(IDocumentCatalogStore store, int? ma
     public async Task<SamplingAnalysisResult> AnalyzeAsync(Guid userId, SamplingAnalysisRequest request, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (maximumRows is null or <= 0) throw new InvalidOperationException("Sampling analysis row limit is not configured.");
+        if (maximumRows is null or <= 0) throw new FeatureNotConfiguredException();
         if (request.MaxRows <= 0 || request.MaxRows > maximumRows) throw new ArgumentException("Sampling analysis row limit exceeded.");
         if (userId == Guid.Empty || request.DocumentId == Guid.Empty) throw new ResourceAccessDeniedException();
         var entry = await store.FindReadableAsync(userId, request.DocumentId, token) ?? throw new ResourceAccessDeniedException();

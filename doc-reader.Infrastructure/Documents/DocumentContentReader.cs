@@ -62,7 +62,7 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
         {
             throw new DocumentFileUnavailableException();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentFileChangedException && exception is not DocumentTooLargeException && exception is not DocumentExtractionException && exception is not DocumentOcrRequiredException)
+        catch (Exception exception) when (exception is not OperationCanceledException && exception is not ResourceAccessDeniedException && exception is not DocumentFileChangedException && exception is not DocumentTooLargeException && exception is not FeatureNotConfiguredException && exception is not DocumentExtractionException && exception is not DocumentOcrRequiredException)
         {
             throw new InvalidOperationException("The registered document could not be read. Check the document storage and format.");
         }

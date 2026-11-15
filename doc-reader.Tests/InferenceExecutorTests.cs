@@ -11,6 +11,52 @@ public sealed class InferenceExecutorTests
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [Fact]
+    public async Task IndexingQuotaLeavesInteractiveCapacityAndCanceledWaitersReleaseTheirPlace()
+    {
+        var limits = InferenceRequestLimits.Default with
+        { MaxConcurrentRequests = 2, MaxConcurrentIndexingRequests = 1, QueueCapacity = 2 };
+        using var executor = new InferenceExecutor(limits);
+        var entered = Signal(); var release = Signal();
+        var first = executor.ExecuteIndexingAsync(async token => { entered.TrySetResult(); await release.Task.WaitAsync(token); return 1; }, default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var canceled = new CancellationTokenSource();
+        var calls = 0;
+        var waiting = executor.ExecuteIndexingAsync(_ => { calls++; return Task.FromResult(2); }, canceled.Token);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(3, await executor.ExecuteAsync(_ => Task.FromResult(3), default).WaitAsync(TimeSpan.FromSeconds(5)));
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(0, calls);
+        release.TrySetResult();
+        Assert.Equal(1, await first);
+        Assert.Equal(4, await executor.ExecuteIndexingAsync(_ => Task.FromResult(4), default));
+    }
+
+    [Fact]
+    public async Task IndexingCannotBypassQuotaByNestingWithinInteractiveAdmission()
+    {
+        using var executor = new InferenceExecutor(InferenceRequestLimits.Default with
+        { MaxConcurrentRequests = 2, MaxConcurrentIndexingRequests = 1 });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync(
+            token => executor.ExecuteIndexingAsync(_ => Task.FromResult(1), token), default));
+    }
+
+    [Theory]
+    [InlineData("1", "1")]
+    [InlineData("2", "2")]
+    [InlineData("2", "3")]
+    [InlineData("2", "0")]
+    public void IndexingQuotaRequiresCapacityReservedForInteractiveWork(string global, string indexing)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["INFERENCE_MAX_CONCURRENT_REQUESTS"] = global,
+            ["INFERENCE_MAX_CONCURRENT_INDEXING_REQUESTS"] = indexing
+        }).Build();
+        Assert.Throws<ApplicationConfigurationException>(() => InferenceRequestLimits.Read(config));
+    }
+
+    [Fact]
     public async Task QueueIsBoundedAndFifoAndRecoversAfterFault()
     {
         using var executor = new InferenceExecutor(InferenceRequestLimits.Default with { QueueCapacity = 2 });

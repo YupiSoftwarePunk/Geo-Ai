@@ -44,7 +44,7 @@ public sealed class PostgresDocumentAccessTests
             services.AddScoped<IChatStore, EfChatStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
             services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
-            services.AddSingleton<IDocumentContentReader>(new DocumentContentReader(fixture.Options));
+            services.AddSingleton<IDocumentContentReader>(new DocumentContentReader(fixture.Options, settings: TestDocumentLimits.Settings));
         });
         using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"reader-test","password":"MAINTENANCE_TEST_PASSWORD"}"""))
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -152,7 +152,7 @@ public sealed class PostgresDocumentAccessTests
             var current = new CurrentUser(fixture.Reader.Id);
             var generator = new ApplicationServicesTests.FakeGenerator();
             var service = new ChatService(new EfChatStore(database), generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
             var chat = await service.CreateAsync("safe chat", default);
             chatId = chat.Id;
             await service.SendMessageAsync(chatId, "question", true, null, default);
@@ -166,7 +166,7 @@ public sealed class PostgresDocumentAccessTests
             var current = new CurrentUser(fixture.Reader.Id);
             var generator = new ApplicationServicesTests.FakeGenerator();
             var service = new ChatService(new EfChatStore(database), generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+                NullLogger<ChatService>.Instance, current, fixture.Library(database, current.UserId), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
             await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => service.GetMessagesAsync(chatId, new(), default));
             await service.SendMessageAsync(chatId, "new ordinary question", false, null, default);
             Assert.Empty(generator.History);
@@ -232,7 +232,11 @@ public sealed class PostgresDocumentAccessTests
         await using var fixture = await Fixture.CreateAsync();
         Guid sourceId;
         await using (var setup = fixture.Database.CreateContext())
+        {
+            (await setup.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes = 100_000_000;
+            await setup.SaveChangesAsync();
             sourceId = (await new KnowledgeSourceService(new EfKnowledgeSourceStore(setup)).SaveAsync(fixture.Admin.Id, null, "Maintenance source", "", true, [], [], "source-setup", default)).Id;
+        }
         var result = await fixture.CommandAsync("admin-test", "MAINTENANCE_TEST_PASSWORD", "register", "--file", "shared.txt", "--owner", fixture.Owner.Id.ToString(), "--users", fixture.Reader.Id.ToString(), "--sources", sourceId.ToString());
         Assert.Equal(0, result.ExitCode);
         using var success = JsonDocument.Parse(result.Output);
@@ -387,8 +391,8 @@ public sealed class PostgresDocumentAccessTests
             user.PasswordHash = new UserPasswordHasher().Hash(user, "MAINTENANCE_TEST_PASSWORD");
             return user;
         }
-        public DocumentCatalogService Catalog(ChatDbContext context) => new(new EfDocumentCatalogStore(context), new DocumentContentReader(options));
-        public FileDocumentLibrary Library(ChatDbContext context, Guid userId) => new(new EfDocumentCatalogStore(context), new DocumentContentReader(options), new CurrentUser(userId));
+        public DocumentCatalogService Catalog(ChatDbContext context) => new(new EfDocumentCatalogStore(context), new DocumentContentReader(options, settings: TestDocumentLimits.Settings));
+        public FileDocumentLibrary Library(ChatDbContext context, Guid userId) => new(new EfDocumentCatalogStore(context), new DocumentContentReader(options, settings: TestDocumentLimits.Settings), new CurrentUser(userId));
         public async Task<doc_reader.Domain.Entities.Document> RegisterAsync(string path, Guid owner, Guid[] users, Guid[] groups)
         {
             await using var context = database.CreateContext();

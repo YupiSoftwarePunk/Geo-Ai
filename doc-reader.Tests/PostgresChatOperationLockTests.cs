@@ -34,7 +34,7 @@ public sealed class PostgresChatOperationLockTests
         };
         ChatService Service(ChatDbContext db) => new(new EfChatStore(db), generator, new(12), PaginationOptions.Default,
             NullLogger<ChatService>.Instance, new CurrentUser(user.Id), new ApplicationServicesTests.FakeDocuments(),
-            new AllowGenerationAccess(), new ImmediateInferenceExecutor(), chatLock: new PostgresChatOperationLock(db));
+            new AllowGenerationAccess(), new ImmediateInferenceExecutor(), chatLock: new PostgresChatOperationLock(db), inputLimits: TestPromptLimits.Default);
         var sending = Service(first).SendMessageAsync(chat.Id, "question", false, null, default, (_, _) => Task.CompletedTask);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         try
@@ -73,7 +73,7 @@ public sealed class PostgresChatOperationLockTests
         };
         ChatService Service(ChatDbContext db) => new(new EfChatStore(db), generator, new(12), PaginationOptions.Default,
             NullLogger<ChatService>.Instance, new CurrentUser(user.Id), new ApplicationServicesTests.FakeDocuments(),
-            new AllowGenerationAccess(), new ImmediateInferenceExecutor(), chatLock: new PostgresChatOperationLock(db));
+            new AllowGenerationAccess(), new ImmediateInferenceExecutor(), chatLock: new PostgresChatOperationLock(db), inputLimits: TestPromptLimits.Default);
         var sender = Service(first); var deleter = Service(second);
         var sending = sender.SendMessageAsync(chat.Id, "question", false, null, default, (_, _) => Task.CompletedTask);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));

@@ -13,11 +13,32 @@ namespace doc_reader.Tests;
 
 public sealed class DocumentExtractionIntegrationTests
 {
+    [Theory]
+    [InlineData("file.txt", "abcdef")]
+    [InlineData("file.rtf", "{\\rtf1 abcdef}")]
+    public async Task TextAndRtfEnforceOutputLimit(string name, string value)
+    {
+        var result = await new DocumentTextExtractor(new DocumentExtractionOptions(MaxCharacters: 2))
+            .ExtractAsync(new("id", name, "text/plain", new string('a', 64)), Encoding.UTF8.GetBytes(value), default);
+        Assert.Contains(result.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
+        Assert.Empty(result.Segments);
+    }
+
+    [Fact]
+    public async Task SpreadsheetSegmentsEnforceLimitWhileBuildingResult()
+    {
+        var parser = new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 100, MaxRows = 10, MaxColumns = 5, MaxCells = 50, Delimiter = ',' });
+        var result = await new DocumentTextExtractor(new DocumentExtractionOptions(MaxSegments: 1), [parser])
+            .ExtractAsync(new("id", "file.csv", "text/csv", new string('a', 64)), Encoding.UTF8.GetBytes("a,b\n1,2"), default);
+        Assert.Contains(result.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
+        Assert.Empty(result.Segments);
+    }
+
     [Fact]
     public async Task ChunkingBoundaryRunsBeforeSplittingAndPreservesAccessFailures()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
-        var reader = new DocumentContentReader(Options(root));
+        var reader = new DocumentContentReader(Options(root), settings: TestDocumentLimits.Settings);
         var calls = 0;
         var snapshot = await reader.ReadAsync("glossary.txt", _ => { calls++; return Task.CompletedTask; }, default);
         Assert.Equal(1, calls);
@@ -53,7 +74,6 @@ public sealed class DocumentExtractionIntegrationTests
 
     [Theory]
     [InlineData("sampling.docx")]
-    [InlineData("laboratory.xlsx")]
     [InlineData("passport.pdf")]
     [InlineData("glossary.txt")]
     [InlineData("density.csv")]
@@ -62,7 +82,7 @@ public sealed class DocumentExtractionIntegrationTests
     {
         var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
         var extension = Path.GetExtension(file);
-        var snapshot = await new DocumentContentReader(Options(root)).ReadAsync(file, default);
+        var snapshot = await new DocumentContentReader(Options(root), settings: TestDocumentLimits.Settings).ReadAsync(file, default);
         Assert.NotNull(snapshot.Extraction);
         Assert.DoesNotContain("\r", snapshot.Text);
         Assert.NotEmpty(snapshot.Fragments);
@@ -83,7 +103,7 @@ public sealed class DocumentExtractionIntegrationTests
             var bytes = Encoding.UTF8.GetBytes(text);
             await File.WriteAllBytesAsync(Path.Combine(directory.FullName, "file.md"), bytes);
             var options = Options(directory.FullName);
-            var reader = new DocumentContentReader(options);
+            var reader = new DocumentContentReader(options, settings: TestDocumentLimits.Settings);
             var snapshot = await reader.ReadAsync("file.md", default);
             var body = snapshot.Fragments.Where(f => f.Origin!.Kind == "Text").ToArray();
             Assert.True(body.Length > 1);
@@ -112,7 +132,7 @@ public sealed class DocumentExtractionIntegrationTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "file.txt"), "snapshot");
-            var snapshot = await new DocumentContentReader(Options(directory.FullName), extractor: new TableExtractor()).ReadAsync("file.txt", default);
+            var snapshot = await new DocumentContentReader(Options(directory.FullName), extractor: new TableExtractor(), settings: TestDocumentLimits.Settings).ReadAsync("file.txt", default);
             var document = new Document(); snapshot.ApplyTo(document);
             Assert.True(document.Fragments.Count > 1);
             Assert.All(document.Fragments, fragment =>
@@ -136,7 +156,7 @@ public sealed class DocumentExtractionIntegrationTests
         ISpreadsheetExtractor[] parsers = [
             new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 1000000, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
             new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000, MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 })];
-        var reader = new DocumentContentReader(Options(root), extractor: new DocumentTextExtractor(ArchiveLimits, spreadsheets: parsers));
+        var reader = new DocumentContentReader(Options(root), extractor: new DocumentTextExtractor(ArchiveLimits, spreadsheets: parsers), settings: TestDocumentLimits.Settings);
         var snapshot = await reader.ReadAsync(file, default);
         var fragment = Assert.Single(snapshot.Fragments, item => item.Text == value);
         var table = Assert.IsType<DocumentTableLocation>(fragment.Origin!.Table);
@@ -153,8 +173,16 @@ public sealed class DocumentExtractionIntegrationTests
         Assert.NotNull(snapshot.SpreadsheetData);
         Assert.Equal(snapshot.SpreadsheetData, document.SpreadsheetData);
         Assert.Contains(value, snapshot.SpreadsheetData);
-        var legacy = await new DocumentContentReader(Options(root)).ReadAsync(file, default);
-        Assert.NotEqual(legacy.ExtractionKey, snapshot.ExtractionKey);
+        if (Path.GetExtension(file) == ".xlsx")
+        {
+            var error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(Options(root), settings: TestDocumentLimits.Settings).ReadAsync(file, default));
+            Assert.Contains(error.Errors, item => item.Code == ExtractionErrorCode.ConfigurationMissing);
+        }
+        else
+        {
+            var legacy = await new DocumentContentReader(Options(root), settings: TestDocumentLimits.Settings).ReadAsync(file, default);
+            Assert.NotEqual(legacy.ExtractionKey, snapshot.ExtractionKey);
+        }
     }
 
     [Fact]
@@ -178,7 +206,7 @@ public sealed class DocumentExtractionIntegrationTests
         var configured = DocumentExtractionOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
         var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
         var options = Options(root) with { Extraction = configured };
-        var reader = new DocumentContentReader(options);
+        var reader = new DocumentContentReader(options, settings: TestDocumentLimits.Settings);
         var csv = await reader.ReadAsync("density.csv", default);
         var xlsx = await reader.ReadAsync("laboratory.xlsx", default);
         var text = await reader.ReadAsync("glossary.txt", default);
@@ -199,18 +227,18 @@ public sealed class DocumentExtractionIntegrationTests
             var path = Path.Combine(directory.FullName, "file.md");
             await File.WriteAllBytesAsync(path, CodePagesEncodingProvider.Instance.GetEncoding(1251)!.GetBytes("# Геология\nКерн"));
             var options = Options(directory.FullName);
-            var error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(options).ReadAsync("file.md", default));
+            var error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(options, settings: TestDocumentLimits.Settings).ReadAsync("file.md", default));
             Assert.Equal(ExtractionErrorCode.InvalidEncoding, Assert.Single(error.Errors).Code);
             Assert.DoesNotContain(directory.FullName, error.ToString());
-            var legacy = await new DocumentContentReader(options with { Extraction = new(TextFileEncoding.Windows1251) }).ReadAsync("file.md", default);
+            var legacy = await new DocumentContentReader(options with { Extraction = new(TextFileEncoding.Windows1251) }, settings: TestDocumentLimits.Settings).ReadAsync("file.md", default);
             Assert.Equal("LegacyEncodingUsed", Assert.Single(legacy.Extraction!.Warnings).Code);
             await File.WriteAllTextAsync(path, "# Раздел\nДлинный текст");
             foreach (var limit in new[] { new DocumentExtractionOptions(MaxCharacters: 2), new DocumentExtractionOptions(MaxSegments: 1) })
             {
-                error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(options with { Extraction = limit }).ReadAsync("file.md", default));
+                error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(options with { Extraction = limit }, settings: TestDocumentLimits.Settings).ReadAsync("file.md", default));
                 Assert.Equal(ExtractionErrorCode.LimitExceeded, Assert.Single(error.Errors).Code);
             }
-            error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(options, extractor: new TableExtractor(fail: true)).ReadAsync("file.md", default));
+            error = await Assert.ThrowsAsync<DocumentExtractionException>(() => new DocumentContentReader(options, extractor: new TableExtractor(fail: true), settings: TestDocumentLimits.Settings).ReadAsync("file.md", default));
             Assert.Equal(ExtractionOutcome.Partial, error.Outcome);
             Assert.DoesNotContain("PRIVATE_TEXT", error.ToString());
         }

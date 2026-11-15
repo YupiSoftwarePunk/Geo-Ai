@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Xml;
+using System.Runtime.InteropServices;
 
 namespace doc_reader.Infrastructure.Documents;
 
@@ -8,7 +9,10 @@ internal static class DocumentArchiveGuard
 {
     internal static async Task<bool> WithinLimitsAsync(ReadOnlyMemory<byte> content, int maxEntries, long maxBytes, int maxXmlDepth, CancellationToken token)
     {
-        using var input = new MemoryStream(content.ToArray(), writable: false);
+        // Avoid duplicating the already size-limited document when its memory is array-backed.
+        var bufferSegment = MemoryMarshal.TryGetArray(content, out ArraySegment<byte> segment)
+            ? segment : new ArraySegment<byte>(content.ToArray());
+        using var input = new MemoryStream(bufferSegment.Array!, bufferSegment.Offset, bufferSegment.Count, writable: false, publiclyVisible: false);
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
         if (archive.Entries.Count > maxEntries) return false;
         var buffer = new byte[8192];

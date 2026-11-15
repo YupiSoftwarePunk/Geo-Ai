@@ -21,6 +21,7 @@ public sealed class GeologicalDraftsController(GeologicalDraftGenerationService 
     [ProducesResponseType<ApiErrorResponse>(400)]
     [ProducesResponseType<ApiErrorResponse>(403)]
     [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
     public async Task<IActionResult> Create([NotEmptyGuid] Guid chatId, GeologicalDraftRequest request, CancellationToken token)
     {
         try

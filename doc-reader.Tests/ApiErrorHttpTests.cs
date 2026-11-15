@@ -33,6 +33,7 @@ public sealed class ApiErrorHttpTests
     [InlineData("/api/chats/10000000-0000-0000-0000-000000000001", 404, "chat_not_found")]
     [InlineData("/api/users/10000000-0000-0000-0000-000000000001/chats", 404, "user_not_found")]
     [InlineData("/tests/throw", 500, "internal_error")]
+    [InlineData("/tests/unconfigured", 503, "feature_not_configured")]
     [InlineData("/tests/large", 413, "request_too_large")]
     [InlineData("/query", 405, "method_not_allowed")]
     public async Task RoutingAndUnhandledErrorsUseTheSameEnvelope(string path, int status, string code)
@@ -281,7 +282,8 @@ public sealed class ApiErrorHttpTests
             builder.Services.AddSingleton<IKnowledgeSourceStore, EmptyKnowledgeSourceStore>();
             builder.Services.AddSingleton<IProcessingJobStore, EmptyProcessingJobStore>();
             builder.Services.AddSingleton<IDocumentProcessingStore, EmptyDocumentProcessingStore>();
-            builder.Services.AddSingleton<IRuntimeSettings, EmptySystemAdministration>();
+            builder.Services.AddSingleton(TestDocumentLimits.Settings);
+            builder.Services.AddSingleton(new doc_reader.Application.Options.ChatExportLimits(100, 100_000));
             builder.Services.AddSingleton<ISystemAdministrationStore, EmptySystemAdministration>();
             builder.Services.AddSingleton<ISystemHealth, EmptySystemAdministration>();
             builder.Services.AddSingleton<IAuditStore, EmptyAuditStore>();
@@ -296,6 +298,7 @@ public sealed class ApiErrorHttpTests
             app.MapControllers();
             doc_reader.Api.OpenApi.OpenApiConfiguration.MapBackendOpenApi(app);
             app.MapGet("/tests/throw", (Func<IResult>)(() => throw new InvalidOperationException("SYNTHETIC_SECRET"))).ExcludeFromDescription();
+            app.MapGet("/tests/unconfigured", (Func<IResult>)(() => throw new doc_reader.Application.Exceptions.FeatureNotConfiguredException())).ExcludeFromDescription();
             app.MapGet("/tests/large", (Func<IResult>)(() => throw new BadHttpRequestException("SYNTHETIC_SECRET", 413))).ExcludeFromDescription();
             await app.StartAsync();
             var client = app.GetTestClient();

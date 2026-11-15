@@ -135,6 +135,7 @@ public sealed class PostgresAgentMessageTests
         await using (var database = isolated.CreateContext()) { database.Chats.Add(chat); await database.SaveChangesAsync(); }
         await using var host = await Host.StartAsync(configureServices: services =>
         {
+            services.AddSingleton(TestPromptLimits.Default);
             services.AddScoped(_ => isolated.CreateContext());
             services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>();
@@ -225,6 +226,7 @@ public sealed class PostgresAgentMessageTests
         using var logs = new LogCapture();
         await using var host = await Host.StartAsync(configureServices: services =>
         {
+            services.AddSingleton(TestPromptLimits.Default);
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IChatStore, EfChatStore>();
             services.AddScoped<IAgentChatStore, EfAgentChatStore>(); services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
@@ -256,6 +258,11 @@ public sealed class PostgresAgentMessageTests
                 Assert.DoesNotContain("SECRET_DENIED_SENTINEL", body);
             }
             using (var read = await host.SendAsync(HttpMethod.Get, $"/api/documents/{allowed.Id}")) Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            await using (var limitDb = isolated.CreateContext())
+            {
+                (await limitDb.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes = 100_000_000;
+                await limitDb.SaveChangesAsync();
+            }
             using (var archive = await host.SendAsync(HttpMethod.Get, $"/api/documents/{allowed.Id}/versions/{allowed.ContentHash}/download"))
             {
                 Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
@@ -283,7 +290,7 @@ public sealed class PostgresAgentMessageTests
             var catalog = new EfDocumentCatalogStore(database);
             var row = Assert.Single(await catalog.ReadableAsync(actor.Id, default), item => item.Id == allowed.Id);
             var source = await SourceDocumentReader.ReadAsync(row, actor.Id, catalog,
-                new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()), default);
+                new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings), default);
             Assert.NotNull(source);
             var pipeline = Assert.IsType<RagPipeline>(host.Services.GetRequiredService<IAgentAnswerGenerator>());
             await pipeline.IndexAsync(source, token => catalog.ValidateAsync(actor.Id, [source], token), default);
@@ -291,7 +298,7 @@ public sealed class PostgresAgentMessageTests
             {
                 var restrictedRow = Assert.Single(await catalog.ReadableAsync(publisher.Id, default), item => item.Id == denied.Id);
                 restrictedSource = await SourceDocumentReader.ReadAsync(restrictedRow, publisher.Id, catalog,
-                    new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()), default);
+                    new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings), default);
                 Assert.NotNull(restrictedSource);
                 Assert.True(await pipeline.IndexAsync(restrictedSource, token => catalog.ValidateAsync(publisher.Id, [restrictedSource], token), default) > 0);
             }

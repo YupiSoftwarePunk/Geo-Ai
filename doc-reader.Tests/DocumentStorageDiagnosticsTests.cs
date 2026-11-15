@@ -11,7 +11,7 @@ namespace doc_reader.Tests;
 public sealed class DocumentStorageDiagnosticsTests
 {
     private static DocumentContentReader Reader(string root, IRuntimeSettings? settings = null) => new(
-        BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetFullPath(root)) with { Storage = new(root, root) }, settings);
+        BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetFullPath(root)) with { Storage = new(root, root) }, settings ?? TestDocumentLimits.Settings);
 
     [Fact]
     public async Task MissingRootAndMissingFileHaveSafeUnavailableErrors()
@@ -49,6 +49,21 @@ public sealed class DocumentStorageDiagnosticsTests
             Assert.Equal(File.GetLastWriteTimeUtc(path), snapshot.ModifiedAtUtc);
             Assert.Equal(64, snapshot.ContentHash.Length);
             await Assert.ThrowsAsync<DocumentTooLargeException>(() => Reader(directory.FullName, new Settings(7)).ReadAsync("sample.txt", default));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task MissingLimitFailsClosedBeforeReadingSource()
+    {
+        var directory = Directory.CreateTempSubdirectory("geo-ai-no-limit-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "sample.txt");
+            await File.WriteAllTextAsync(path, "test content");
+            var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory.FullName) with { Storage = new(directory.FullName, directory.FullName) };
+            await Assert.ThrowsAsync<FeatureNotConfiguredException>(() => new DocumentContentReader(options).ReadAsync("sample.txt", default));
+            await Assert.ThrowsAsync<FeatureNotConfiguredException>(() => new DocumentFileReader(options).ReadAsync("sample.txt", default));
         }
         finally { directory.Delete(true); }
     }

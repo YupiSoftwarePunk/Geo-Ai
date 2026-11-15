@@ -25,15 +25,16 @@ public sealed class DocumentTableExtractionTests
 
     [Theory]
     [InlineData("sampling.docx", "УП-07\tУчебный песчаник")]
-    [InlineData("laboratory.xlsx", "ЛБ-09\t\t17")]
+    [InlineData("laboratory.xlsx", "столбец 1: ЛБ-09\tстолбец 3: 17")]
     public async Task CatalogReaderRetainsTableEvidenceInFragments(string file, string expected)
     {
         var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
         var options = doc_reader.Infrastructure.Configuration.BackendOptions.Read(
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), root)
             with
-        { Storage = new(root, root), Extraction = DocumentExtractionIntegrationTests.ArchiveLimits };
-        var snapshot = await new DocumentContentReader(options).ReadAsync(file, default);
+        { Storage = new(root, root), Extraction = DocumentExtractionIntegrationTests.ArchiveLimits with
+            { Xlsx = new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000, MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 } } };
+        var snapshot = await new DocumentContentReader(options, settings: TestDocumentLimits.Settings).ReadAsync(file, default);
         Assert.Contains(expected, snapshot.Text);
         Assert.Contains(snapshot.Fragments, fragment => fragment.Text.Contains(expected, StringComparison.Ordinal));
     }

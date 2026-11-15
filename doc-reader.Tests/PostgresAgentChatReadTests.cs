@@ -131,6 +131,12 @@ public sealed class PostgresAgentChatReadTests
             Assert.Equal("attachment", export.Content.Headers.ContentDisposition!.DispositionType);
             Assert.Equal("text/plain", export.Content.Headers.ContentType!.MediaType);
         }
+        await using (var limitsDb = isolated.CreateContext())
+        {
+            var bounded = new EfAgentChatStore(limitsDb);
+            await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ChatExportTooLargeException>(() => bounded.GetExportMessagesAsync(actor.Id, first.Id, 100, 1, default));
+            await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ChatExportTooLargeException>(() => bounded.GetExportMessagesAsync(actor.Id, first.Id, 1, 100_000, default));
+        }
         using (var renamed = await host.SendAsync(HttpMethod.Patch, $"/api/agent-chats/{second.Id}", $$"""{"title":"  renamed   chat ","agentId":"{{hiddenVersion.AgentId}}","userId":"{{publisher.Id}}"}"""))
         {
             Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);

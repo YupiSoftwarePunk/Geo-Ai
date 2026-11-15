@@ -27,7 +27,7 @@ public sealed class DocumentRegistrationHttpTests
             {
                 services.AddSingleton<IDocumentCatalogStore>(new Administrator());
                 services.AddSingleton<IDocumentFileCatalog>(new Selection(selected));
-                services.AddSingleton<IDocumentContentReader>(new doc_reader.Infrastructure.Documents.DocumentContentReader(options));
+                services.AddSingleton<IDocumentContentReader>(new doc_reader.Infrastructure.Documents.DocumentContentReader(options, TestDocumentLimits.Settings));
             });
             await host.LoginAsync("admin");
             using var response = await host.SendAsync(HttpMethod.Post, "/api/admin/documents", """{"sourceFileId":"selected","knowledgeSourceIds":[],"access":{"userIds":[],"groupIds":[]}}""");

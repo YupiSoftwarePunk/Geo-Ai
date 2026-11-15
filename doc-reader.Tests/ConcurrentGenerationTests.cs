@@ -206,7 +206,7 @@ public sealed class ConcurrentGenerationTests
         Content = new StringContent(value, Encoding.UTF8, "application/json")
     };
     private static ChatService Service(State state, FakeGenerator generator) => new(state, generator,
-        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+        new ChatHistoryOptions(12), PaginationOptions.Default, NullLogger<ChatService>.Instance, state, new FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
 
     private sealed class AllowedScope : doc_reader.Application.Contracts.IDocumentScopeValidator
     {

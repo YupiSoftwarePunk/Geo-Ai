@@ -5,7 +5,7 @@ namespace doc_reader.Infrastructure.Documents;
 
 // Adapts a structured, bounded spreadsheet parser to the existing text extraction contract.
 // Raw formulas and cached formula values are deliberately excluded from indexed text.
-public sealed class SpreadsheetDocumentExtractor(ISpreadsheetExtractor spreadsheet) : IDocumentTextExtractor
+public sealed class SpreadsheetDocumentExtractor(ISpreadsheetExtractor spreadsheet, int? maxCharacters = null, int? maxSegments = null) : IDocumentTextExtractor
 {
     private readonly ISpreadsheetExtractor spreadsheet = spreadsheet ?? throw new ArgumentNullException(nameof(spreadsheet));
     public string Version => "spreadsheet-segments-v4:" + spreadsheet.Version;
@@ -27,6 +27,31 @@ public sealed class SpreadsheetDocumentExtractor(ISpreadsheetExtractor spreadshe
             return new(source, Version, [], errors: [new(error)]);
         }
         var segments = new List<ExtractionSegment>();
+        long characters = 0;
+        void Add(ExtractionSegment segment)
+        {
+            if (maxSegments.HasValue && segments.Count >= maxSegments.Value ||
+                maxCharacters.HasValue && segment.Text.Length > maxCharacters.Value - characters)
+                throw new ExtractionLimitExceededException();
+            characters += segment.Text.Length;
+            segments.Add(segment);
+        }
+        string JoinBounded(IEnumerable<string> values, char delimiter)
+        {
+            var output = new System.Text.StringBuilder();
+            var first = true;
+            foreach (var value in values)
+            {
+                token.ThrowIfCancellationRequested();
+                var nextLength = (long)output.Length + value.Length + (first ? 0 : 1);
+                if (maxCharacters.HasValue && nextLength > maxCharacters.Value - characters)
+                    throw new ExtractionLimitExceededException();
+                if (!first) output.Append(delimiter);
+                output.Append(value);
+                first = false;
+            }
+            return output.ToString();
+        }
         foreach (var table in result.Tables)
         {
             var headerRowNumbers = table.Columns.Where(column => column.HeaderRow.HasValue).Select(column => column.HeaderRow!.Value).ToHashSet();
@@ -50,7 +75,7 @@ public sealed class SpreadsheetDocumentExtractor(ISpreadsheetExtractor spreadshe
                         cell.Kind is SpreadsheetValueKind.Blank or SpreadsheetValueKind.Error or SpreadsheetValueKind.Unknown ||
                         string.IsNullOrWhiteSpace(cell.RawValue)) continue;
                     var location = new ExtractionTableLocation(table.Id, table.SheetName, row.Number, row.Number, cell.Column, cell.Column);
-                    segments.Add(new ExtractionSegment(segments.Count, cell.RawValue, ExtractionSegmentKind.Table, table: location));
+                    Add(new ExtractionSegment(segments.Count, cell.RawValue, ExtractionSegmentKind.Table, table: location));
                     rowCells.Add(cell);
                 }
                 // A row-level segment preserves relationships between values for retrieval.
@@ -68,12 +93,12 @@ public sealed class SpreadsheetDocumentExtractor(ISpreadsheetExtractor spreadshe
                         return $"столбец {cell.Column}: {cell.RawValue}";
                     }
                     var text = table.Delimiter is char delimiter
-                        ? string.Join(delimiter, row.Cells.Select(cell => CsvField(cell, delimiter)))
-                        : string.Join("\t", rowCells.Select(FormatCell));
+                        ? JoinBounded(row.Cells.Select(cell => CsvField(cell, delimiter)), delimiter)
+                        : JoinBounded(rowCells.Select(FormatCell), '\t');
                     var location = new ExtractionTableLocation(table.Id, table.SheetName,
                         headerRows.Count == 0 ? row.Number : Math.Min(row.Number, headerRows.Min()),
                         headerRows.Count == 0 ? row.Number : Math.Max(row.Number, headerRows.Max()), rowCells[0].Column, rowCells[^1].Column);
-                    segments.Add(new ExtractionSegment(segments.Count, text, ExtractionSegmentKind.Table, table: location));
+                    Add(new ExtractionSegment(segments.Count, text, ExtractionSegmentKind.Table, table: location));
                 }
             }
         }

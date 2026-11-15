@@ -16,4 +16,9 @@ public interface IProcessingJobStore
     Task<ProcessingJobClaim?> ClaimNextAsync(CancellationToken token);
     Task<ProcessingJob> CompleteAsync(ProcessingJobClaim claim, ProcessingFailure? failure, IReadOnlyList<ProcessingWarning> warnings,
         int? indexedFragments, string? observedContentHash, string? observedExtractionKey, CancellationToken token);
+    // The operation is still fenced by its original claim. The reason is safe,
+    // server-generated metadata and must never be supplied by a client.
+    Task<ProcessingJob> CompleteInterruptedAsync(ProcessingJobClaim claim, ProcessingInterruption reason,
+        string? observedContentHash, string? observedExtractionKey, CancellationToken token) =>
+        CompleteAsync(claim, ProcessingFailure.ProcessingFailed, [], null, observedContentHash, observedExtractionKey, token);
 }

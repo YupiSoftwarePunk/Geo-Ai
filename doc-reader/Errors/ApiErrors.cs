@@ -48,6 +48,7 @@ public static class ApiErrors
     public static readonly Definition InternalError = new(500, "internal_error", "Не удалось выполнить запрос.");
     public static readonly Definition NotImplemented = new(501, "not_implemented", "Маршрут зарегистрирован; бизнес-логика ещё не реализована. Для тестовых ответов включите API_FIXTURES_ENABLED.");
     public static readonly Definition ServiceUnavailable = new(503, "service_unavailable", "Сервис временно недоступен.");
+    public static readonly Definition FeatureNotConfigured = new(503, "feature_not_configured", "Операция недоступна: не настроены обязательные ограничения. Обратитесь к администратору.");
     public static readonly Definition ChatGenerationFailed = new(503, "chat_generation_failed", "The chat message could not be completed.");
     public static readonly Definition QueryFailed = new(503, "query_failed", "The document query could not be completed.");
     public static readonly Definition DependenciesUnavailable = new(503, "dependencies_unavailable", "Зависимости сервиса не готовы.");

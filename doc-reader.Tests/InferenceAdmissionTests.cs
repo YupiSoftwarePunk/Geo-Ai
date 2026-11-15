@@ -48,7 +48,7 @@ public sealed class InferenceAdmissionTests
         var store = new AgentStore();
         var agent = AgentService(store, pipeline, state, executor);
         var chat = new ChatService(state, pipeline, new(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor, inputLimits: TestPromptLimits.Default);
         var id = agentChat ? store.Conversation.Chat.Id : (await chat.CreateAsync("chat", default)).Id;
         Task Send(CancellationToken token) => agentChat
             ? agent.SendAsync(id, "question", false, token)
@@ -83,7 +83,7 @@ public sealed class InferenceAdmissionTests
         var pipeline = new RagPipeline(Options(), model, executor: executor);
         var state = new State();
         var chat = new ChatService(state, pipeline, new(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor, inputLimits: TestPromptLimits.Default);
         var id = (await chat.CreateAsync("chat", default)).Id;
         var first = chat.SendMessageAsync(id, "first", false, null, default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -166,11 +166,11 @@ public sealed class InferenceAdmissionTests
         });
         var pipeline = new RagPipeline(Options(), model, executor: executor);
         var state = new State();
-        var query = new QueryService(pipeline, new Documents(), state, new AllowGenerationAccess(), executor);
+        var query = new QueryService(pipeline, new Documents(), state, new AllowGenerationAccess(), executor, inputLimits: TestPromptLimits.Default);
         var first = query.QueryAsync("first", false, default);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var chat = new ChatService(state, new Generator(), new(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor, inputLimits: TestPromptLimits.Default);
         var id = (await chat.CreateAsync("own chat", default)).Id;
         var second = chat.SendMessageAsync(id, "queued", false, null, default);
         Assert.Empty(state.Messages);
@@ -208,7 +208,7 @@ public sealed class InferenceAdmissionTests
         else
         {
             var service = new ChatService(state, pipeline, new(12), PaginationOptions.Default,
-                NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+                NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor, inputLimits: TestPromptLimits.Default);
             var id = (await service.CreateAsync("safe", default)).Id;
             pending = service.SendMessageAsync(id, "hello", false, null, default,
                 channel == "stream" ? (_, _) => Task.CompletedTask : null);
@@ -225,7 +225,7 @@ public sealed class InferenceAdmissionTests
     }
 
     private static AgentMessageService AgentService(AgentStore store, RagPipeline pipeline, State state, IInferenceExecutor executor) =>
-        new(store, pipeline, new EmptyAgentDocuments(), new Documents(), new AllowGenerationAccess(), state, new(12), NullLogger<AgentMessageService>.Instance, executor);
+        new(store, pipeline, new EmptyAgentDocuments(), new Documents(), new AllowGenerationAccess(), state, new(12), NullLogger<AgentMessageService>.Instance, executor, inputLimits: TestPromptLimits.Default);
 
     [Fact]
     public async Task EmbeddingsHoldTheSameCapacityAsGenerationAndReleaseItOnCancellation()
@@ -281,7 +281,7 @@ public sealed class InferenceAdmissionTests
             }
         };
         var service = new ChatService(state, generator, new(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor);
+            NullLogger<ChatService>.Instance, state, new Documents(), new AllowGenerationAccess(), executor, inputLimits: TestPromptLimits.Default);
         var chatId = (await service.CreateAsync("safe", default)).Id;
         Task Send() => service.SendMessageAsync(chatId, "hello", false, null, default, (_, _) => Task.CompletedTask);
         var first = Send();

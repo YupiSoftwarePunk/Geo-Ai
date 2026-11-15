@@ -11,12 +11,13 @@ namespace doc_reader.Application.Services;
 public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGenerator generator, IAgentDocumentLibrary documents,
     IDocumentLibrary links, IGenerationAccessValidator access, ICurrentUser currentUser, ChatHistoryOptions historyOptions, ILogger<AgentMessageService> logger, IInferenceExecutor executor,
     MessageRequestService? requests = null, IToolAccessValidator? toolAccess = null, IAgentDocumentStore? agentDocuments = null,
-    IChatOperationLock? chatLock = null)
+    IChatOperationLock? chatLock = null, PromptInputLimits? inputLimits = null)
 {
     private IChatOperationLock Locks => chatLock ?? ChatMessageLock.Shared;
 
     public Task<ChatMessageResponse?> SendAsync(Guid chatId, string prompt, bool useDocuments, CancellationToken token, Guid? idempotencyKey = null)
     {
+        (inputLimits ?? throw new FeatureNotConfiguredException()).Validate(prompt);
         Task<ChatMessageResponse?> Generate(CancellationToken cancellation) => ExecuteWithChatLockAsync(chatId,
             inner => SendCoreAsync(chatId, prompt, useDocuments, inner, idempotencyKey: idempotencyKey), cancellation);
         return idempotencyKey is Guid key
@@ -26,6 +27,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
 
     public Task<ChatMessageResponse?> SendSamplingResultAsync(Guid chatId, string prompt, System.Text.Json.JsonElement result, CancellationToken token)
     {
+        (inputLimits ?? throw new FeatureNotConfiguredException()).Validate(prompt);
         var criteria = result.GetProperty("criteria");
         var key = result.TryGetProperty("extractionKey", out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
         var sampling = new StoredSamplingContext(criteria.GetProperty("documentId").GetGuid(),
@@ -43,6 +45,7 @@ public sealed class AgentMessageService(IAgentMessageStore store, IAgentAnswerGe
         var conversation = await store.FindExecutableAsync(currentUser.UserId, chatId, token);
         if (conversation is null) return null;
         var version = conversation.Version;
+        (inputLimits ?? throw new FeatureNotConfiguredException()).Validate(prompt, version.ContextTokens, version.MaxOutputTokens);
         useDocuments |= version.RequiresDocumentGrounding;
         await access.ValidateAgentAsync(currentUser.UserId, currentUser.SessionId, chatId, version.Id, token);
         var sampling = confirmedSampling;

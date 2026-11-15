@@ -54,7 +54,7 @@ public static class DocumentCommands
                 throw new ApplicationConfigurationException("Apply backend migrations before running document maintenance commands.");
             var accountsStore = new EfAccountStore(database);
             var catalog = new EfDocumentCatalogStore(database);
-            var reader = new DocumentContentReader(options);
+            var reader = new DocumentContentReader(options, new MaintenanceSettings(database));
             var library = new FileDocumentLibrary(catalog, reader, new MaintenanceUser());
             var accounts = new AccountService(accountsStore, new EfChatStore(database), new UserPasswordHasher(),
                 new MaintenanceUser(), PaginationOptions.Default, library, options.Sessions, TimeProvider.System, options.LoginProtection);
@@ -107,5 +107,14 @@ public static class DocumentCommands
     {
         public Guid UserId => throw new InvalidOperationException("Maintenance does not impersonate an HTTP principal.");
         public Guid SessionId => throw new InvalidOperationException("Maintenance does not impersonate an HTTP principal.");
+    }
+
+    private sealed class MaintenanceSettings(ChatDbContext database) : IRuntimeSettings
+    {
+        public async Task<doc_reader.Application.DTO.Administration.SystemSettingsResponse> ReadAsync(CancellationToken token)
+        {
+            var row = await database.Set<doc_reader.Domain.Entities.SystemSettings>().AsNoTracking().SingleAsync(token);
+            return new(row.MaxFileSizeBytes, row.ModelTimeoutSeconds, row.MaxConcurrentJobs);
+        }
     }
 }

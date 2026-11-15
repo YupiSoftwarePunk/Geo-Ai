@@ -136,11 +136,12 @@ public sealed class PostgresSystemAdministrationTests
             await db.Database.MigrateAsync();
         }
         using var clear = await f.Save(null, null, null); Assert.Equal(HttpStatusCode.OK, clear.StatusCode);
-        using var download = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download"); Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        using var download = await f.Host.SendAsync(HttpMethod.Get, "/api/documents/" + f.Docs[0].Id + "/download"); Assert.Equal(HttpStatusCode.ServiceUnavailable, download.StatusCode);
+        Assert.Contains("feature_not_configured", await download.Content.ReadAsStringAsync());
         using (var archive = await f.Host.SendAsync(HttpMethod.Get, archivedRoute))
         {
-            Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
-            Assert.Equal("DOCUMENT_CONTENT", await archive.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, archive.StatusCode);
+            Assert.Contains("feature_not_configured", await archive.Content.ReadAsStringAsync());
         }
         await using var second = await Fixture.StartHost(f.Database);
         using var login = await second.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"settings-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -156,7 +157,7 @@ public sealed class PostgresSystemAdministrationTests
         using var failed = await f.Save(4, null, null); Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.DoesNotContain("deny_settings", await failed.Content.ReadAsStringAsync());
         await using (var db = f.Database.CreateContext())
-        { Assert.Null((await db.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes); await db.Users.Where(user => user.Id == f.Admin.Id).ExecuteUpdateAsync(update => update.SetProperty(user => user.Role, "user")); }
+        { Assert.Equal(100_000_000, (await db.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes); await db.Users.Where(user => user.Id == f.Admin.Id).ExecuteUpdateAsync(update => update.SetProperty(user => user.Role, "user")); }
         await using var scope = f.Host.Services.CreateAsyncScope();
         await Assert.ThrowsAsync<ResourceAccessDeniedException>(() => scope.ServiceProvider.GetRequiredService<ISystemAdministrationStore>().GetAsync(f.Admin.Id, default));
     }
@@ -204,11 +205,11 @@ public sealed class PostgresSystemAdministrationTests
             await probe.First.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.Equal(1, probe.Active);
             await using (var db = f.Database.CreateContext())
                 Assert.Equal(ProcessingJobStage.Indexing, (await db.ProcessingJobs.SingleAsync(job => job.Status == ProcessingJobState.Processing)).Stage);
-            using var increase = await f.Save(null, null, 2); Assert.Equal(HttpStatusCode.OK, increase.StatusCode);
+            using var increase = await f.Save(100_000_000, null, 2); Assert.Equal(HttpStatusCode.OK, increase.StatusCode);
             await probe.Second.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.Equal(2, probe.Active);
             using var status = await f.Host.SendAsync(HttpMethod.Get, "/api/admin/status");
             var counts = (await status.Content.ReadFromJsonAsync<SystemStatusResponse>())!; Assert.Equal(2, counts.ProcessingJobs); Assert.Equal(0, counts.QueuedJobs);
-            using var decrease = await f.Save(null, null, 1); Assert.Equal(HttpStatusCode.OK, decrease.StatusCode); Assert.Equal(2, probe.Active);
+            using var decrease = await f.Save(100_000_000, null, 1); Assert.Equal(HttpStatusCode.OK, decrease.StatusCode); Assert.Equal(2, probe.Active);
             probe.Release.TrySetResult();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (true) { await using var db = f.Database.CreateContext(); if (await db.ProcessingJobs.AllAsync(job => job.Status == ProcessingJobState.Succeeded, timeout.Token)) break; await Task.Delay(25, timeout.Token); }
@@ -447,12 +448,12 @@ public sealed class PostgresSystemAdministrationTests
             {
                 var admin = new AppUser { Username = "admin", NormalizedUsername = "ADMIN", Role = "admin" }; admin.PasswordHash = new UserPasswordHasher().Hash(admin, "settings-test-password");
                 var source = new KnowledgeSource { Name = "source", UpdatedByUserId = admin.Id };
-                await using (var db = database.CreateContext()) { await db.Database.MigrateAsync(); db.AddRange(admin, source); db.KnowledgeSourceUserAccess.Add(new() { KnowledgeSourceId = source.Id, UserId = admin.Id }); await db.SaveChangesAsync(); }
+                await using (var db = database.CreateContext()) { await db.Database.MigrateAsync(); (await db.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes = 100_000_000; db.AddRange(admin, source); db.KnowledgeSourceUserAccess.Add(new() { KnowledgeSourceId = source.Id, UserId = admin.Id }); await db.SaveChangesAsync(); }
                 var host = await StartHost(database); var docs = new List<Document>();
                 for (var i = 0; i < 2; i++)
                 {
                     var name = i + ".txt"; var options = host.Services.GetRequiredService<BackendOptions>(); await File.WriteAllTextAsync(Path.Combine(options.Storage.DocumentRoot, name), "DOCUMENT_CONTENT");
-                    await using var db = database.CreateContext(); docs.Add(await new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(options)).RegisterAsync(admin.Id, admin.Id, name, [], [], "settings-seed", default, [source.Id]));
+                    await using var db = database.CreateContext(); docs.Add(await new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(options, settings: TestDocumentLimits.Settings)).RegisterAsync(admin.Id, admin.Id, name, [], [], "settings-seed", default, [source.Id]));
                 }
                 using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"settings-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
                 return new(database, host, admin, source, docs.ToArray());

@@ -18,7 +18,7 @@ public sealed class ConversationContextHttpTests
     [InlineData("stream")]
     [InlineData("agent")]
     [InlineData("query")]
-    public async Task OversizedInputHasSafe400AndTerminalFailedStateAndNextRequestSucceeds(string channel)
+    public async Task OversizedInputHasSafe400WithoutSavingMessagesAndNextRequestSucceeds(string channel)
     {
         using var model = new ConversationContextTests.Model();
         var pipeline = new RagPipeline(BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()), model);
@@ -43,7 +43,8 @@ public sealed class ConversationContextHttpTests
         if (channel != "query")
         {
             var messages = channel == "agent" ? agent.Messages : host.State.Messages;
-            Assert.Equal(ChatMessageStatus.Failed, Assert.Single(messages, message => message.Role == ChatMessageRole.Assistant).Status);
+            // Preflight rejects input before creating either message or starting inference.
+            Assert.Empty(messages);
             Assert.DoesNotContain(messages, message => message.Status == ChatMessageStatus.Pending);
         }
         using var recovery = await host.SendAsync(HttpMethod.Post, path, """{"prompt":"Привет","useDocuments":false}""");

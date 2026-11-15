@@ -62,7 +62,7 @@ public sealed class PostgresDocumentDownloadTests
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
             services.AddSingleton<IDocumentFileReader>(provider =>
             {
-                files.Inner = new DocumentFileReader(provider.GetRequiredService<BackendOptions>());
+                files.Inner = new DocumentFileReader(provider.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings);
                 return files;
             });
         });

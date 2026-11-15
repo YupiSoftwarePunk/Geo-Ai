@@ -37,6 +37,7 @@ public static class DependencyInjection
         builder.Services.AddSingleton(new doc_reader.Infrastructure.Hosting.AuditFailureBufferOptions(outboxLimit));
         builder.Services.AddInfrastructure(connectionString, backendOptions, healthProbes);
         builder.Services.AddSingleton(new ChatHistoryOptions(backendOptions.Rag.HistoryMessages));
+        builder.Services.AddSingleton(new PromptInputLimits(backendOptions.Model.ContextLength, backendOptions.Model.MaxOutputTokens, backendOptions.Model.ContextOverheadTokens));
         builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
         builder.Services.AddScoped<QueryService>();
         builder.Services.AddScoped<ChatService>();
@@ -73,18 +74,28 @@ public static class DependencyInjection
         builder.Services.AddScoped<AgentConfigurationService>();
         builder.Services.AddScoped<AgentChatService>();
         builder.Services.AddScoped<AgentMessageService>();
+        static int? OptionalPositiveLimit(IConfiguration configuration, string key)
+        {
+            var text = configuration[key];
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) && value > 0
+                ? value : throw new ApplicationConfigurationException($"{key} must be a positive integer.");
+        }
+        builder.Services.AddSingleton(new ChatExportLimits(
+            OptionalPositiveLimit(builder.Configuration, "CHAT_EXPORT_MAX_MESSAGES"),
+            OptionalPositiveLimit(builder.Configuration, "CHAT_EXPORT_MAX_UTF8_BYTES")));
         builder.Services.AddSingleton(new doc_reader.Application.Models.GeologicalDraftLimits(
-            int.TryParse(builder.Configuration["GEOLOGICAL_DRAFT_MAX_DOCUMENTS"], out var draftDocuments) ? draftDocuments : null,
-            int.TryParse(builder.Configuration["GEOLOGICAL_DRAFT_MAX_FRAGMENTS"], out var draftFragments) ? draftFragments : null,
-            int.TryParse(builder.Configuration["GEOLOGICAL_DRAFT_MAX_CHARACTERS"], out var draftCharacters) ? draftCharacters : null));
+            OptionalPositiveLimit(builder.Configuration, "GEOLOGICAL_DRAFT_MAX_DOCUMENTS"),
+            OptionalPositiveLimit(builder.Configuration, "GEOLOGICAL_DRAFT_MAX_FRAGMENTS"),
+            OptionalPositiveLimit(builder.Configuration, "GEOLOGICAL_DRAFT_MAX_CHARACTERS")));
         builder.Services.AddScoped<GeologicalDraftGenerationService>();
         builder.Services.AddScoped<ToolExecutionService>();
         builder.Services.AddSingleton<doc_reader.Api.Serialization.AgentChatExportWriter>();
         builder.Services.AddScoped<KnowledgeSourceService>();
         builder.Services.AddScoped<ProcessingJobService>();
         builder.Services.AddScoped<DocumentCatalogService>();
-        builder.Services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(),
-            int.TryParse(builder.Configuration["SAMPLING_ANALYSIS_MAX_ROWS"], out var limit) ? limit : null));
+        var samplingRowLimit = OptionalPositiveLimit(builder.Configuration, "SAMPLING_ANALYSIS_MAX_ROWS");
+        builder.Services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), samplingRowLimit));
         builder.Services.AddScoped(provider => new ToolCatalog(provider.GetRequiredService<SamplingAnalysisService>(),
             provider.GetRequiredService<IAgentMessageStore>(), provider.GetRequiredService<IAgentDocumentStore>()));
         builder.Services.AddScoped<DocumentDownloadService>();

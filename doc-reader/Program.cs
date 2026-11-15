@@ -35,6 +35,7 @@ try
     backendOptions.Storage.Prepare();
     builder.AddBackend(connectionString, backendOptions, healthProbes);
     builder.Services.AddHostedService<DocumentProcessingWorker>();
+    builder.Services.AddHostedService<MessageRequestRecoveryWorker>();
     builder.Services.AddHostedService<AuditRetentionWorker>();
     builder.Services.AddHostedService<AuditFailureRetryWorker>();
 }

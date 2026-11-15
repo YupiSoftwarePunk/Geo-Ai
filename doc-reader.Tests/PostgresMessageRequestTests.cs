@@ -30,6 +30,51 @@ public sealed class PostgresMessageRequestTests
     [PostgreSqlFact] public Task OrdinaryReplaySurvivesRestartButNeverRevocationOrDeletion() => VerifyAsync(false);
     [PostgreSqlFact] public Task AgentReplaySurvivesRestartButNeverRevocationOrDeletion() => VerifyAsync(true);
 
+    [PostgreSqlFact]
+    public async Task RecoveryWorkerSkipsLiveLeaseAndRecoversWithoutInference()
+    {
+        await using var isolated = await Database.CreateAsync();
+        var user = User("worker-recovery", "user");
+        var chat = new Chat { UserId = user.Id, CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow };
+        var unfinished = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Pending, Content = "partial", CreatedAtUtc = DateTime.UtcNow };
+        var completed = new ChatMessage { ChatId = chat.Id, Role = ChatMessageRole.Assistant, Status = ChatMessageStatus.Completed, Content = "durable answer", CreatedAtUtc = DateTime.UtcNow };
+        var liveKey = Guid.NewGuid(); var completeKey = Guid.NewGuid();
+        await using (var db = isolated.CreateContext())
+        {
+            await db.Database.MigrateAsync(); db.Users.Add(user); db.Chats.Add(chat); db.ChatMessages.AddRange(unfinished, completed);
+            await db.SaveChangesAsync();
+            db.Set<ChatMessageRequest>().AddRange(
+                new() { ChatId = chat.Id, Key = liveKey, BodyHash = new string('a', 64), CreatedAtUtc = DateTime.UtcNow, Status = MessageRequestStatus.Pending, AssistantMessageId = unfinished.Id },
+                new() { ChatId = chat.Id, Key = completeKey, BodyHash = new string('b', 64), CreatedAtUtc = DateTime.UtcNow, Status = MessageRequestStatus.Pending, AssistantMessageId = completed.Id });
+            await db.SaveChangesAsync();
+        }
+        var services = new ServiceCollection();
+        services.AddScoped(_ => isolated.CreateContext());
+        services.AddScoped<IMessageRequestStore, EfMessageRequestStore>();
+        await using var provider = services.BuildServiceProvider();
+        var options = BackendOptions.Read(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Path.GetTempPath());
+        using var worker = new doc_reader.Infrastructure.Hosting.MessageRequestRecoveryWorker(provider.GetRequiredService<IServiceScopeFactory>(), options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<doc_reader.Infrastructure.Hosting.MessageRequestRecoveryWorker>.Instance);
+        await using (var holder = isolated.CreateContext())
+        {
+            var active = new EfMessageRequestStore(holder);
+            await using var lease = await active.TryAcquireAsync(chat.Id, liveKey, default);
+            Assert.NotNull(lease);
+            await worker.RecoverBatchAsync(default);
+            await using var check = isolated.CreateContext();
+            Assert.Equal(MessageRequestStatus.Pending, (await check.Set<ChatMessageRequest>().SingleAsync(row => row.Key == liveKey)).Status);
+            Assert.Equal(MessageRequestStatus.Completed, (await check.Set<ChatMessageRequest>().SingleAsync(row => row.Key == completeKey)).Status);
+        }
+        await worker.RecoverBatchAsync(default); // complete the scan and reset its cursor
+        await worker.RecoverBatchAsync(default);
+        await using var final = isolated.CreateContext();
+        var interrupted = await final.Set<ChatMessageRequest>().SingleAsync(row => row.Key == liveKey);
+        Assert.Equal(MessageRequestStatus.Failed, interrupted.Status);
+        Assert.Equal(MessageRequestFailure.Interrupted, interrupted.Failure);
+        Assert.Equal("", (await final.ChatMessages.SingleAsync(row => row.Id == unfinished.Id)).Content);
+        Assert.Equal("durable answer", (await final.ChatMessages.SingleAsync(row => row.Id == completed.Id)).Content);
+    }
+
     private static async Task VerifyAsync(bool agent)
     {
         await using var isolated = await Database.CreateAsync();
@@ -73,6 +118,7 @@ public sealed class PostgresMessageRequestTests
         {
             var host = await Host.StartAsync(configureServices: services =>
             {
+            services.AddSingleton(TestPromptLimits.Default);
                 services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
                 services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>(); services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
                 services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();

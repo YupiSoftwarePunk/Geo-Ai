@@ -34,7 +34,7 @@ public sealed class GeologicalDraftGenerationService(IAgentMessageStore agents, 
     public async Task<GeologicalDraft?> GenerateAsync(Guid chatId, GeologicalDraftRequest request, CancellationToken token)
     {
         if (limits.MaxDocuments is null or <= 0 || limits.MaxFragments is null or <= 0 || limits.MaxCharacters is null or <= 0)
-            throw new InvalidOperationException("Geological draft limits are not configured.");
+            throw new FeatureNotConfiguredException();
         if (request is null || request.Goal is not ("summary" or "description" or "report") || request.DocumentIds is null ||
             request.DocumentIds.Count == 0 || request.DocumentIds.Count > limits.MaxDocuments ||
             request.DocumentIds.Any(id => id == Guid.Empty) || request.DocumentIds.Distinct().Count() != request.DocumentIds.Count)

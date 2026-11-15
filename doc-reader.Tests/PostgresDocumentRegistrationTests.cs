@@ -143,7 +143,7 @@ public sealed class PostgresDocumentRegistrationTests
         Assert.Equal(id, before.Id);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("original content"))), before.ContentHash);
         Assert.Single(await db.AuditEvents.Where(e => e.Action == "document.registered").ToArrayAsync());
-        var reader = new DocumentContentReader(fixture.Host.Services.GetRequiredService<BackendOptions>());
+        var reader = new DocumentContentReader(fixture.Host.Services.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings);
         var snapshot = await reader.ReadAsync("versioned.txt", default);
         await new EfDocumentCatalogStore(db).RefreshAsync(fixture.Admin.Id, id, snapshot, "version-refresh", default);
         var refreshed = await db.Documents.AsNoTracking().SingleAsync();
@@ -181,7 +181,7 @@ public sealed class PostgresDocumentRegistrationTests
                     services.AddSingleton(new doc_reader.Api.Fixtures.ApiFixtureOptions(fixturesEnabled));
                     services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
                     services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
-                    if (revokeDuringRead) services.AddScoped<IDocumentContentReader>(provider => new RevokingReader(new DocumentContentReader(provider.GetRequiredService<BackendOptions>()), database, admin.Id));
+                    if (revokeDuringRead) services.AddScoped<IDocumentContentReader>(provider => new RevokingReader(new DocumentContentReader(provider.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings), database, admin.Id));
                 });
                 using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"registration-test-password"}""");
                 Assert.Equal(HttpStatusCode.OK, login.StatusCode);

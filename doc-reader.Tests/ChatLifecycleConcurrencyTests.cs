@@ -23,7 +23,7 @@ public sealed class ChatLifecycleConcurrencyTests
             OnStream = async (_, token) => { entered.TrySetResult(); await release.Task.WaitAsync(token); }
         };
         var service = new ChatService(state, generator, new(12), PaginationOptions.Default, NullLogger<ChatService>.Instance,
-            state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+            state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
         var chat = await service.CreateAsync("original", default);
         var sending = service.SendMessageAsync(chat.Id, "question", false, null, default, (_, _) => Task.CompletedTask);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -109,7 +109,7 @@ public sealed class ChatLifecycleConcurrencyTests
             var actor = new ApplicationServicesTests.State();
             var documents = new ApplicationServicesTests.FakeDocuments();
             Sender = new(Store, new Generator(Entered, Release), new EmptyAgentDocuments(), documents, Access, actor,
-                new(12), NullLogger<AgentMessageService>.Instance, new ImmediateInferenceExecutor());
+                new(12), NullLogger<AgentMessageService>.Instance, new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
             chats = new(Store, actor, documents, PaginationOptions.Default, new EmptyAgentDocuments(), Access);
         }
         internal async Task Mutate(bool delete, CancellationToken token)

@@ -8,12 +8,7 @@ internal static class DocumentFileBytes
     {
         var limit = settings is null ? null : (await settings.ReadAsync(token)).MaxFileSizeBytes;
         validatePath?.Invoke();
-        if (limit is null)
-        {
-            var bytes = await File.ReadAllBytesAsync(path, token);
-            validatePath?.Invoke();
-            return bytes;
-        }
+        if (limit is null or <= 0) throw new FeatureNotConfiguredException();
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
         if (file.Length > limit.Value) throw new DocumentTooLargeException();
         using var output = new MemoryStream(); var buffer = new byte[81920];

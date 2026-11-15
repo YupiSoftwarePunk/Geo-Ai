@@ -61,6 +61,7 @@ public sealed class PostgresSamplingAnalysisTests
         await using (var database = isolated.CreateContext()) { database.Documents.AddRange(document, outside); database.Chats.Add(chat); await database.SaveChangesAsync(); }
         await using var host = await Host.StartAsync(configureServices: services =>
         {
+            services.AddSingleton(TestPromptLimits.Default);
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>();
             services.AddScoped<IAgentMessageStore, EfAgentMessageStore>(); services.AddScoped<ISamplingContextStore, EfSamplingContextStore>(); services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();

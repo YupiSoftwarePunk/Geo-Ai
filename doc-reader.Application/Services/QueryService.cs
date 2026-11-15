@@ -1,15 +1,19 @@
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.Exceptions;
 using doc_reader.Application.Contracts;
+using doc_reader.Application.Options;
 
 namespace doc_reader.Application.Services;
 
-public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary library, ICurrentUser currentUser, IGenerationAccessValidator access, IInferenceExecutor executor)
+public sealed class QueryService(IAnswerGenerator answers, IDocumentLibrary library, ICurrentUser currentUser, IGenerationAccessValidator access, IInferenceExecutor executor, PromptInputLimits? inputLimits = null)
 {
     public IReadOnlyList<string> SupportedExtensions => library.SupportedExtensions;
 
-    public Task<QueryResponse> QueryAsync(string prompt, bool useDocuments, CancellationToken token) =>
-        executor.ExecuteAsync(cancellation => QueryCoreAsync(prompt, useDocuments, cancellation), token);
+    public Task<QueryResponse> QueryAsync(string prompt, bool useDocuments, CancellationToken token)
+    {
+        (inputLimits ?? throw new FeatureNotConfiguredException()).Validate(prompt);
+        return executor.ExecuteAsync(cancellation => QueryCoreAsync(prompt, useDocuments, cancellation), token);
+    }
 
     private async Task<QueryResponse> QueryCoreAsync(string prompt, bool useDocuments, CancellationToken token)
     {

@@ -309,6 +309,7 @@ public sealed class ChatMessageHttpTests
         builder.Services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<FakeGenerator>());
         builder.Services.AddSingleton<IDocumentLibrary>(new FakeDocuments { Documents = [new("test.txt", "test document", DocumentId)] });
         builder.Services.AddSingleton(new ChatHistoryOptions(12));
+        builder.Services.AddSingleton(new PromptInputLimits(4096, 512, 256));
         builder.Services.AddSingleton(PaginationOptions.Default);
         builder.Services.AddScoped<ChatService>();
         builder.Services.AddScoped<QueryService>();

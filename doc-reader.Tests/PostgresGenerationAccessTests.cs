@@ -94,7 +94,7 @@ public sealed class PostgresGenerationAccessTests
             var catalog = new EfDocumentCatalogStore(database);
             var row = Assert.Single(await catalog.ReadableAsync(actor.Id, default), item => item.Id == document.Id);
             var source = await SourceDocumentReader.ReadAsync(row, actor.Id, catalog,
-                new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()), default);
+                new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings), default);
             Assert.NotNull(source);
             var pipeline = Assert.IsType<RagPipeline>(host.Services.GetRequiredService<IAnswerGenerator>());
             await pipeline.IndexAsync(source, token => catalog.ValidateAsync(actor.Id, [source], token), default);

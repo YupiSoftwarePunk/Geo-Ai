@@ -69,6 +69,8 @@ public sealed class AgentChatsController(AgentChatService chats, AgentChatExport
     [EndpointSummary("Экспортировать свою разрешённую историю диалога с агентом")]
     [ProducesResponseType<string>(200, "text/plain")]
     [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(413)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
     public async Task<IActionResult> Export([NotEmptyGuid] Guid chatId, CancellationToken token)
     {
         var export = await chats.ExportAsync(chatId, token);

@@ -10,6 +10,7 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
     public int? MaxArchiveEntries { get; init; }
     public long? MaxArchiveUncompressedBytes { get; init; }
     public int? MaxArchiveXmlDepth { get; init; }
+    public int? MaxPdfStackDepth { get; init; }
 
     public static DocumentExtractionOptions Read(IConfiguration configuration)
     {
@@ -34,7 +35,8 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
         if (archiveEntries.HasValue != archiveBytes.HasValue || archiveEntries.HasValue != archiveDepth.HasValue)
             throw ConfigurationValue.Error("DOCUMENT_ARCHIVE_MAX_ENTRIES", "archive limits must be configured together");
         var result = new DocumentExtractionOptions(encoding, Limit("DOCUMENT_EXTRACTION_MAX_CHARACTERS"), Limit("DOCUMENT_EXTRACTION_MAX_SEGMENTS"))
-        { MaxArchiveEntries = archiveEntries, MaxArchiveUncompressedBytes = archiveBytes, MaxArchiveXmlDepth = archiveDepth };
+        { MaxArchiveEntries = archiveEntries, MaxArchiveUncompressedBytes = archiveBytes, MaxArchiveXmlDepth = archiveDepth,
+          MaxPdfStackDepth = Limit("DOCUMENT_PDF_MAX_STACK_DEPTH") };
         if (!ConfigurationValue.Boolean(configuration, "DOCUMENT_SPREADSHEET_ENABLED", false)) return result;
         int Required(string key) => string.IsNullOrWhiteSpace(configuration[key])
             ? throw ConfigurationValue.Error(key, "is required when structured spreadsheet extraction is enabled")

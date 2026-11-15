@@ -136,7 +136,7 @@ public sealed class DocumentDownloadTests
     }
 
     private static DocumentFileReader Reader(string root) => new(BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()) with
-    { Storage = new StorageOptions(root, Path.Combine(root, "keys")) });
+    { Storage = new StorageOptions(root, Path.Combine(root, "keys")) }, TestDocumentLimits.Settings);
 
     private sealed class Store : EmptyDocumentCatalogStore
     {

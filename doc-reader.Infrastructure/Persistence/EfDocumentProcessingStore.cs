@@ -6,7 +6,8 @@ using doc_reader.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 namespace doc_reader.Infrastructure.Persistence;
 
-public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentCatalogStore documents, IProcessingJobStore jobs, IDocumentFileReader? files = null) : IDocumentProcessingStore
+public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentCatalogStore documents, IProcessingJobStore jobs, IDocumentFileReader? files = null,
+    doc_reader.Infrastructure.Configuration.BackendOptions? options = null) : IDocumentProcessingStore
 {
     public async Task<ProcessingJob> EnqueueRefreshAsync(Guid actorId, Guid documentId, Guid? sourceId, string requestId, CancellationToken token)
     {
@@ -277,6 +278,7 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
         {
             await database.Entry(job).ReloadAsync(token);
             if (job.Status != ProcessingJobState.Processing) continue;
+            var interruptedStage = job.Stage;
             job.Finish(ProcessingFailure.ProcessingFailed, [], null, DateTime.UtcNow);
             database.AuditEvents.Add(new AuditEvent
             {
@@ -284,8 +286,10 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
                 EntityId = job.Id.ToString(),
                 Action = "processing_job.failed",
                 RequestId = "expired-" + Guid.NewGuid().ToString("N"),
-                Changes = JsonSerializer.Serialize(new { Failure = "ProcessingFailed" })
+                Changes = JsonSerializer.Serialize(new { Failure = "ProcessingFailed", Interruption = "LeaseExpired" })
             });
+            await database.SaveChangesAsync(token);
+            await InterruptedJobRetry.TryEnqueueAsync(database, job, interruptedStage, options?.DocumentJobAutoRetryLimit, token);
         }
         await database.SaveChangesAsync(token); await transaction.CommitAsync(token);
     }

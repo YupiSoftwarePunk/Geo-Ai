@@ -25,6 +25,35 @@ public sealed class DocumentArchiveGuardTests
     private static DocumentExtractionOptions Limits(int depth = 10) => new()
     { MaxArchiveEntries = 5, MaxArchiveUncompressedBytes = 10000, MaxArchiveXmlDepth = depth };
 
+    [Fact]
+    public async Task ArchiveGuardAcceptsArraySliceWithoutReadingBytesOutsideIt()
+    {
+        var archive = Archive("<a/>");
+        var padded = new byte[archive.Length + 8];
+        archive.CopyTo(padded, 4);
+        Assert.True(await DocumentArchiveGuard.WithinLimitsAsync(padded.AsMemory(4, archive.Length), 5, 10000, 10, default));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("not-an-integer")]
+    public void InvalidPdfStackLimitIsRejected(string value)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["DOCUMENT_PDF_MAX_STACK_DEPTH"] = value }).Build();
+        Assert.Throws<ApplicationConfigurationException>(() => DocumentExtractionOptions.Read(config));
+    }
+
+    [Fact]
+    public void PdfStackLimitIsOptionalAndPreservesConfiguredValue()
+    {
+        Assert.Null(DocumentExtractionOptions.Read(new ConfigurationBuilder().Build()).MaxPdfStackDepth);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["DOCUMENT_PDF_MAX_STACK_DEPTH"] = "100" }).Build();
+        Assert.Equal(100, DocumentExtractionOptions.Read(config).MaxPdfStackDepth);
+    }
+
     [Theory]
     [InlineData("file.docx")]
     [InlineData("file.xlsx")]
@@ -43,6 +72,14 @@ public sealed class DocumentArchiveGuardTests
         Assert.Contains(deep.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
         var many = await new DocumentTextExtractor(Limits()).ExtractAsync(Source("file.pptx"), Archive("<a/>", "<a/>", "<a/>", "<a/>", "<a/>", "<a/>"), default);
         Assert.Contains(many.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
+    }
+
+    [Fact]
+    public async Task XlsxRequiresBoundedSpreadsheetConfigurationEvenWhenArchiveLimitsAreSet()
+    {
+        var result = await new DocumentTextExtractor(Limits()).ExtractAsync(Source("file.xlsx"), Archive("<a/>"), default);
+        Assert.Contains(result.Errors, error => error.Code == ExtractionErrorCode.ConfigurationMissing);
+        Assert.Empty(result.Segments);
     }
 
     [Fact]

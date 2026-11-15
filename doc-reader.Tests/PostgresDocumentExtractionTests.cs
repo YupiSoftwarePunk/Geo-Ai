@@ -33,7 +33,7 @@ public sealed class PostgresDocumentExtractionTests
             MaxCells = 10000
         });
         var reader = new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root),
-            extractor: new DocumentTextExtractor(DocumentExtractionIntegrationTests.ArchiveLimits, spreadsheets: [parser]));
+            extractor: new DocumentTextExtractor(DocumentExtractionIntegrationTests.ArchiveLimits, spreadsheets: [parser]), settings: TestDocumentLimits.Settings);
         var snapshot = await reader.ReadAsync("laboratory.xlsx", default);
         var owner = new AppUser { Username = "owner", NormalizedUsername = "OWNER", PasswordHash = "hash", Role = "user" };
         var other = new AppUser { Username = "reader", NormalizedUsername = "READER", PasswordHash = "hash", Role = "user" };
@@ -67,7 +67,7 @@ public sealed class PostgresDocumentExtractionTests
         try
         {
             await File.WriteAllBytesAsync(Path.Combine(root.FullName, "sample.docx"), WordDocumentExtractorTests.BuildDocument());
-            var snapshot = await new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root.FullName)).ReadAsync("sample.docx", default);
+            var snapshot = await new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root.FullName), settings: TestDocumentLimits.Settings).ReadAsync("sample.docx", default);
             var user = new AppUser { Username = "owner", NormalizedUsername = "OWNER", PasswordHash = "synthetic-hash", Role = "user" };
             var document = new Document { OwnerId = user.Id, RelativePath = "sample.docx" };
             snapshot.ApplyTo(document);
@@ -112,7 +112,7 @@ public sealed class PostgresDocumentExtractionTests
                 Assert.Equal(fragmentId, legacy.Id); Assert.Equal(3, legacy.Page); Assert.Equal("legacy-section", legacy.Section); Assert.Null(legacy.Origin);
             }
             await File.WriteAllTextAsync(Path.Combine(root.FullName, "file.md"), "# Геология\n\n## Керн\nДлинное описание проб с подтверждениями и анализами.");
-            var snapshot = await new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root.FullName)).ReadAsync("file.md", default);
+            var snapshot = await new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root.FullName), settings: TestDocumentLimits.Settings).ReadAsync("file.md", default);
             Guid[] ids;
             await using (var db = isolated.CreateContext())
             {

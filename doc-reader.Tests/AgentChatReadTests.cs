@@ -5,6 +5,7 @@ using doc_reader.Application.Contracts;
 using doc_reader.Application.DTO.Chats;
 using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.Options;
+using doc_reader.Application.Exceptions;
 using doc_reader.Application.Services;
 using doc_reader.Domain.Entities;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,24 @@ namespace doc_reader.Tests;
 
 public sealed class AgentChatReadTests
 {
+    [Fact]
+    public async Task ExportWithoutConfiguredLimitsFailsBeforeHistoryRead()
+    {
+        var store = new RevokingStore();
+        var service = new AgentChatService(store, new ApplicationServicesTests.State(), new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess());
+        await Assert.ThrowsAsync<FeatureNotConfiguredException>(() => service.ExportAsync(store.Chat.Id, default));
+        Assert.True(store.Allowed);
+    }
+
+    [Fact]
+    public async Task ExportRejectsMoreMessagesThanConfiguredWithoutReturningPartialHistory()
+    {
+        var store = new RevokingStore { MessageCount = 2 };
+        var service = new AgentChatService(store, new ApplicationServicesTests.State(), new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess(), exportLimits: new ChatExportLimits(1, 10000));
+        await Assert.ThrowsAsync<ChatExportTooLargeException>(() => service.ExportAsync(store.Chat.Id, default));
+        Assert.Equal(2, store.RequestedLimit);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -45,7 +64,7 @@ public sealed class AgentChatReadTests
     public async Task RevocationDuringHistoryLoadingDiscardsTheResponse(bool export)
     {
         var store = new RevokingStore();
-        var service = new AgentChatService(store, new ApplicationServicesTests.State(), new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess());
+        var service = new AgentChatService(store, new ApplicationServicesTests.State(), new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments(), new AllowGenerationAccess(), exportLimits: new ChatExportLimits(10, 10000));
         if (export) Assert.Null(await service.ExportAsync(store.Chat.Id, default));
         else Assert.Null(await service.GetMessagesAsync(store.Chat.Id, new MessagePageRequest(), default));
         Assert.False(store.Allowed);
@@ -55,9 +74,13 @@ public sealed class AgentChatReadTests
     {
         internal Chat Chat { get; } = new() { AgentId = Guid.NewGuid(), AgentVersionId = Guid.NewGuid() };
         internal bool Allowed { get; private set; } = true;
+        internal int MessageCount { get; init; } = 1;
+        internal int? RequestedLimit { get; private set; }
         public Task<Chat?> FindAsync(Guid owner, Guid chat, CancellationToken token) => Task.FromResult(Allowed ? Chat : null);
         public Task<IReadOnlyList<ChatMessage>?> GetMessagesAsync(Guid owner, Guid chat, long? before, int? limit, CancellationToken token)
-        { Allowed = false; return Task.FromResult<IReadOnlyList<ChatMessage>?>([new() { Id = 1, ChatId = chat, DocumentAccessTracked = true }]); }
+        { Allowed = false; RequestedLimit = limit; return Task.FromResult<IReadOnlyList<ChatMessage>?>(Enumerable.Range(1, MessageCount).Select(id => new ChatMessage { Id = id, ChatId = chat, DocumentAccessTracked = true }).ToArray()); }
+        public Task<IReadOnlyList<ChatMessage>?> GetExportMessagesAsync(Guid owner, Guid chat, int maxMessages, int maxBytes, CancellationToken token) =>
+            GetMessagesAsync(owner, chat, null, maxMessages + 1, token);
         public Task<Chat?> CreateAsync(Guid owner, Guid agent, string title, CancellationToken token) => throw new NotSupportedException();
         public Task<IReadOnlyList<Chat>> ListAsync(Guid owner, int offset, int limit, CancellationToken token) => throw new NotSupportedException();
         public Task<Chat?> RenameAsync(Guid owner, Guid chat, string title, CancellationToken token) => throw new NotSupportedException();

@@ -9,6 +9,28 @@ namespace doc_reader.Tests;
 
 public sealed class PdfOcrDetectionTests
 {
+    [Fact]
+    public async Task PdfInputSliceDoesNotReadSurroundingBytes()
+    {
+        var pdf = BuildPdf(true, false);
+        var padded = new byte[pdf.Length + 8];
+        pdf.CopyTo(padded, 4);
+        var source = new ExtractionSource("id", "slice.pdf", "application/pdf", new string('a', 64));
+        var result = await new DocumentTextExtractor(new doc_reader.Infrastructure.Configuration.DocumentExtractionOptions
+        { MaxPdfStackDepth = 100 }).ExtractAsync(source, padded.AsMemory(4, pdf.Length), default);
+        Assert.Contains(result.Segments, segment => segment.Text.Contains("TEXT_PAGE"));
+    }
+
+    [Fact]
+    public async Task TextBeyondConfiguredCharacterLimitIsNotReturned()
+    {
+        var source = new ExtractionSource("id", "text.pdf", "application/pdf", new string('a', 64));
+        var result = await new DocumentTextExtractor(new doc_reader.Infrastructure.Configuration.DocumentExtractionOptions(MaxCharacters: 1))
+            .ExtractAsync(source, BuildPdf(true, false), default);
+        Assert.Contains(result.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
+        Assert.Empty(result.Segments);
+    }
+
     internal static byte[] BuildPdf(bool text, bool image, bool blankPage = false)
     {
         var builder = new PdfDocumentBuilder();

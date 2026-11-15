@@ -131,7 +131,7 @@ public sealed class ChatRenameTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var generator = new ApplicationServicesTests.FakeGenerator { OnStream = async (_, token) => { entered.TrySetResult(); await release.Task.WaitAsync(token); } };
         var service = new ChatService(state, generator, new(12), PaginationOptions.Default, NullLogger<ChatService>.Instance,
-            state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+            state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
         var chat = await service.CreateAsync("original", default);
         var sending = service.SendMessageAsync(chat.Id, "hello", false, null, default, (_, _) => Task.CompletedTask);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -155,7 +155,7 @@ public sealed class ChatRenameTests
         var access = new RevocableAccess();
         var generator = new ApplicationServicesTests.FakeGenerator { OnStream = async (_, token) => { entered.TrySetResult(); await release.Task.WaitAsync(token); } };
         var service = new ChatService(state, generator, new(12), PaginationOptions.Default, NullLogger<ChatService>.Instance,
-            state, new ApplicationServicesTests.FakeDocuments(), access, new ImmediateInferenceExecutor());
+            state, new ApplicationServicesTests.FakeDocuments(), access, new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
         var chat = await service.CreateAsync("original", default);
         var sending = service.SendMessageAsync(chat.Id, "hello", false, null, default, (_, _) => Task.CompletedTask);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));

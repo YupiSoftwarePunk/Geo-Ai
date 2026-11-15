@@ -59,6 +59,9 @@ public sealed class SystemAdministrationTests
             await Assert.ThrowsAsync<DocumentTooLargeException>(() => reader.ReadAsync("file.txt", default));
             await Assert.ThrowsAsync<DocumentTooLargeException>(() => download.ReadAsync("file.txt", default));
             settings.Value = new(null, null, null);
+            await Assert.ThrowsAsync<FeatureNotConfiguredException>(() => reader.ReadAsync("file.txt", default));
+            await Assert.ThrowsAsync<FeatureNotConfiguredException>(() => download.ReadAsync("file.txt", default));
+            settings.Value = new(5, null, null);
             Assert.Equal("12345", (await reader.ReadAsync("file.txt", default)).Text); Assert.Equal(5, (await download.ReadAsync("file.txt", default))!.Content.Length);
         }
         finally { Directory.Delete(root, true); }

@@ -87,6 +87,8 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
     public TimeSpan? QueueWorkerHeartbeatTimeout { get; init; }
     // Empty disables automatic pruning; no archive retention value is assumed by default.
     public int? DocumentVersionRetentionCount { get; init; }
+    // Disabled unless an operator explicitly configures a positive retry bound.
+    public int? DocumentJobAutoRetryLimit { get; init; }
     public PaginationOptions Pagination { get; init; } = PaginationOptions.Default;
     public IReadOnlyList<Uri> OllamaWorkerEndpoints => Enumerable.Range(0, Model.Workers)
         .Select(index => new UriBuilder(Endpoints.Ollama) { Port = Endpoints.Ollama.Port + index }.Uri).ToArray();
@@ -173,6 +175,7 @@ public sealed record BackendOptions(ServiceEndpoints Endpoints, ModelOptions Mod
             DocumentWorkerPollInterval = TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "DOCUMENT_WORKER_POLL_SECONDS", 1, 1, int.MaxValue / 1000)),
             QueueWorkerHeartbeatTimeout = ConfigurationValue.OptionalPositiveInteger(configuration, "QUEUE_WORKER_HEARTBEAT_TIMEOUT_SECONDS") is int heartbeat ? TimeSpan.FromSeconds(heartbeat) : null,
             DocumentVersionRetentionCount = ConfigurationValue.OptionalPositiveInteger(configuration, "DOCUMENT_VERSION_RETENTION_COUNT"),
+            DocumentJobAutoRetryLimit = ConfigurationValue.OptionalPositiveInteger(configuration, "DOCUMENT_JOB_AUTO_RETRY_LIMIT"),
             Pagination = PaginationConfiguration.Read(configuration),
             Sessions = new(TimeSpan.FromSeconds(ConfigurationValue.Integer(configuration, "AUTH_SESSION_LIFETIME_SECONDS",
                 (int)SessionLifetimeOptions.Default.Lifetime.TotalSeconds, 1))),

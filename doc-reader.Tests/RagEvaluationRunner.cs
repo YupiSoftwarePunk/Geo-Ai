@@ -48,9 +48,17 @@ internal static class RagEvaluationRunner
                 ["DOCUMENT_ARCHIVE_MAX_ENTRIES"] = "100",
                 ["DOCUMENT_ARCHIVE_MAX_UNCOMPRESSED_BYTES"] = "10000000",
                 ["DOCUMENT_ARCHIVE_MAX_XML_DEPTH"] = "128"
+                , ["DOCUMENT_SPREADSHEET_ENABLED"] = "true"
+                , ["DOCUMENT_SPREADSHEET_MAX_BYTES"] = "1000000"
+                , ["DOCUMENT_SPREADSHEET_MAX_ROWS"] = "1000"
+                , ["DOCUMENT_SPREADSHEET_MAX_COLUMNS"] = "100"
+                , ["DOCUMENT_SPREADSHEET_MAX_CELLS"] = "10000"
+                , ["DOCUMENT_SPREADSHEET_MAX_UNCOMPRESSED_BYTES"] = "10000000"
+                , ["DOCUMENT_SPREADSHEET_MAX_ARCHIVE_ENTRIES"] = "100"
+                , ["DOCUMENT_SPREADSHEET_MAX_SHEETS"] = "20"
             }).AddEnvironmentVariables().Build())
         };
-        var contentReader = new DocumentContentReader(extractionOptions);
+        var contentReader = new DocumentContentReader(extractionOptions, settings: TestDocumentLimits.Settings);
         foreach (var (id, row) in rows)
         {
             var file = row["path"]!.GetValue<string>();

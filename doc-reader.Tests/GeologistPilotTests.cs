@@ -89,7 +89,7 @@ public sealed class GeologistPilotTests
                 services.AddScoped<IDocumentLibrary, FileDocumentLibrary>(); services.AddSingleton(new GeologicalDraftLimits(3, 100, 100000));
                 services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 10));
                 services.AddSingleton<IDocumentContentReader>(provider => new DocumentContentReader(provider.GetRequiredService<BackendOptions>() with
-                { Extraction = new DocumentExtractionOptions { Csv = new CsvExtractionOptions { MaxBytes = 10000, MaxRows = 20, MaxColumns = 10, MaxCells = 200, Delimiter = ';', HeaderRow = 1 } } }));
+                { Extraction = new DocumentExtractionOptions { Csv = new CsvExtractionOptions { MaxBytes = 10000, MaxRows = 20, MaxColumns = 10, MaxCells = 200, Delimiter = ';', HeaderRow = 1 } } }, settings: TestDocumentLimits.Settings));
                 services.AddSingleton(provider =>
                 {
                     var options = BackendOptions.Read(settings, provider.GetRequiredService<BackendOptions>().Storage.DocumentRoot);

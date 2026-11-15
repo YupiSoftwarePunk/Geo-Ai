@@ -44,7 +44,7 @@ public sealed class GenerationAccessTests
         var state = new ApplicationServicesTests.State();
         var access = new Access();
         var service = new ChatService(state, new ApplicationServicesTests.FakeGenerator(), new(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), access, new ImmediateInferenceExecutor());
+            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), access, new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
         var chat = await service.CreateAsync("safe", default);
         var intercepted = false;
         state.OnSave = () =>

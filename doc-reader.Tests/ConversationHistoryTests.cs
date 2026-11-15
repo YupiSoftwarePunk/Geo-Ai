@@ -13,7 +13,7 @@ public sealed class ConversationHistoryTests
     {
         var state = new ApplicationServicesTests.State(); var generator = new ApplicationServicesTests.FakeGenerator();
         var service = new ChatService(state, generator, new(12), PaginationOptions.Default, NullLogger<ChatService>.Instance,
-            state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+            state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
         var chat = await service.CreateAsync(null, default);
         await service.SendMessageAsync(chat.Id, "successful question", false, null, default);
         state.AddMessages(Message(chat.Id, ChatMessageRole.User, ChatMessageStatus.Completed, "failed question"),

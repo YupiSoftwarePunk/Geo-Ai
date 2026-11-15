@@ -129,7 +129,7 @@ public sealed class PostgresDocumentFragmentTests
     {
         await using var fixture = await Fixture.CreateAsync(Previous);
         var id = Guid.NewGuid();
-        var content = await new DocumentContentReader(fixture.Options).ReadAsync("first.txt", default);
+        var content = await new DocumentContentReader(fixture.Options, settings: TestDocumentLimits.Settings).ReadAsync("first.txt", default);
         await using (var database = fixture.Database.CreateContext())
         {
             await database.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO documents (\"Id\", \"OwnerId\", \"RelativePath\", \"ContentHash\", \"IsEnabled\", \"AccessVersion\", \"CreatedAtUtc\") VALUES ({id}, {fixture.Owner.Id}, {"first.txt"}, {content.ContentHash}, {true}, {1L}, {DateTime.UtcNow})");
@@ -189,7 +189,7 @@ public sealed class PostgresDocumentFragmentTests
             }
             catch { await fixture.DisposeAsync(); throw; }
         }
-        public DocumentCatalogService Service(ChatDbContext database) => new(new EfDocumentCatalogStore(database), new DocumentContentReader(Options));
+        public DocumentCatalogService Service(ChatDbContext database) => new(new EfDocumentCatalogStore(database), new DocumentContentReader(Options, settings: TestDocumentLimits.Settings));
         public async Task<Document> RegisterAsync(string path, Guid[] sources)
         {
             await using var database = Database.CreateContext();

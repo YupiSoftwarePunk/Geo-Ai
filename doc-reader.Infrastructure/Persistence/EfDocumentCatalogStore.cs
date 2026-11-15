@@ -48,10 +48,13 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
     public async Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token)
     {
         var limit = await database.Set<SystemSettings>().AsNoTracking().Select(value => value.MaxFileSizeBytes).SingleAsync(token);
+        if (limit is null or <= 0) throw new FeatureNotConfiguredException();
         var sizes = await database.Database.SqlQuery<long>($"SELECT octet_length(\"Content\")::bigint AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash}").ToArrayAsync(token);
         if (sizes.Length == 0) return null;
         if (limit.HasValue && sizes.Single() > limit.Value) throw new DocumentTooLargeException();
-        var content = await database.Database.SqlQuery<byte[]>($"SELECT \"Content\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash}").SingleOrDefaultAsync(token);
+        // The blob may change between the size check and the read. Enforce the
+        // same bound inside the query that actually transfers it to the client.
+        var content = await database.Database.SqlQuery<byte[]>($"SELECT \"Content\" AS \"Value\" FROM document_version_bytes WHERE \"DocumentId\" = {documentId} AND \"ContentHash\" = {contentHash} AND octet_length(\"Content\") <= {limit.Value}").SingleOrDefaultAsync(token);
         if (limit.HasValue && content is not null && content.LongLength > limit.Value) throw new DocumentTooLargeException();
         return content;
     }

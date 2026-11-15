@@ -12,6 +12,22 @@ namespace doc_reader.Tests;
 public sealed class WordDocumentExtractorTests
 {
     [Fact]
+    public async Task StructuralOutputStopsWhenConfiguredSegmentOrCharacterLimitIsExceeded()
+    {
+        var source = new ExtractionSource("id", "sample.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", new string('a', 64));
+        foreach (var limits in new[]
+        {
+            DocumentExtractionIntegrationTests.ArchiveLimits with { MaxSegments = 1 },
+            DocumentExtractionIntegrationTests.ArchiveLimits with { MaxCharacters = 2 }
+        })
+        {
+            var result = await new DocumentTextExtractor(limits).ExtractAsync(source, BuildDocument(), default);
+            Assert.Contains(result.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
+            Assert.Empty(result.Segments);
+        }
+    }
+
+    [Fact]
     public void TableChunkingRetainsLeadingAndTrailingEmptyCells()
     {
         Assert.Equal("\tзначение\t", Assert.Single(DocumentTextSplitter.Split("\tзначение\t", 100, 0, preserveEdgeTabs: true)));
@@ -27,7 +43,7 @@ public sealed class WordDocumentExtractorTests
         {
             await File.WriteAllBytesAsync(Path.Combine(root.FullName, "sample.docx"), bytes);
             var options = BackendOptions.Read(new ConfigurationBuilder().Build(), root.FullName) with { Storage = new(root.FullName, root.FullName), Extraction = DocumentExtractionIntegrationTests.ArchiveLimits };
-            var snapshot = await new DocumentContentReader(options).ReadAsync("sample.docx", default);
+            var snapshot = await new DocumentContentReader(options, settings: TestDocumentLimits.Settings).ReadAsync("sample.docx", default);
             Assert.Equal("docx-structure-v1", snapshot.Extraction!.ExtractorVersion);
             Assert.All(snapshot.Fragments, fragment => Assert.Null(fragment.Page));
             Assert.Equal(new[] { "Введение", "Керн", "До таблицы", "Лево\t\tПраво", "Вложенный", "\t\tПосле вложенной", "После таблицы", "Следующий", "Обычный" },
@@ -42,7 +58,7 @@ public sealed class WordDocumentExtractorTests
             Assert.Equal("table-2", snapshot.Fragments[4].Origin!.Table!.TableId);
             Assert.Equal(new[] { "Следующий" }, snapshot.Fragments[^1].Origin!.SectionPath);
             Assert.Equal("Text", snapshot.Fragments[^1].Origin!.Kind);
-            var again = await new DocumentContentReader(options).ReadAsync("sample.docx", default);
+            var again = await new DocumentContentReader(options, settings: TestDocumentLimits.Settings).ReadAsync("sample.docx", default);
             Assert.Equal(snapshot.ExtractionKey, again.ExtractionKey);
             var document = new doc_reader.Domain.Entities.Document(); snapshot.ApplyTo(document);
             var ids = document.Fragments.Select(fragment => fragment.Id).ToArray();

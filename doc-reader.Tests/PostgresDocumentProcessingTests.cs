@@ -159,6 +159,7 @@ public sealed class PostgresDocumentProcessingTests
             Assert.Equal(2, await check.Database.SqlQueryRaw<int>("SELECT count(*)::int AS \"Value\" FROM document_version_bytes").SingleAsync());
             documentId = (await check.Documents.SingleAsync()).Id;
             check.DocumentUserAccess.Add(new DocumentUserAccess { DocumentId = documentId, UserId = f.Admin.Id });
+            (await check.Set<SystemSettings>().SingleAsync()).MaxFileSizeBytes = 100_000_000;
             await check.SaveChangesAsync();
         }
         var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(initialBytes));
@@ -180,7 +181,7 @@ public sealed class PostgresDocumentProcessingTests
         await using var f = await Fixture.Start();
         Guid documentId;
         await using (var db = f.Database.CreateContext()) documentId = (await db.Documents.SingleAsync()).Id;
-        var reader = new DocumentContentReader(f.Options);
+        var reader = new DocumentContentReader(f.Options, settings: TestDocumentLimits.Settings);
         var retention = f.Options with { DocumentVersionRetentionCount = 2 };
         foreach (var text in new[] { "VERSION ONE", "VERSION TWO" })
         {
@@ -246,7 +247,7 @@ public sealed class PostgresDocumentProcessingTests
         await using (var db = f.Database.CreateContext()) id = (await db.Documents.SingleAsync()).Id;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>(), provider.GetRequiredService<IInferenceExecutor>());
+            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>());
         var result = await service.RefreshAsync(f.Admin.Id, id, f.Source.Id, "queue-before-read", default);
         Assert.Equal(doc_reader.Application.DTO.Processing.ProcessingStatus.Queued, result.Status);
         await using var check = f.Database.CreateContext();
@@ -257,6 +258,98 @@ public sealed class PostgresDocumentProcessingTests
     {
         public Task<doc_reader.Application.Models.DocumentContentSnapshot> ReadAsync(string path, CancellationToken token) =>
             throw new InvalidOperationException("The source must not be read while queuing.");
+    }
+
+    [PostgreSqlFact]
+    public async Task StoppedWorkerFencesItsClaimAndRecordsInterruption()
+    {
+        await using var f = await Fixture.Start();
+        using var queued = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var reader = new CancelledReader();
+        var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
+            reader, provider.GetRequiredService<IDocumentIndex>());
+        using var stopping = new CancellationTokenSource();
+        var processing = service.ProcessNextAsync(stopping.Token);
+        await reader.Started.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        stopping.Cancel();
+        Assert.True(await processing.WaitAsync(TimeSpan.FromSeconds(15)));
+        await using var db = f.Database.CreateContext();
+        var job = await db.ProcessingJobs.SingleAsync();
+        Assert.Equal(ProcessingJobState.Failed, job.Status);
+        Assert.Equal(ProcessingFailure.ProcessingFailed, job.Failure);
+        var audit = await db.AuditEvents.SingleAsync(row => row.EntityType == "processing_job" && row.Action == "processing_job.failed");
+        Assert.Contains("WorkerStopping", audit.Changes);
+    }
+
+    [PostgreSqlFact]
+    public async Task ExpiredDeadlineIsAuditedSeparatelyFromWorkerShutdown()
+    {
+        await using var f = await Fixture.Start();
+        using var queued = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        await using var claimingDb = f.Database.CreateContext();
+        var provider = scope.ServiceProvider;
+        var jobs = new EfProcessingJobStore(claimingDb, new SystemAdministrationTests.Mutable { Value = new(null, 1, null) });
+        var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            provider.GetRequiredService<IDocumentProcessingStore>(), jobs, new CancelledReader(), provider.GetRequiredService<IDocumentIndex>());
+        Assert.True(await service.ProcessNextAsync(default).WaitAsync(TimeSpan.FromSeconds(15)));
+        await using var db = f.Database.CreateContext();
+        var audit = await db.AuditEvents.SingleAsync(row => row.EntityType == "processing_job" && row.Action == "processing_job.failed");
+        Assert.Contains("DeadlineExceeded", audit.Changes);
+    }
+
+    private sealed class CancelledReader : IDocumentContentReader
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<doc_reader.Application.Models.DocumentContentSnapshot> ReadAsync(string path, CancellationToken token)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("Unreachable");
+        }
+    }
+
+    [PostgreSqlFact]
+    public async Task UnexpectedReaderFailureIsNotReportedAsExtractionFailure()
+    {
+        await using var f = await Fixture.Start();
+        using var queued = await f.Refresh();
+        Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        await using var scope = f.Host.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
+            provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
+            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>());
+        Assert.True(await service.ProcessNextAsync(default));
+        await using var db = f.Database.CreateContext();
+        Assert.Equal(ProcessingFailure.ProcessingFailed, (await db.ProcessingJobs.SingleAsync()).Failure);
+    }
+
+    [PostgreSqlFact]
+    public async Task IndexRemovalDoesNotRequireAnInferenceSlot()
+    {
+        await using var f = await Fixture.Start();
+        var executor = f.Host.Services.GetRequiredService<IInferenceExecutor>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new System.Collections.Concurrent.ConcurrentBag<TaskCompletionSource>();
+        var held = Enumerable.Range(0, f.Options.InferenceRequests.MaxConcurrentRequests).Select(_ =>
+        {
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            entered.Add(started);
+            return executor.ExecuteAsync(async token => { started.TrySetResult(); await release.Task.WaitAsync(token); return true; }, default);
+        }).ToArray();
+        try
+        {
+            await Task.WhenAll(entered.Select(value => value.Task)).WaitAsync(TimeSpan.FromSeconds(15));
+            using var remove = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index").WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(HttpStatusCode.NoContent, remove.StatusCode);
+        }
+        finally { release.TrySetResult(); await Task.WhenAll(held); }
     }
 
     [PostgreSqlFact]
@@ -571,8 +664,7 @@ public sealed class PostgresDocumentProcessingTests
         var provider = scope.ServiceProvider;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new WarningReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>(),
-            provider.GetRequiredService<IInferenceExecutor>());
+            new WarningReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>());
         Assert.True(await service.ProcessNextAsync(default));
         await using var db = f.Database.CreateContext(); var job = await db.ProcessingJobs.SingleAsync();
         Assert.Equal(ProcessingJobState.SucceededWithWarnings, job.Status);
@@ -597,8 +689,7 @@ public sealed class PostgresDocumentProcessingTests
         await using var scope = f.Host.Services.CreateAsyncScope(); var provider = scope.ServiceProvider;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new EmptyReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>(),
-            provider.GetRequiredService<IInferenceExecutor>());
+            new EmptyReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>());
         Assert.True(await service.ProcessNextAsync(default));
         await using var db = f.Database.CreateContext(); var job = await db.ProcessingJobs.SingleAsync();
         Assert.Equal(ProcessingJobState.Failed, job.Status);
@@ -902,7 +993,7 @@ public sealed class PostgresDocumentProcessingTests
         await using (var db = f.Database.CreateContext())
         {
             var document = await db.Documents.SingleAsync(); owner = document.OwnerId; id = document.Id;
-            Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+            Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options, settings: TestDocumentLimits.Settings)).DownloadAsync(owner, id, default));
         }
         using var disabled = await f.Host.SendAsync(HttpMethod.Put, f.Route + "/enabled", """{"isEnabled":false}""");
         Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
@@ -911,7 +1002,7 @@ public sealed class PostgresDocumentProcessingTests
         {
             var store = new EfDocumentCatalogStore(db);
             Assert.Empty(await store.ReadableAsync(owner, default));
-            Assert.Null(await new DocumentDownloadService(store, new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+            Assert.Null(await new DocumentDownloadService(store, new DocumentFileReader(f.Options, settings: TestDocumentLimits.Settings)).DownloadAsync(owner, id, default));
         }
         using var removed = await f.Host.SendAsync(HttpMethod.Delete, f.Route + "/index");
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
@@ -930,7 +1021,7 @@ public sealed class PostgresDocumentProcessingTests
         await using (var db = f.Database.CreateContext())
         {
             Assert.Equal(owner, (await db.Documents.SingleAsync()).OwnerId);
-            Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options)).DownloadAsync(owner, id, default));
+            Assert.NotNull(await new DocumentDownloadService(new EfDocumentCatalogStore(db), new DocumentFileReader(f.Options, settings: TestDocumentLimits.Settings)).DownloadAsync(owner, id, default));
             var document = await db.Documents.SingleAsync();
             var fragment = await db.DocumentFragments.SingleAsync();
             var source = new doc_reader.Application.Models.SourceDocument(document.RelativePath, fragment.Text, id, document.ContentHash,
@@ -983,7 +1074,7 @@ public sealed class PostgresDocumentProcessingTests
                 });
                 await File.WriteAllTextAsync(System.IO.Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, "input.txt"), "ORIGINAL");
                 Guid id;
-                await using (var db = database.CreateContext()) id = (await new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>()))
+                await using (var db = database.CreateContext()) id = (await new DocumentCatalogService(new EfDocumentCatalogStore(db), new DocumentContentReader(host.Services.GetRequiredService<BackendOptions>(), settings: TestDocumentLimits.Settings))
                     .RegisterAsync(admin.Id, reader.Id, "input.txt", [reader.Id], [], "processing-seed", default, [source.Id])).Id;
                 using var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"admin","password":"processing-test-password"}"""); Assert.Equal(HttpStatusCode.OK, login.StatusCode);
                 return new(database, host, admin, source, id, vectors, collection, model);

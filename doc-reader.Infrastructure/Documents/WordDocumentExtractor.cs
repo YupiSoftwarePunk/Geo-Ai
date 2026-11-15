@@ -11,7 +11,7 @@ internal static class WordDocumentExtractor
 {
     internal const string Version = "docx-structure-v1";
 
-    internal static DocumentExtractionResult Extract(ExtractionSource source, ReadOnlyMemory<byte> bytes, CancellationToken token, long maxCharactersInPart)
+    internal static DocumentExtractionResult Extract(ExtractionSource source, ReadOnlyMemory<byte> bytes, CancellationToken token, long maxCharactersInPart, int? maxCharacters = null, int? maxSegments = null)
     {
         using var stream = new MemoryStream(bytes.ToArray(), writable: false);
         using var package = WordprocessingDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart });
@@ -23,6 +23,16 @@ internal static class WordDocumentExtractor
         var warnings = new List<ExtractionWarning>();
         var headings = new List<(int Level, string Text)>();
         var tableNumber = 0;
+        long characters = 0;
+
+        void AddSegment(ExtractionSegment segment)
+        {
+            if (maxSegments.HasValue && segments.Count >= maxSegments.Value ||
+                maxCharacters.HasValue && segment.Text.Length > maxCharacters.Value - characters)
+                throw new ExtractionLimitExceededException();
+            characters += segment.Text.Length;
+            segments.Add(segment);
+        }
 
         string[] Path() => headings.Select(item => item.Text).ToArray();
         void WarnUnsupported()
@@ -34,19 +44,21 @@ internal static class WordDocumentExtractor
         void AddParagraph(W.Paragraph paragraph)
         {
             token.ThrowIfCancellationRequested();
-            var text = ReadParagraph(paragraph).ReplaceLineEndings("\n");
+            var text = ReadParagraph(paragraph, maxCharacters).ReplaceLineEndings("\n");
             if (string.IsNullOrWhiteSpace(text)) return;
             var level = HeadingLevel(paragraph, styles);
             if (level is not null)
             {
                 headings.RemoveAll(item => item.Level >= level.Value);
                 headings.Add((level.Value, text.Trim()));
-                segments.Add(new(segments.Count, text, ExtractionSegmentKind.Heading, sectionPath: Path(), headingLevel: level));
+                AddSegment(new(segments.Count, text, ExtractionSegmentKind.Heading, sectionPath: Path(), headingLevel: level));
             }
-            else segments.Add(new(segments.Count, text, sectionPath: Path()));
+            else AddSegment(new(segments.Count, text, sectionPath: Path()));
         }
 
-        void AddTable(W.Table table)
+        // Walk nested tables with explicit enumerators: document nesting must never
+        // consume the managed call stack, even with a large configured XML depth.
+        IEnumerable<W.Table> TableSteps(W.Table table)
         {
             token.ThrowIfCancellationRequested();
             var id = "table-" + (++tableNumber).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -65,59 +77,92 @@ internal static class WordDocumentExtractor
                 if (merged) WarnUnsupported();
                 void FlushRow()
                 {
+                    if (values.All(string.IsNullOrWhiteSpace)) { Array.Fill(values, ""); return; }
+                    if (maxCharacters.HasValue && values.Sum(value => (long)value.Length) + Math.Max(0, values.Length - 1) > maxCharacters.Value - characters)
+                        throw new ExtractionLimitExceededException();
                     var text = string.Join('\t', values);
                     if (!string.IsNullOrWhiteSpace(text))
-                        segments.Add(new(segments.Count, text, ExtractionSegmentKind.Table, sectionPath: Path(),
+                        AddSegment(new(segments.Count, text, ExtractionSegmentKind.Table, sectionPath: Path(),
                             table: merged ? new(id) : new(id, startRow: rowNumber, endRow: rowNumber, startColumn: 1, endColumn: cells.Length)));
                     Array.Fill(values, "");
                 }
                 for (var column = 0; column < cells.Length; column++)
                 {
-                    foreach (var block in cells[column].ChildElements)
+                    foreach (var item in cells[column].ChildElements)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (block is W.Paragraph paragraph)
+                        if (item is W.Paragraph paragraph)
                         {
-                            var value = ReadParagraph(paragraph).ReplaceLineEndings("\n");
-                            if (value.Length > 0) values[column] += values[column].Length == 0 ? value : "\n" + value;
+                            var value = ReadParagraph(paragraph, maxCharacters).ReplaceLineEndings("\n");
+                            if (value.Length > 0)
+                            {
+                                var nextLength = (long)values[column].Length + value.Length + (values[column].Length == 0 ? 0 : 1);
+                                if (maxCharacters.HasValue && nextLength > maxCharacters.Value - characters)
+                                    throw new ExtractionLimitExceededException();
+                                values[column] += values[column].Length == 0 ? value : "\n" + value;
+                            }
                         }
-                        else if (block is W.Table nested)
-                        {
-                            FlushRow();
-                            AddTable(nested);
-                        }
-                        else if (block is W.SdtBlock or W.AltChunk) WarnUnsupported();
+                        else if (item is W.Table nested) { FlushRow(); yield return nested; }
+                        else if (item is W.SdtBlock or W.AltChunk) WarnUnsupported();
                     }
                 }
                 FlushRow();
             }
         }
 
-        void AddBlocks(OpenXmlElement parent)
+        void AddTable(W.Table table)
         {
-            foreach (var block in parent.ChildElements)
+            var stack = new Stack<IEnumerator<W.Table>>();
+            stack.Push(TableSteps(table).GetEnumerator());
+            try
             {
-                token.ThrowIfCancellationRequested();
-                if (block is W.Paragraph paragraph) AddParagraph(paragraph);
-                else if (block is W.Table table) AddTable(table);
-                else if (block is W.SdtBlock structured && structured.GetFirstChild<W.SdtContentBlock>() is { } content) AddBlocks(content);
-                else if (block is W.CustomXmlBlock) AddBlocks(block);
-                else if (block is W.AltChunk) WarnUnsupported();
+                while (stack.Count > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var current = stack.Peek();
+                    if (current.MoveNext()) stack.Push(TableSteps(current.Current).GetEnumerator());
+                    else { stack.Pop().Dispose(); }
+                }
             }
+            finally { while (stack.Count > 0) stack.Pop().Dispose(); }
+        }
+
+        void AddBlocks(OpenXmlElement root)
+        {
+            var stack = new Stack<IEnumerator<OpenXmlElement>>();
+            stack.Push(root.ChildElements.Cast<OpenXmlElement>().GetEnumerator());
+            try
+            {
+                while (stack.Count > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var current = stack.Peek();
+                    if (!current.MoveNext()) { stack.Pop().Dispose(); continue; }
+                    var block = current.Current;
+                    if (block is W.Paragraph paragraph) AddParagraph(paragraph);
+                    else if (block is W.Table table) AddTable(table);
+                    else if (block is W.SdtBlock structured && structured.GetFirstChild<W.SdtContentBlock>() is { } content) stack.Push(content.ChildElements.Cast<OpenXmlElement>().GetEnumerator());
+                    else if (block is W.CustomXmlBlock) stack.Push(block.ChildElements.Cast<OpenXmlElement>().GetEnumerator());
+                    else if (block is W.AltChunk) WarnUnsupported();
+                }
+            }
+            finally { while (stack.Count > 0) stack.Pop().Dispose(); }
         }
 
         AddBlocks(body);
         return new(source, Version, segments, warnings);
     }
 
-    private static string ReadParagraph(W.Paragraph paragraph)
+    private static string ReadParagraph(W.Paragraph paragraph, int? maxCharacters)
     {
         var text = new StringBuilder();
         foreach (var item in paragraph.Descendants())
         {
-            if (item is W.Text value) text.Append(value.Text);
-            else if (item is W.TabChar) text.Append('\t');
-            else if (item is W.Break or W.CarriageReturn) text.Append('\n');
+            var value = item switch { W.Text part => part.Text, W.TabChar => "\t", W.Break or W.CarriageReturn => "\n", _ => null };
+            if (value is null) continue;
+            if (maxCharacters.HasValue && value.Length > maxCharacters.Value - (long)text.Length)
+                throw new ExtractionLimitExceededException();
+            text.Append(value);
         }
         return text.ToString();
     }

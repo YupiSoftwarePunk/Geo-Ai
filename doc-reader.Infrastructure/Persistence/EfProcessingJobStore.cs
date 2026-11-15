@@ -160,8 +160,19 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
         return job.Status == ProcessingJobState.Processing ? new(job.Id, job.ClaimToken!.Value, job.DocumentId, job.ContentHash, job.ExtractionKey, job.DeadlineAtUtc) : null;
     }
 
-    public async Task<ProcessingJob> CompleteAsync(ProcessingJobClaim claim, ProcessingFailure? failure, IReadOnlyList<ProcessingWarning> warnings,
-        int? indexedFragments, string? observedContentHash, string? observedExtractionKey, CancellationToken token)
+    public Task<ProcessingJob> CompleteAsync(ProcessingJobClaim claim, ProcessingFailure? failure, IReadOnlyList<ProcessingWarning> warnings,
+        int? indexedFragments, string? observedContentHash, string? observedExtractionKey, CancellationToken token) =>
+        CompleteCoreAsync(claim, failure, warnings, indexedFragments, observedContentHash, observedExtractionKey, null, token);
+
+    public Task<ProcessingJob> CompleteInterruptedAsync(ProcessingJobClaim claim, ProcessingInterruption reason,
+        string? observedContentHash, string? observedExtractionKey, CancellationToken token)
+    {
+        if (!Enum.IsDefined(reason)) throw new ArgumentOutOfRangeException(nameof(reason));
+        return CompleteCoreAsync(claim, ProcessingFailure.ProcessingFailed, [], null, observedContentHash, observedExtractionKey, reason, token);
+    }
+
+    private async Task<ProcessingJob> CompleteCoreAsync(ProcessingJobClaim claim, ProcessingFailure? failure, IReadOnlyList<ProcessingWarning> warnings,
+        int? indexedFragments, string? observedContentHash, string? observedExtractionKey, ProcessingInterruption? interruption, CancellationToken token)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var job = await database.ProcessingJobs.FromSqlInterpolated($"SELECT * FROM processing_jobs WHERE \"Id\" = {claim.JobId} FOR UPDATE")
@@ -176,9 +187,13 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
         else if (!failure.HasValue && job.DeadlineAtUtc is { } deadline && deadline <= DateTime.UtcNow) failure = ProcessingFailure.ProcessingFailed;
         else if (!await MatchesOutputAsync(job, document, observedContentHash, observedExtractionKey, indexedFragments, failure.HasValue, token))
             failure = ProcessingFailure.DocumentChanged;
+        var interruptedStage = job.Stage;
         job.Finish(failure, warnings.Distinct().Select(warning => warning.ToString()).Order(StringComparer.Ordinal).ToArray(), indexedFragments, DateTime.UtcNow);
-        AddAudit(job, null, job.Status == ProcessingJobState.Failed ? "processing_job.failed" : "processing_job.completed", "job-" + Guid.NewGuid().ToString("N"));
+        AddAudit(job, null, job.Status == ProcessingJobState.Failed ? "processing_job.failed" : "processing_job.completed", "job-" + Guid.NewGuid().ToString("N"),
+            failure == ProcessingFailure.ProcessingFailed ? interruption : null);
         await database.SaveChangesAsync(token);
+        if (interruption is not null && failure == ProcessingFailure.ProcessingFailed)
+            await InterruptedJobRetry.TryEnqueueAsync(database, job, interruptedStage, options?.DocumentJobAutoRetryLimit, token);
         await transaction.CommitAsync(token);
         return job;
     }
@@ -199,7 +214,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             await database.DocumentFragments.CountAsync(fragment => fragment.DocumentId == job.DocumentId && fragment.ContentHash == hash && fragment.ExtractionKey == key, token);
     }
 
-    private void AddAudit(ProcessingJob job, Guid? actor, string action, string requestId) => database.AuditEvents.Add(new AuditEvent
+    private void AddAudit(ProcessingJob job, Guid? actor, string action, string requestId, ProcessingInterruption? interruption = null) => database.AuditEvents.Add(new AuditEvent
     {
         ActorUserId = actor,
         EntityType = "processing_job",
@@ -214,6 +229,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             job.Attempt,
             Status = job.Status.ToString(),
             Failure = job.Failure?.ToString(),
+            Interruption = interruption?.ToString(),
             job.IndexedFragments,
             job.Warnings
         })

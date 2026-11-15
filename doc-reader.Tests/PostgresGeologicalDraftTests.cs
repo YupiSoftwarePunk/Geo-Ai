@@ -56,6 +56,7 @@ public sealed class PostgresGeologicalDraftTests
         using var model = new ConversationContextTests.Model();
         await using var host = await Host.StartAsync(configureServices: services =>
         {
+            services.AddSingleton(TestPromptLimits.Default);
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>();
             services.AddScoped<IAgentMessageStore, EfAgentMessageStore>(); services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
@@ -77,7 +78,7 @@ public sealed class PostgresGeologicalDraftTests
                         HeaderRow = 1
                     }
                 }
-            }));
+            }, settings: TestDocumentLimits.Settings));
             services.AddSingleton(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>(), model, provider.GetRequiredService<IDocumentScopeValidator>()));
             services.AddSingleton<IAgentAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());
             services.AddSingleton<IGeologicalDraftSummarizer>(provider => provider.GetRequiredService<RagPipeline>());

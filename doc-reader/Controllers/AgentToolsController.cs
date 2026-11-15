@@ -26,6 +26,7 @@ public sealed class AgentToolsController(ToolExecutionService tools, AgentMessag
     [ProducesResponseType<ToolResponse>(200)]
     [ProducesResponseType<ApiErrorResponse>(400)]
     [ProducesResponseType<ApiErrorResponse>(403)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
     public async Task<IActionResult> Execute([NotEmptyGuid] Guid chatId, string toolName, ToolRequest request, CancellationToken token)
     {
         try

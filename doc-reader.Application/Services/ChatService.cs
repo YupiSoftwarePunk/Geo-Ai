@@ -20,7 +20,7 @@ public sealed class ChatService(
     IDocumentLibrary documentLibrary,
     IGenerationAccessValidator access,
     IInferenceExecutor executor,
-    MessageRequestService? requests = null, IChatOperationLock? chatLock = null)
+    MessageRequestService? requests = null, IChatOperationLock? chatLock = null, PromptInputLimits? inputLimits = null)
 {
     private Guid CurrentUserId => currentUser.UserId;
     private IChatOperationLock ChatLocks => chatLock ?? ChatMessageLock.Shared;
@@ -80,6 +80,7 @@ public sealed class ChatService(
     public Task<ChatMessageResponse?> SendMessageAsync(Guid chatId, string prompt, bool useDocuments, int? contextTokens,
         CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onDelta = null, Guid? idempotencyKey = null)
     {
+        (inputLimits ?? throw new FeatureNotConfiguredException()).Validate(prompt, contextTokens);
         Task<ChatMessageResponse?> Generate(CancellationToken token) => executor.ExecuteAfterAsync(chatId,
             cancellation => ChatLocks.AcquireAsync(chatId, cancellation),
             cancellation => SendMessageCoreAsync(chatId, prompt, useDocuments, contextTokens, cancellation, onDelta, idempotencyKey), token);

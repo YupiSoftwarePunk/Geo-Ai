@@ -8,6 +8,7 @@ namespace doc_reader.Infrastructure.AI;
 internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
 {
     private readonly ConcurrencyLimiter _limiter;
+    private readonly ConcurrencyLimiter? _indexLimiter;
     private readonly InferenceRequestLimits _limits;
     private readonly TimeProvider _clock;
     private readonly IRuntimeSettings? _settings;
@@ -27,12 +28,22 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
             QueueLimit = limits.QueueCapacity,
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst
         });
+        if (limits.MaxConcurrentIndexingRequests is int indexing)
+            _indexLimiter = new(new ConcurrencyLimiterOptions
+            {
+                PermitLimit = indexing,
+                QueueLimit = limits.QueueCapacity,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+            });
     }
 
     internal long QueuedRequests => _limiter.GetStatistics()?.CurrentQueuedCount ?? 0;
 
     public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
-        ExecuteCoreAsync(null, action, cancellationToken);
+        ExecuteCoreAsync(null, action, cancellationToken, indexing: false);
+
+    public Task<T> ExecuteIndexingAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+        ExecuteCoreAsync(null, action, cancellationToken, indexing: true);
 
     public async Task<T> ExecuteAfterAsync<T>(Guid chatId, Func<CancellationToken, ValueTask<IDisposable>> acquire,
         Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
@@ -45,7 +56,7 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
             if ((long)count >= (long)_limits.QueueCapacity + 1) throw new InferenceOverloadedException();
             _chatAdmissions[chatId] = count + 1;
         }
-        try { return await ExecuteCoreAsync(acquire, action, cancellationToken); }
+        try { return await ExecuteCoreAsync(acquire, action, cancellationToken, indexing: false); }
         finally
         {
             lock (_chatSync)
@@ -58,12 +69,13 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
     }
 
     private async Task<T> ExecuteCoreAsync<T>(Func<CancellationToken, ValueTask<IDisposable>>? acquire,
-        Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+        Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken, bool indexing)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Application admission and nested RAG share one slot and one deadline.
         if (_current.Value is { Active: true } parent)
         {
+            if (indexing && !parent.Indexing) throw new InvalidOperationException("Indexing cannot bypass its admission quota inside an interactive request.");
             using var nested = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, parent.Token);
             using var nestedLease = acquire is null ? null : await acquire(nested.Token);
             return await action(nested.Token);
@@ -76,23 +88,31 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
         using var queueTimeout = new CancellationTokenSource(_limits.QueueTimeout, _clock);
         using var queue = CancellationTokenSource.CreateLinkedTokenSource(request.Token, queueTimeout.Token);
         IDisposable? preparation = null;
+        RateLimitLease? indexLease = null;
         RateLimitLease lease;
         try
         {
             if (acquire is not null) preparation = await acquire(queue.Token);
+            if (indexing && _indexLimiter is not null)
+            {
+                indexLease = await _indexLimiter.AcquireAsync(1, queue.Token);
+                if (!indexLease.IsAcquired) throw new InferenceOverloadedException();
+            }
             lease = await _limiter.AcquireAsync(1, queue.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             preparation?.Dispose();
+            indexLease?.Dispose();
             throw new InferenceTimeoutException(deadline.IsCancellationRequested ? InferenceTimeoutStage.Request : InferenceTimeoutStage.Queue);
         }
-        catch { preparation?.Dispose(); throw; }
+        catch { preparation?.Dispose(); indexLease?.Dispose(); throw; }
         using (preparation)
+        using (indexLease)
         using (lease)
         {
             if (!lease.IsAcquired) throw new InferenceOverloadedException();
-            var scope = new ExecutionScope(request.Token);
+            var scope = new ExecutionScope(request.Token, indexing);
             var previous = _current.Value;
             _current.Value = scope;
             try
@@ -110,11 +130,12 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
         }
     }
 
-    public void Dispose() => _limiter.Dispose();
+    public void Dispose() { _indexLimiter?.Dispose(); _limiter.Dispose(); }
 
-    private sealed class ExecutionScope(CancellationToken token)
+    private sealed class ExecutionScope(CancellationToken token, bool indexing)
     {
         internal CancellationToken Token { get; } = token;
+        internal bool Indexing { get; } = indexing;
         internal volatile bool Active = true;
     }
 }

@@ -4,10 +4,11 @@ using doc_reader.Application.DTO.Pagination;
 using doc_reader.Application.Models;
 using doc_reader.Application.Options;
 using doc_reader.Domain.Entities;
+using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments, IGenerationAccessValidator access, IChatOperationLock? chatLock = null)
+public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments, IGenerationAccessValidator access, IChatOperationLock? chatLock = null, ChatExportLimits? exportLimits = null)
 {
     private IChatOperationLock Locks => chatLock ?? ChatMessageLock.Shared;
     public async Task<PageResult<AgentChatResponse>> ListAsync(ListPageRequest page, CancellationToken token)
@@ -65,8 +66,12 @@ public sealed class AgentChatService(IAgentChatStore store, ICurrentUser current
     {
         var chat = await store.FindAsync(currentUser.UserId, chatId, token);
         if (chat is null) return null;
-        var messages = await store.GetMessagesAsync(currentUser.UserId, chatId, null, null, token);
+        if (exportLimits?.MaxMessages is not > 0 || exportLimits.MaxUtf8Bytes is not > 0)
+            throw new FeatureNotConfiguredException();
+        if (exportLimits.MaxMessages == int.MaxValue) throw new FeatureNotConfiguredException();
+        var messages = await store.GetExportMessagesAsync(currentUser.UserId, chatId, exportLimits.MaxMessages.Value, exportLimits.MaxUtf8Bytes.Value, token);
         if (messages is null) return null;
+        if (messages.Count > exportLimits.MaxMessages.Value) throw new ChatExportTooLargeException();
         await agentDocuments.ValidateHistoryAsync(chat.AgentVersionId!.Value, messages, token);
         var links = await documents.GetDocumentLinksAsync(messages, token);
         if (await store.FindAsync(currentUser.UserId, chatId, token) is null) return null;

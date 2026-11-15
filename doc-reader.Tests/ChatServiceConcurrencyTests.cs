@@ -10,6 +10,36 @@ namespace doc_reader.Tests;
 public sealed class ChatServiceConcurrencyTests
 {
     [Fact]
+    public async Task MissingPromptLimitFailsClosedForDirectServiceCall()
+    {
+        var state = new ApplicationServicesTests.State();
+        var generator = new ApplicationServicesTests.FakeGenerator();
+        var service = new ChatService(state, generator, new ChatHistoryOptions(12), PaginationOptions.Default,
+            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(),
+            new ImmediateInferenceExecutor());
+        var chat = await service.CreateAsync(null, default);
+        await Assert.ThrowsAsync<doc_reader.Application.Exceptions.FeatureNotConfiguredException>(async () =>
+            await service.SendMessageAsync(chat.Id, "question", false, null, default));
+        Assert.Empty(state.Messages);
+        Assert.Equal(0, generator.Calls);
+    }
+
+    [Fact]
+    public async Task OversizedPromptIsRejectedBeforeReservationOrMessageCreation()
+    {
+        var state = new ApplicationServicesTests.State();
+        var generator = new ApplicationServicesTests.FakeGenerator();
+        var service = new ChatService(state, generator, new ChatHistoryOptions(12), PaginationOptions.Default,
+            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(),
+            new ImmediateInferenceExecutor(), inputLimits: new PromptInputLimits(16, 4, 2));
+        var chat = await service.CreateAsync(null, default);
+        await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ContextLimitExceededException>(async () =>
+            await service.SendMessageAsync(chat.Id, "12345678901", false, null, default, idempotencyKey: Guid.NewGuid()));
+        Assert.Empty(state.Messages);
+        Assert.Equal(0, generator.Calls);
+    }
+
+    [Fact]
     public async Task DifferentServiceInstancesSerializeMessagesOfSameChat()
     {
         var state = new ApplicationServicesTests.State();
@@ -48,7 +78,7 @@ public sealed class ChatServiceConcurrencyTests
 
     private static ChatService Service(ApplicationServicesTests.State state, IAnswerGenerator generator) =>
         new(state, generator, new ChatHistoryOptions(12), PaginationOptions.Default,
-            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor());
+            NullLogger<ChatService>.Instance, state, new ApplicationServicesTests.FakeDocuments(), new AllowGenerationAccess(), new ImmediateInferenceExecutor(), inputLimits: TestPromptLimits.Default);
 
     private sealed class PausingGenerator : IAnswerGenerator
     {

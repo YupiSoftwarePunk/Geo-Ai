@@ -77,6 +77,7 @@ public sealed class DocumentsController(DocumentCatalogService documents, Docume
     [ProducesResponseType<ApiErrorResponse>(400)]
     [ProducesResponseType<ApiErrorResponse>(413)]
     [ProducesResponseType<ApiErrorResponse>(404)]
+    [ProducesResponseType<ApiErrorResponse>(503)]
     public async Task<IActionResult> DownloadVersion([NotEmptyGuid] Guid documentId, string contentHash, CancellationToken token)
     {
         if (contentHash.Length != 64 || !contentHash.All(char.IsAsciiHexDigit)) return ApiErrors.ToResult(HttpContext, ApiErrors.InvalidRequest);
