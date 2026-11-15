@@ -269,32 +269,40 @@ async function openEditor(page: Page) {
   return page.getByRole('form', { name: 'Конфигурация агента' });
 }
 
-test('create_all_fields_and_reopen', async ({ page }, testInfo) => {
+test('create_active_agent_with_named_assignments_and_advanced_settings', async ({ page }, testInfo) => {
   const state = await editorBackend(page, true);
+  await page.route(url => url.pathname === '/backend/api/users', route => route.fulfill({ json: [me] }));
+  await page.route(url => url.pathname === '/backend/api/admin/groups', route =>
+    route.fulfill({ json: [{ id: active.access.groupIds[0], name: 'Аналитики' }] }));
+  await page.route(url => url.pathname === '/backend/api/admin/knowledge-sources', route =>
+    route.fulfill({ json: [{ id: active.knowledgeSourceIds[0], name: 'Шаблоны отчётов' }] }));
   await page.goto('/admin/agents');
   await page.getByRole('button', { name: 'Создать агента', exact: true }).click();
   const form = page.getByRole('form', { name: 'Конфигурация агента' });
   await form.getByLabel('Имя агента', { exact: true }).fill('  Новый помощник  ');
-  await form.getByLabel('Описание агента').fill('Описание нового агента');
-  await form.getByLabel('Статус агента').selectOption('draft');
   await form.getByLabel('Системные инструкции', { exact: true }).fill('Помогай составлять отчёты');
   await form.getByLabel('Модель', { exact: true }).fill('custom-model');
+  await expect(form.getByLabel('Контекст (токены)', { exact: true })).toBeHidden();
+  await form.getByText('Дополнительные настройки', { exact: true }).click();
+  await form.getByLabel('Описание агента').fill('Описание нового агента');
   await form.getByLabel('Контекст (токены)', { exact: true }).fill('16384');
   await form.getByLabel('Температура', { exact: true }).fill('0');
   await form.getByLabel('Максимум токенов ответа', { exact: true }).fill('1024');
-  await form.getByLabel('Источники знаний (UUID, по одному на строку)', { exact: true }).fill(active.knowledgeSourceIds.join('\n'));
   await form.getByLabel('Разрешённые инструменты (по одному на строку)', { exact: true }).fill('search\nreport');
-  const agentAccess = form.getByRole('group', { name: 'Доступ к агенту', exact: true });
-  await expect(agentAccess).toContainText('Для документов и источников знаний нужны отдельные разрешения.');
-  await agentAccess.getByLabel('Назначенные пользователи (UUID, по одному на строку)', { exact: true }).fill(me.id);
-  await agentAccess.getByLabel('Назначенные группы (UUID, по одному на строку)', { exact: true }).fill(active.access.groupIds.join('\n'));
   await form.getByLabel('Формат ответа', { exact: true }).fill('plain text');
+  await form.getByText('Источники знаний · без источников', { exact: true }).click();
+  await form.getByRole('checkbox', { name: 'Шаблоны отчётов', exact: true }).check();
+  await form.getByText('Доступ к агенту · никому', { exact: true }).click();
+  await expect(form).toContainText('Для чтения документов нужны отдельные разрешения.');
+  await form.getByRole('checkbox', { name: me.username, exact: true }).check();
+  await form.getByRole('checkbox', { name: 'Аналитики', exact: true }).check();
+  await expect(form.getByText('Доступ к агенту · 2', { exact: true })).toBeVisible();
   await form.getByLabel('Системные инструкции', { exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('agent-editor.png') });
-  await form.getByRole('button', { name: 'Сохранить агента' }).click();
+  await form.getByRole('button', { name: 'Создать и активировать' }).click();
   await expect(form).toHaveCount(0);
   expect(state.saves).toEqual([{
-    name: '  Новый помощник  ', description: 'Описание нового агента', status: 'draft', systemInstructions: 'Помогай составлять отчёты',
+    name: '  Новый помощник  ', description: 'Описание нового агента', status: 'active', systemInstructions: 'Помогай составлять отчёты',
     model: { model: 'custom-model', contextTokens: 16384, temperature: 0, maxOutputTokens: 1024 },
     knowledgeSourceIds: active.knowledgeSourceIds, allowedTools: ['search', 'report'],
     access: active.access, responseFormat: 'plain text',
@@ -303,7 +311,7 @@ test('create_all_fields_and_reopen', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'Просмотреть «Новый помощник»' }).click();
   const viewer = page.getByRole('region', { name: 'Конфигурация и версии' });
   await expect(viewer).toContainText('Помогай составлять отчёты');
-  await expect(viewer).toContainText('Черновик');
+  await expect(viewer).toContainText('Активен');
   await expect(viewer.locator('time')).toHaveAttribute('datetime', '2026-11-10T12:00:00Z');
 });
 
@@ -462,16 +470,38 @@ test('create_validates_required_fields_and_saves_server_defaults', async ({ page
   await page.goto('/admin/agents');
   await page.getByRole('button', { name: 'Создать агента', exact: true }).click();
   const form = page.getByRole('form', { name: 'Конфигурация агента' });
-  await form.getByRole('button', { name: 'Сохранить агента' }).click();
+  await form.getByRole('button', { name: 'Сохранить черновик' }).click();
   await expect(form.getByLabel('Имя агента', { exact: true })).toHaveAttribute('aria-invalid', 'true');
   await expect(form.getByLabel('Модель', { exact: true })).toHaveAttribute('aria-invalid', 'true');
   expect(state.saves).toEqual([]);
   await form.getByLabel('Имя агента', { exact: true }).fill('Пустые настройки');
   await form.getByLabel('Модель', { exact: true }).fill('default-model');
-  await form.getByRole('button', { name: 'Сохранить агента' }).click();
+  await form.getByRole('button', { name: 'Сохранить черновик' }).click();
   await expect(form).toHaveCount(0);
   expect(state.saves[0]).toEqual({ name: 'Пустые настройки', model: { model: 'default-model', contextTokens: null, temperature: null, maxOutputTokens: null },
     status: 'draft', description: '', systemInstructions: '', allowedTools: [], knowledgeSourceIds: [], access: { userIds: [], groupIds: [] }, responseFormat: 'markdown' });
+});
+
+test('create_above_catalog_with_model_suggestion_and_unavailable_group_directory', async ({ page }) => {
+  const state = await editorBackend(page);
+  await page.route(url => url.pathname === '/backend/api/admin/groups', route =>
+    route.fulfill({ status: 503, json: apiError }));
+  await page.goto('/admin/agents');
+  await expect(page.getByRole('heading', { name: active.name })).toBeVisible();
+  await page.getByRole('button', { name: 'Создать агента', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Конфигурация агента' });
+  const editor = page.getByRole('region', { name: 'Новый агент' });
+  const list = page.getByRole('list', { name: 'Конфигурации агентов' });
+  expect((await editor.boundingBox())!.y).toBeLessThan((await list.boundingBox())!.y);
+  await expect(page.locator('#agent-model-suggestions option')).toHaveAttribute('value', active.model.model);
+  await form.getByLabel('Имя агента', { exact: true }).fill('Новый помощник');
+  await form.getByLabel('Модель', { exact: true }).fill(active.model.model);
+  await form.getByText('Доступ к агенту · никому', { exact: true }).click();
+  await form.getByLabel('Назначенные группы (UUID, по одному на строку)', { exact: true }).fill(active.access.groupIds[0]);
+  await form.getByRole('button', { name: 'Сохранить черновик' }).click();
+  await expect(form).toHaveCount(0);
+  expect(state.saves).toHaveLength(1);
+  expect(state.saves[0]).toMatchObject({ status: 'draft', access: { groupIds: active.access.groupIds, userIds: [] } });
 });
 
 test('create_draft_replacement_requires_confirmation_and_resets_fields', async ({ page }) => {

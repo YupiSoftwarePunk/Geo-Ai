@@ -25,7 +25,9 @@ export function AdminAgentsPage({ navigationGuard }: { navigationGuard: Navigati
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
     void adminAgentsApi.list(signal).then(items => {
-      if (!controller.signal.aborted) setAgents(items);
+      if (!controller.signal.aborted) {
+        setAgents(current => current ? [...current, ...items.filter(item => !current.some(agent => agent.id === item.id))] : items);
+      }
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (denied(error)) onForbidden();
@@ -45,14 +47,17 @@ export function AdminAgentsPage({ navigationGuard }: { navigationGuard: Navigati
   return (
     <section aria-labelledby="admin-agents-title" className="settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
       <div className="settings-card mx-auto flex max-w-5xl flex-col gap-4">
-        <span className="eyebrow">КОНФИГУРАЦИИ АГЕНТОВ</span>
         <h2 id="admin-agents-title" className="text-2xl font-bold">Управление агентами</h2>
         {forbidden ? <ErrorState message="Доступ к управлению агентами запрещён сервером." /> : <>
-          <button type="button" className="primary-button self-start" onClick={refresh}>Обновить список</button>
-          <button type="button" className="primary-button self-start" onClick={() => {
-            if (!navigationGuard.canLeave()) return;
-            setSelected(undefined); setCreating(true); setCreationAttempt(value => value + 1);
-          }}>Создать агента</button>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button type="button" className="primary-button" onClick={() => {
+              if (!navigationGuard.canLeave()) return;
+              setSelected(undefined); setCreating(true); setCreationAttempt(value => value + 1);
+            }}>Создать агента</button>
+            <button type="button" className="text-sm underline" onClick={refresh}>Обновить список</button>
+          </div>
+          {creating && <AgentEditor key={creationAttempt} modelSuggestions={[...new Set(agents?.map(agent => agent.model.model))]}
+            navigationGuard={navigationGuard} onCancel={() => setCreating(false)} onSaved={onSaved} onForbidden={onForbidden} />}
           {error ? <ErrorState message={error} onRetry={refresh} /> : !agents && <LoadingState>Загрузка конфигураций…</LoadingState>}
           {agents?.length === 0 && <EmptyState>Агенты ещё не созданы.</EmptyState>}
           {agents && agents.length > 0 && <ul aria-label="Конфигурации агентов" className="flex flex-col gap-3">
@@ -69,7 +74,6 @@ export function AdminAgentsPage({ navigationGuard }: { navigationGuard: Navigati
                 }}>Просмотреть «{agent.name}»</button>
             </li>)}
           </ul>}
-          {creating && <AgentEditor key={creationAttempt} navigationGuard={navigationGuard} onCancel={() => setCreating(false)} onSaved={onSaved} onForbidden={onForbidden} />}
           {selected && <AgentDetails key={`${attempt}:${selected}`} agentId={selected} onForbidden={onForbidden} navigationGuard={navigationGuard} onSaved={onSaved} />}
         </>}
       </div>
