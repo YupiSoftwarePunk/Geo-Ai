@@ -190,7 +190,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
         var interruptedStage = job.Stage;
         job.Finish(failure, warnings.Distinct().Select(warning => warning.ToString()).Order(StringComparer.Ordinal).ToArray(), indexedFragments, DateTime.UtcNow);
         AddAudit(job, null, job.Status == ProcessingJobState.Failed ? "processing_job.failed" : "processing_job.completed", "job-" + Guid.NewGuid().ToString("N"),
-            failure == ProcessingFailure.ProcessingFailed ? interruption : null);
+            failure == ProcessingFailure.ProcessingFailed ? interruption : null, failure.HasValue ? interruptedStage : null);
         await database.SaveChangesAsync(token);
         if (interruption is not null && failure == ProcessingFailure.ProcessingFailed)
             await InterruptedJobRetry.TryEnqueueAsync(database, job, interruptedStage, options?.DocumentJobAutoRetryLimit, token);
@@ -214,7 +214,8 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             await database.DocumentFragments.CountAsync(fragment => fragment.DocumentId == job.DocumentId && fragment.ContentHash == hash && fragment.ExtractionKey == key, token);
     }
 
-    private void AddAudit(ProcessingJob job, Guid? actor, string action, string requestId, ProcessingInterruption? interruption = null) => database.AuditEvents.Add(new AuditEvent
+    private void AddAudit(ProcessingJob job, Guid? actor, string action, string requestId, ProcessingInterruption? interruption = null,
+        ProcessingJobStage? interruptedStage = null) => database.AuditEvents.Add(new AuditEvent
     {
         ActorUserId = actor,
         EntityType = "processing_job",
@@ -230,6 +231,7 @@ public sealed class EfProcessingJobStore(ChatDbContext database, IRuntimeSetting
             Status = job.Status.ToString(),
             Failure = job.Failure?.ToString(),
             Interruption = interruption?.ToString(),
+            InterruptedStage = interruptedStage?.ToString(),
             job.IndexedFragments,
             job.Warnings
         })

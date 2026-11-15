@@ -286,7 +286,7 @@ public sealed class EfDocumentProcessingStore(ChatDbContext database, IDocumentC
                 EntityId = job.Id.ToString(),
                 Action = "processing_job.failed",
                 RequestId = "expired-" + Guid.NewGuid().ToString("N"),
-                Changes = JsonSerializer.Serialize(new { Failure = "ProcessingFailed", Interruption = "LeaseExpired" })
+                Changes = JsonSerializer.Serialize(new { Failure = "ProcessingFailed", Interruption = "LeaseExpired", InterruptedStage = interruptedStage?.ToString() })
             });
             await database.SaveChangesAsync(token);
             await InterruptedJobRetry.TryEnqueueAsync(database, job, interruptedStage, options?.DocumentJobAutoRetryLimit, token);

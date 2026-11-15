@@ -16,6 +16,7 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
     public async Task<string> GenerateAsync(string prompt, TextGenerationOptions options, CancellationToken token)
     {
         var result = new StringBuilder();
+        var completed = false;
         await foreach (var response in SafeResponses(client.GenerateAsync(new GenerateRequest
         {
             Model = options.Model,
@@ -25,7 +26,11 @@ internal sealed class OllamaTextGenerationClient(OllamaApiClient client, ModelOp
             KeepAlive = runtime.KeepAlive,
             Options = Options(options)
         }, token), token))
+        {
+            if (response?.Done == true) completed = true;
             if (response?.Response is not null) result.Append(response.Response);
+        }
+        if (!completed) throw new InvalidOperationException("The model stream ended before completion.");
         return RequireAnswer(result.ToString());
     }
 

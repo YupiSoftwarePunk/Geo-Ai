@@ -297,9 +297,10 @@ public sealed class BackendOptionsTests
     [Theory]
     [InlineData("empty")]
     [InlineData("whitespace")]
+    [InlineData("truncated")]
     public async Task QueryRejectsBlankModelOutput(string scenario)
     {
-        var payload = JsonSerializer.Serialize(new { response = scenario == "empty" ? "" : " \t\n", done = true });
+        var payload = JsonSerializer.Serialize(new { response = scenario == "empty" ? "" : scenario == "truncated" ? "partial" : " \t\n", done = scenario != "truncated" });
         var handler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")

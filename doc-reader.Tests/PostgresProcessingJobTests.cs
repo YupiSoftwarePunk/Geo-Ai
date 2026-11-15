@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
+using Qdrant.Client;
 using Xunit;
 using Database = doc_reader.Tests.PostgresIdentityMigrationTests.IsolatedDatabase;
 
@@ -16,6 +17,81 @@ namespace doc_reader.Tests;
 public sealed class PostgresProcessingJobTests
 {
     private const string Previous = "20261028113313_DocumentMetadataFragmentsAndSources";
+
+    [PostgreSqlFact]
+    public async Task ExpiredIndexingNeverAutomaticallyRetriesWhileLateQdrantWriteCanStillFinish()
+    {
+        var port = int.Parse(Environment.GetEnvironmentVariable("GEO_AI_TEST_QDRANT_GRPC_PORT")
+            ?? throw new InvalidOperationException("Run the isolated database and Qdrant smoke script."));
+        using var vectors = new QdrantClient("127.0.0.1", port);
+        var collection = "late_claim_" + Guid.NewGuid().ToString("N");
+        await vectors.CreateCollectionAsync(collection, new Qdrant.Client.Grpc.VectorParams
+        { Size = 4, Distance = Qdrant.Client.Grpc.Distance.Cosine });
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? remoteWrite = null;
+        try
+        {
+            await using var fixture = await Fixture.CreateAsync();
+            await fixture.EnqueueAsync();
+            var options = DocumentExtractionIntegrationTests.Options(Path.GetTempPath()) with
+            {
+                DocumentJobAutoRetryLimit = 1,
+                InferenceRequests = DocumentExtractionIntegrationTests.Options(Path.GetTempPath()).InferenceRequests with
+                { RequestTimeout = TimeSpan.FromSeconds(5) }
+            };
+            ProcessingJobClaim claim;
+            await using (var db = fixture.Database.CreateContext())
+            {
+                var jobs = new EfProcessingJobStore(db, options: options);
+                claim = (await jobs.ClaimNextAsync(default))!;
+                var processing = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), jobs, options: options);
+                await processing.SetStageAsync(claim, ProcessingJobStage.Indexing, default);
+                await processing.ValidateWorkAsync(claim, default);
+            }
+
+            // Simulate a delayed external operation after backend validation;
+            // the network call itself begins only after release. This does not
+            // prove how Qdrant handles a request already accepted over the wire.
+            remoteWrite = WriteAfterReleaseAsync();
+            async Task WriteAfterReleaseAsync()
+            {
+                await release.Task;
+                await vectors.UpsertAsync(collection, [new Qdrant.Client.Grpc.PointStruct
+                {
+                    Id = new Qdrant.Client.Grpc.PointId { Uuid = Guid.NewGuid().ToString() },
+                    Vectors = new float[] { 1, 0, 0, 0 }
+                }], wait: true);
+            }
+
+            var remaining = claim.DeadlineAtUtc!.Value - DateTime.UtcNow;
+            if (remaining > TimeSpan.Zero) await Task.Delay(remaining + TimeSpan.FromMilliseconds(100));
+            await using (var db = fixture.Database.CreateContext())
+            {
+                var jobs = new EfProcessingJobStore(db, options: options);
+                var processing = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), jobs, options: options);
+                await processing.RecoverExpiredAsync(DateTime.UtcNow, default);
+                var attempt = Assert.Single(await db.ProcessingJobs.AsNoTracking().ToArrayAsync());
+                Assert.Equal(ProcessingJobState.Failed, attempt.Status);
+                Assert.Null(await jobs.ClaimNextAsync(default));
+                await Assert.ThrowsAsync<DocumentFileChangedException>(() => processing.ValidateWorkAsync(claim, default));
+            }
+
+            release.TrySetResult();
+            await remoteWrite;
+            Assert.Equal(1UL, await vectors.CountAsync(collection)); // The simulated delayed external operation still writes after expiry.
+            await using var check = fixture.Database.CreateContext();
+            var completed = await new EfProcessingJobStore(check, options: options).CompleteAsync(
+                claim, null, [], 1, claim.ContentHash, claim.ExtractionKey, default);
+            Assert.Equal(ProcessingJobState.Failed, completed.Status);
+            Assert.Single(await check.ProcessingJobs.AsNoTracking().ToArrayAsync());
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (remoteWrite is not null) await remoteWrite;
+            if (await vectors.CollectionExistsAsync(collection)) await vectors.DeleteCollectionAsync(collection);
+        }
+    }
 
     [PostgreSqlFact] public Task InterruptedDuringExtractionCanBeRequeued() => CheckInterruptedAttemptAsync(ProcessingJobStage.Extracting, true);
     [PostgreSqlFact] public Task InterruptedDuringChunkingCanBeRequeued() => CheckInterruptedAttemptAsync(ProcessingJobStage.Chunking, true);
@@ -39,6 +115,9 @@ public sealed class PostgresProcessingJobTests
             var attempts = await db.ProcessingJobs.OrderBy(job => job.Attempt).ToArrayAsync();
             Assert.Equal(shouldRetry ? 2 : 1, attempts.Length);
             Assert.Equal(ProcessingJobState.Failed, attempts[0].Status);
+            var audit = await db.AuditEvents.SingleAsync(item => item.EntityId == original.Id.ToString() && item.Action == "processing_job.failed");
+            using var changes = System.Text.Json.JsonDocument.Parse(audit.Changes);
+            Assert.Equal(stage.ToString(), changes.RootElement.GetProperty("InterruptedStage").GetString());
             if (shouldRetry)
             {
                 Assert.Equal(ProcessingJobState.Queued, attempts[1].Status);
