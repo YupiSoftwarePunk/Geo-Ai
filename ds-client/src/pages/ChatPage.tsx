@@ -66,7 +66,7 @@ export const ChatPage = () => {
   };
   return <div ref={workspace} className="chat-workspace">
       <div className="chat-history-sidebar" style={{ width: historyWidth }}>
-        <OwnChatHistory key={historyRevision} activeChatId={activity.chatId} hasDraft={activity.hasDraft} disabled={activity.busy}
+        <OwnChatHistory revision={historyRevision} activeChatId={activity.chatId} hasDraft={activity.hasDraft} disabled={activity.busy}
           onNew={() => choose(null)} onConfirmingChange={setConfirming} onActiveChat={reportTitle}
           onOpen={chat => {
             if (chat.id !== activity.chatId || activity.unavailable) choose(chat);

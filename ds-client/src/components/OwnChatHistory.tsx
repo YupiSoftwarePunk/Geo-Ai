@@ -94,6 +94,7 @@ function ChatActions({
 }
 
 export function OwnChatHistory({
+  revision,
   activeChatId,
   hasDraft,
   disabled,
@@ -103,6 +104,7 @@ export function OwnChatHistory({
   onConfirmingChange,
   onActiveChat,
 }: {
+  revision: number;
   activeChatId?: string;
   hasDraft: boolean;
   disabled: boolean;
@@ -172,7 +174,7 @@ export function OwnChatHistory({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [offset, attempt]);
+  }, [offset, attempt, revision]);
 
   const deleteChat = async () => {
     if (!pendingDelete || mutation.current || disabled) return;

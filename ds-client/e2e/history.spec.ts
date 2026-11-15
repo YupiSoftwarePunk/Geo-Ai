@@ -145,6 +145,20 @@ test('long_history_uses_server_paging_metadata_and_opens_selected_chat', async (
   await page.screenshot({ path: 'test-results/fe-05-history.png' });
 });
 
+test('sending_a_message_refreshes_the_current_history_page', async ({ page }) => {
+  const state = await mockHistory(page, [chat(1), chat(2)]);
+  state.serverPageSize = 1;
+  await page.goto('/__fixtures/success');
+  const sidebar = await openHistory(page);
+  await sidebar.getByRole('button', { name: 'Следующая страница' }).click();
+  await sidebar.getByRole('button', { name: 'Открыть диалог «Диалог 2»' }).click();
+  await page.getByRole('textbox', { name: 'Сообщение', exact: true }).fill('Обновлённый диалог');
+  await page.getByRole('button', { name: 'Отправить сообщение' }).click();
+  await expect(sidebar.getByRole('button', { name: 'Открыть диалог «Обновлённый диалог»' })).toBeVisible();
+  await expect(sidebar.getByText('Страница 2', { exact: true })).toBeVisible();
+  expect(state.offsets).toEqual([0, 1, 1]);
+});
+
 test('full_final_page_disables_next_using_server_header', async ({ page }) => {
   await mockHistory(page, Array.from({ length: 20 }, (_, index) => chat(index + 1)));
   await page.goto('/__fixtures/success');
