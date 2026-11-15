@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { collection } from "./collection";
+import { collection, freshRead } from "./collection";
 import type {
   DocumentAdministrationResponse, KnowledgeSourceResponse, ProcessingJobResponse,
   RegisterDocumentRequest, RetryProcessingJobRequest, ServerDocumentFileResponse, SetDocumentEnabledRequest,
@@ -16,6 +16,12 @@ export const documentAdministrationApi = {
   files: (signal: AbortSignal) => collection<ServerDocumentFileResponse>("/api/admin/document-files", signal),
   sources: (signal: AbortSignal) => collection<KnowledgeSourceResponse>("/api/admin/knowledge-sources", signal),
   jobs: (signal: AbortSignal) => collection<IndexingJob>("/api/jobs", signal),
+  async getJob(id: string, signal: AbortSignal) {
+    return (await apiClient.get<IndexingJob>(`/api/jobs/${encodeURIComponent(id)}`, { ...freshRead, signal })).data;
+  },
+  async getDocument(id: string, signal: AbortSignal) {
+    return (await apiClient.get<DocumentAdministrationResponse>(documentPath(id), { ...freshRead, signal })).data;
+  },
   async register(request: RegisterDocumentRequest, signal: AbortSignal) {
     return (await apiClient.post<DocumentAdministrationResponse>(root, request, { signal })).data;
   },

@@ -42,7 +42,7 @@ async function mockCatalog(page: Page, role: UserResponse["role"] = "admin") {
   await page.route(queue, route => route.fulfill({ json: [] }));
 }
 
-test("queue_shows_five_statuses_and_refreshes_processing_stage", async ({ page }) => {
+test("queue_shows_five_statuses_and_polls_only_active_jobs", async ({ page }) => {
   await mockCatalog(page, "knowledge_admin");
   const attempts: FixtureJob[] = [
     failed,
@@ -52,13 +52,21 @@ test("queue_shows_five_statuses_and_refreshes_processing_stage", async ({ page }
     { ...failed, id: "warning", status: "succeeded_with_warnings", failure: null, warnings: [warning] },
   ];
   const offsets: string[] = [];
+  const polledJobs: string[] = [];
   let stage = "extracting";
+  await page.route("**/backend/api/jobs/*", route => {
+    const jobId = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    polledJobs.push(jobId);
+    const job = attempts.find(item => item.id === jobId)!;
+    return route.fulfill({ json: job.status === "processing" ? { ...job, stage } : job });
+  });
+  await page.route(`${root}/${id}`, route => route.fulfill({ json: entry }));
   await page.route(queue, route => {
     const offset = new URL(route.request().url()).searchParams.get("offset")!;
     offsets.push(offset);
     return route.fulfill(offset === "0" ? {
       json: attempts.slice(0, 2), headers: { "X-Has-More": "true", "X-Next-Offset": "2" },
-    } : { json: attempts.slice(2).map(job => job.status === "processing" ? { ...job, stage } : job) });
+    } : { json: attempts.slice(2) });
   });
   await page.goto("/guide");
   await page.getByRole("button", { name: "Документы и индексация" }).click();
@@ -76,6 +84,8 @@ test("queue_shows_five_statuses_and_refreshes_processing_stage", async ({ page }
   expect(offsets.slice(0, 2)).toEqual(["0", "2"]);
   stage = "indexing";
   await expect(list).toContainText("Стадия · Индексация", { timeout: 12_000 });
+  expect(polledJobs.sort()).toEqual(["processing", "queued"]);
+  expect(offsets).toEqual(["0", "2"]);
 });
 
 test("registration_reports_nas_unavailability_and_invalid_file", async ({ page }) => {

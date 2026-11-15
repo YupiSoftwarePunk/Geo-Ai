@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isAxiosError } from "axios";
 import { apiErrorText } from "../api";
 import { documentAdministrationApi as api, type IndexingJob } from "../api/documentAdministration";
 import type { DocumentAdministrationResponse, KnowledgeSourceResponse, ProcessingIssue } from "../api/generated";
@@ -23,6 +24,9 @@ function useCollection<T>(read: (signal: AbortSignal) => Promise<T[]>, revision 
     setState({});
     setAttempt(value => value + 1);
   };
+  const updateItems = useCallback((previous: T[] | undefined, items: T[]) => {
+    setState(current => previous && current.items === previous ? { ...current, items } : current);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,7 +39,20 @@ function useCollection<T>(read: (signal: AbortSignal) => Promise<T[]>, revision 
     return () => controller.abort();
   }, [read, attempt, revision]);
 
-  return { ...state, reload, settled: state.revision === revision };
+  return { ...state, reload, updateItems, settled: state.revision === revision };
+}
+
+async function refreshActiveItems<T>(items: T[], getId: (item: T) => string, isTracked: (item: T) => boolean,
+  read: (id: string, signal: AbortSignal) => Promise<T>, signal: AbortSignal) {
+  return (await Promise.all(items.map(async item => {
+    if (!isTracked(item)) return item;
+    try {
+      return await read(getId(item), signal);
+    } catch (error) {
+      if (isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) return undefined;
+      return item;
+    }
+  }))).filter(item => item !== undefined);
 }
 
 function useAction(onChange: () => void) {
@@ -81,13 +98,32 @@ export function AdminDocumentsPage({ canRegister }: { canRegister: boolean }) {
   const sources = useCollection(api.sources);
   const refresh = () => setRevision(value => value + 1);
   const selected = documents.items?.find(item => item.document.id === selectedId);
-  const active = jobs.items?.some(isActive) || documents.items?.some(item => isActive(item.document));
+  const { items: currentJobs, settled: jobsSettled, updateItems: updateJobs } = jobs;
+  const { items: currentDocuments, settled: documentsSettled, updateItems: updateDocuments } = documents;
 
   useEffect(() => {
-    if (!active || !documents.settled || !jobs.settled) return;
-    const timer = window.setTimeout(() => setRevision(value => value + 1), 5_000);
-    return () => window.clearTimeout(timer);
-  }, [active, documents.settled, jobs.settled]);
+    if (!documentsSettled || !jobsSettled) return;
+    const activeDocuments = new Set(currentJobs?.filter(isActive).map(job => job.documentId));
+    const tracksDocument = ({ document }: DocumentAdministrationResponse) =>
+      isActive(document) || activeDocuments.has(document.id);
+    if (!activeDocuments.size && !currentDocuments?.some(tracksDocument)) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+      const [nextJobs, nextDocuments] = await Promise.all([
+        refreshActiveItems(currentJobs ?? [], job => job.id, isActive, api.getJob, signal),
+        refreshActiveItems(currentDocuments ?? [], item => item.document.id, tracksDocument, api.getDocument, signal),
+      ]);
+      if (controller.signal.aborted) return;
+      updateJobs(currentJobs, nextJobs);
+      updateDocuments(currentDocuments, nextDocuments);
+    }, 5_000);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [currentJobs, currentDocuments, jobsSettled, documentsSettled, updateJobs, updateDocuments]);
 
   return <section aria-labelledby="documents-title" className="settings-page min-h-0 min-w-0 flex-1 overflow-y-auto page-text">
     <div className="settings-card mx-auto flex max-w-5xl flex-col gap-4">
