@@ -32,7 +32,7 @@ public sealed class DocumentTableExtractionTests
         var options = doc_reader.Infrastructure.Configuration.BackendOptions.Read(
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), root)
             with
-        { Storage = new(root, root) };
+        { Storage = new(root, root), Extraction = DocumentExtractionIntegrationTests.ArchiveLimits };
         var snapshot = await new DocumentContentReader(options).ReadAsync(file, default);
         Assert.Contains(expected, snapshot.Text);
         Assert.Contains(snapshot.Fragments, fragment => fragment.Text.Contains(expected, StringComparison.Ordinal));

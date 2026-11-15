@@ -24,21 +24,21 @@ internal static class DocumentLoader
     public static IReadOnlyList<string> GetSupportedExtensions() =>
         SupportedExtensions.OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase).ToArray();
 
-    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token)
+    internal static string ExtractSnapshot(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null)
     {
         using var stream = new MemoryStream(bytes, writable: false);
         if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return ExtractPdfText(stream, token);
-        if (extension.Equals(".docx", StringComparison.OrdinalIgnoreCase)) return ExtractWordText(stream);
-        if (extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)) return ExtractSpreadsheetText(stream);
-        if (extension.Equals(".pptx", StringComparison.OrdinalIgnoreCase)) return ExtractPresentationText(stream);
+        if (extension.Equals(".docx", StringComparison.OrdinalIgnoreCase)) return ExtractWordText(stream, maxCharactersInPart);
+        if (extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase)) return ExtractSpreadsheetText(stream, maxCharactersInPart);
+        if (extension.Equals(".pptx", StringComparison.OrdinalIgnoreCase)) return ExtractPresentationText(stream, maxCharactersInPart);
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var text = reader.ReadToEnd();
         return extension.Equals(".rtf", StringComparison.OrdinalIgnoreCase) ? ExtractRtfText(text) : text;
     }
 
-    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token)
+    internal static IReadOnlyList<DocumentFragmentSnapshot> ExtractSections(byte[] bytes, string extension, CancellationToken token, long? maxCharactersInPart = null)
     {
-        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token))];
+        if (!extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return [new(ExtractSnapshot(bytes, extension, token, maxCharactersInPart))];
         using var stream = new MemoryStream(bytes, writable: false);
         using var pdf = PdfDocument.Open(stream);
         var pages = new List<DocumentFragmentSnapshot>();
@@ -120,9 +120,9 @@ internal static class DocumentLoader
         return ExtractWordText(stream);
     }
 
-    private static string ExtractWordText(Stream stream)
+    private static string ExtractWordText(Stream stream, long? maxCharactersInPart = null)
     {
-        using var document = WordprocessingDocument.Open(stream, false);
+        using var document = WordprocessingDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart ?? 0 });
         var body = document.MainDocumentPart?.Document?.Body;
         return body is null ? string.Empty : ReadWordBlocks(body);
     }
@@ -149,9 +149,9 @@ internal static class DocumentLoader
         return ExtractSpreadsheetText(stream);
     }
 
-    private static string ExtractSpreadsheetText(Stream stream)
+    private static string ExtractSpreadsheetText(Stream stream, long? maxCharactersInPart = null)
     {
-        using var document = SpreadsheetDocument.Open(stream, false);
+        using var document = SpreadsheetDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart ?? 0 });
         var workbook = document.WorkbookPart;
         var sheets = workbook?.Workbook?.Sheets;
         if (workbook is null || sheets is null)
@@ -235,9 +235,9 @@ internal static class DocumentLoader
         return ExtractPresentationText(stream);
     }
 
-    private static string ExtractPresentationText(Stream stream)
+    private static string ExtractPresentationText(Stream stream, long? maxCharactersInPart = null)
     {
-        using var document = PresentationDocument.Open(stream, false);
+        using var document = PresentationDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart ?? 0 });
         var slides = document.PresentationPart?.SlideParts ?? Enumerable.Empty<SlidePart>();
         return string.Join(Environment.NewLine + Environment.NewLine,
             slides.Select((slide, index) =>

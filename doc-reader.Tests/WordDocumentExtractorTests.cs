@@ -26,7 +26,7 @@ public sealed class WordDocumentExtractorTests
         try
         {
             await File.WriteAllBytesAsync(Path.Combine(root.FullName, "sample.docx"), bytes);
-            var options = BackendOptions.Read(new ConfigurationBuilder().Build(), root.FullName) with { Storage = new(root.FullName, root.FullName) };
+            var options = BackendOptions.Read(new ConfigurationBuilder().Build(), root.FullName) with { Storage = new(root.FullName, root.FullName), Extraction = DocumentExtractionIntegrationTests.ArchiveLimits };
             var snapshot = await new DocumentContentReader(options).ReadAsync("sample.docx", default);
             Assert.Equal("docx-structure-v1", snapshot.Extraction!.ExtractorVersion);
             Assert.All(snapshot.Fragments, fragment => Assert.Null(fragment.Page));
@@ -98,7 +98,7 @@ public sealed class WordDocumentExtractorTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Extract(stream.ToArray(), cancellation.Token));
     }
 
-    private static Task<DocumentExtractionResult> Extract(byte[] bytes, CancellationToken token = default) => new DocumentTextExtractor().ExtractAsync(
+    private static Task<DocumentExtractionResult> Extract(byte[] bytes, CancellationToken token = default) => new DocumentTextExtractor(DocumentExtractionIntegrationTests.ArchiveLimits).ExtractAsync(
         new("document", "sample.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", new string('a', 64)), bytes, token);
 
     private static W.Paragraph Paragraph(string text, string? style = null, int? outline = null)

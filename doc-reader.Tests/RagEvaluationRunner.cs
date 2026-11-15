@@ -42,7 +42,13 @@ internal static class RagEvaluationRunner
         {
             Storage = new(root, root),
             Rag = new(profile.ChunkSize, profile.Overlap, 1, profile.TopK, 1),
-            Extraction = DocumentExtractionOptions.Read(new ConfigurationBuilder().AddEnvironmentVariables().Build())
+            // Fixture-only bounds; explicit environment settings take precedence.
+            Extraction = DocumentExtractionOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DOCUMENT_ARCHIVE_MAX_ENTRIES"] = "100",
+                ["DOCUMENT_ARCHIVE_MAX_UNCOMPRESSED_BYTES"] = "10000000",
+                ["DOCUMENT_ARCHIVE_MAX_XML_DEPTH"] = "128"
+            }).AddEnvironmentVariables().Build())
         };
         var contentReader = new DocumentContentReader(extractionOptions);
         foreach (var (id, row) in rows)

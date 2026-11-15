@@ -33,7 +33,7 @@ public sealed class PostgresDocumentExtractionTests
             MaxCells = 10000
         });
         var reader = new DocumentContentReader(DocumentExtractionIntegrationTests.Options(root),
-            extractor: new DocumentTextExtractor(spreadsheets: [parser]));
+            extractor: new DocumentTextExtractor(DocumentExtractionIntegrationTests.ArchiveLimits, spreadsheets: [parser]));
         var snapshot = await reader.ReadAsync("laboratory.xlsx", default);
         var owner = new AppUser { Username = "owner", NormalizedUsername = "OWNER", PasswordHash = "hash", Role = "user" };
         var other = new AppUser { Username = "reader", NormalizedUsername = "READER", PasswordHash = "hash", Role = "user" };

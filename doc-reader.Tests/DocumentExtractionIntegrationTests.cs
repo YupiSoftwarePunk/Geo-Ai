@@ -45,9 +45,11 @@ public sealed class DocumentExtractionIntegrationTests
         Assert.ThrowsAny<OperationCanceledException>(() => DocumentTextSplitter.Split(text, 3, 2, cancellation.Token));
     }
 
+    internal static DocumentExtractionOptions ArchiveLimits => new() { MaxArchiveEntries = 100, MaxArchiveUncompressedBytes = 10000000, MaxArchiveXmlDepth = 128 };
+
     internal static BackendOptions Options(string root) => BackendOptions.Read(new ConfigurationBuilder().Build(), root)
         with
-    { Storage = new(root, root), Rag = new(16, 2, 1, 5, 1) };
+    { Storage = new(root, root), Rag = new(16, 2, 1, 5, 1), Extraction = ArchiveLimits };
 
     [Theory]
     [InlineData("sampling.docx")]
@@ -134,7 +136,7 @@ public sealed class DocumentExtractionIntegrationTests
         ISpreadsheetExtractor[] parsers = [
             new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 1000000, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
             new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000, MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 })];
-        var reader = new DocumentContentReader(Options(root), extractor: new DocumentTextExtractor(spreadsheets: parsers));
+        var reader = new DocumentContentReader(Options(root), extractor: new DocumentTextExtractor(ArchiveLimits, spreadsheets: parsers));
         var snapshot = await reader.ReadAsync(file, default);
         var fragment = Assert.Single(snapshot.Fragments, item => item.Text == value);
         var table = Assert.IsType<DocumentTableLocation>(fragment.Origin!.Table);
@@ -161,6 +163,9 @@ public sealed class DocumentExtractionIntegrationTests
         var values = new Dictionary<string, string?>
         {
             ["DOCUMENT_SPREADSHEET_ENABLED"] = "true",
+            ["DOCUMENT_ARCHIVE_MAX_ENTRIES"] = "100",
+            ["DOCUMENT_ARCHIVE_MAX_UNCOMPRESSED_BYTES"] = "10000000",
+            ["DOCUMENT_ARCHIVE_MAX_XML_DEPTH"] = "128",
             ["DOCUMENT_SPREADSHEET_MAX_BYTES"] = "1000000",
             ["DOCUMENT_SPREADSHEET_MAX_ROWS"] = "1000",
             ["DOCUMENT_SPREADSHEET_MAX_COLUMNS"] = "100",

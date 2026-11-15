@@ -15,7 +15,10 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
     public DocumentTextExtractor(DocumentExtractionOptions? options = null, IEnumerable<ISpreadsheetExtractor>? spreadsheets = null)
     {
         this.options = options ?? new();
-        if (this.options.MaxCharacters is <= 0 || this.options.MaxSegments is <= 0)
+        if (this.options.MaxCharacters is <= 0 || this.options.MaxSegments is <= 0 || this.options.MaxArchiveEntries is <= 0 ||
+            this.options.MaxArchiveUncompressedBytes is <= 0 || this.options.MaxArchiveXmlDepth is <= 0 ||
+            this.options.MaxArchiveEntries.HasValue != this.options.MaxArchiveUncompressedBytes.HasValue ||
+            this.options.MaxArchiveEntries.HasValue != this.options.MaxArchiveXmlDepth.HasValue)
             throw new ArgumentException("Extraction limits must be positive when configured.");
         text = new(this.options.TextEncoding);
         this.spreadsheets = (spreadsheets ?? ConfiguredSpreadsheets(this.options)).ToArray();
@@ -36,6 +39,19 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         var extension = Path.GetExtension(source.FileName).ToLowerInvariant();
         DocumentExtractionResult result;
         if (!Supports(extension)) return new(source, Version, [], errors: [new(ExtractionErrorCode.UnsupportedFormat)]);
+        if (extension is ".docx" or ".xlsx" or ".pptx")
+        {
+            if (!options.MaxArchiveEntries.HasValue)
+                return new(source, Version, [], errors: [new(ExtractionErrorCode.ConfigurationMissing)]);
+            try
+            {
+                if (!await DocumentArchiveGuard.WithinLimitsAsync(content, options.MaxArchiveEntries.Value,
+                        options.MaxArchiveUncompressedBytes!.Value, options.MaxArchiveXmlDepth!.Value, token))
+                    return new(source, Version, [], errors: [new(ExtractionErrorCode.LimitExceeded)]);
+            }
+            catch (Exception error) when (error is InvalidDataException or System.Xml.XmlException or IOException)
+            { return new(source, Version, [], errors: [new(ExtractionErrorCode.CorruptFile)]); }
+        }
         var matching = spreadsheets.Where(item => item.Supports(extension)).ToArray();
         if (matching.Length > 1) throw new InvalidOperationException("Ambiguous spreadsheet extractor configuration.");
         if (matching.Length == 1) result = await new SpreadsheetDocumentExtractor(matching[0]).ExtractAsync(source, content, token);
@@ -48,7 +64,7 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         }
         else if (extension == ".docx")
         {
-            try { result = WordDocumentExtractor.Extract(source, content, token); }
+            try { result = WordDocumentExtractor.Extract(source, content, token, options.MaxArchiveUncompressedBytes!.Value); }
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
             { return new(source, WordDocumentExtractor.Version, [], errors: [new(ExtractionErrorCode.CorruptFile)]); }
         }
@@ -58,7 +74,7 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         {
             try
             {
-                var sections = DocumentLoader.ExtractSections(content.ToArray(), extension, token);
+                var sections = DocumentLoader.ExtractSections(content.ToArray(), extension, token, options.MaxArchiveUncompressedBytes);
                 var segments = sections.Where(s => !string.IsNullOrWhiteSpace(s.Text)).Select((section, ordinal) =>
                     new ExtractionSegment(ordinal, section.Text.ReplaceLineEndings("\n"), page: section.Page,
                         sectionPath: section.Section is null ? [] : [section.Section])).ToArray();

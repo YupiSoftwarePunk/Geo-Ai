@@ -974,7 +974,7 @@ public sealed class PostgresDocumentProcessingTests
                     services.AddScoped(_ => database.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
                     services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IProcessingJobStore, EfProcessingJobStore>();
                     services.AddScoped<IDocumentProcessingStore, EfDocumentProcessingStore>();
-                    if (spreadsheet) services.AddSingleton<IDocumentTextExtractor>(new DocumentTextExtractor(spreadsheets: [
+                    if (spreadsheet) services.AddSingleton<IDocumentTextExtractor>(new DocumentTextExtractor(DocumentExtractionIntegrationTests.ArchiveLimits, spreadsheets: [
                         new CsvSpreadsheetExtractor(new CsvExtractionOptions { MaxBytes = 1000000, MaxRows = 1000,
                             MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
                         new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000,

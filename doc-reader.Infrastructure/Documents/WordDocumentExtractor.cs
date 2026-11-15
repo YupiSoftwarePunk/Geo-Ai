@@ -11,10 +11,10 @@ internal static class WordDocumentExtractor
 {
     internal const string Version = "docx-structure-v1";
 
-    internal static DocumentExtractionResult Extract(ExtractionSource source, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    internal static DocumentExtractionResult Extract(ExtractionSource source, ReadOnlyMemory<byte> bytes, CancellationToken token, long maxCharactersInPart)
     {
         using var stream = new MemoryStream(bytes.ToArray(), writable: false);
-        using var package = WordprocessingDocument.Open(stream, false);
+        using var package = WordprocessingDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = maxCharactersInPart });
         var part = package.MainDocumentPart ?? throw new InvalidDataException("DOCX has no main document part.");
         var body = part.Document?.Body ?? throw new InvalidDataException("DOCX has no document body.");
         var styles = (part.StyleDefinitionsPart?.Styles?.Elements<W.Style>() ?? []).Where(s => s.StyleId?.Value is not null)

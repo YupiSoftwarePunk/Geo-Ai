@@ -7,6 +7,9 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
 {
     public CsvExtractionOptions? Csv { get; init; }
     public XlsxExtractionOptions? Xlsx { get; init; }
+    public int? MaxArchiveEntries { get; init; }
+    public long? MaxArchiveUncompressedBytes { get; init; }
+    public int? MaxArchiveXmlDepth { get; init; }
 
     public static DocumentExtractionOptions Read(IConfiguration configuration)
     {
@@ -17,7 +20,21 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
             _ => throw ConfigurationValue.Error("DOCUMENT_TEXT_ENCODING", "must be utf8 or windows1251")
         };
         int? Limit(string key) => string.IsNullOrWhiteSpace(configuration[key]) ? null : ConfigurationValue.Integer(configuration, key, 0, 1);
-        var result = new DocumentExtractionOptions(encoding, Limit("DOCUMENT_EXTRACTION_MAX_CHARACTERS"), Limit("DOCUMENT_EXTRACTION_MAX_SEGMENTS"));
+        var archiveEntries = Limit("DOCUMENT_ARCHIVE_MAX_ENTRIES");
+        var archiveBytesText = configuration["DOCUMENT_ARCHIVE_MAX_UNCOMPRESSED_BYTES"];
+        long? archiveBytes = null;
+        if (!string.IsNullOrWhiteSpace(archiveBytesText))
+        {
+            if (!long.TryParse(archiveBytesText, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsedBytes) || parsedBytes <= 0)
+                throw ConfigurationValue.Error("DOCUMENT_ARCHIVE_MAX_UNCOMPRESSED_BYTES", "must be a positive integer");
+            archiveBytes = parsedBytes;
+        }
+        var archiveDepth = Limit("DOCUMENT_ARCHIVE_MAX_XML_DEPTH");
+        if (archiveEntries.HasValue != archiveBytes.HasValue || archiveEntries.HasValue != archiveDepth.HasValue)
+            throw ConfigurationValue.Error("DOCUMENT_ARCHIVE_MAX_ENTRIES", "archive limits must be configured together");
+        var result = new DocumentExtractionOptions(encoding, Limit("DOCUMENT_EXTRACTION_MAX_CHARACTERS"), Limit("DOCUMENT_EXTRACTION_MAX_SEGMENTS"))
+        { MaxArchiveEntries = archiveEntries, MaxArchiveUncompressedBytes = archiveBytes, MaxArchiveXmlDepth = archiveDepth };
         if (!ConfigurationValue.Boolean(configuration, "DOCUMENT_SPREADSHEET_ENABLED", false)) return result;
         int Required(string key) => string.IsNullOrWhiteSpace(configuration[key])
             ? throw ConfigurationValue.Error(key, "is required when structured spreadsheet extraction is enabled")

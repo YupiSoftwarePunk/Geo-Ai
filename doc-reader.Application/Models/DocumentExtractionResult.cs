@@ -3,7 +3,7 @@ namespace doc_reader.Application.Models;
 public enum ExtractionOutcome { Succeeded, SucceededWithWarnings, Empty, Partial, Failed }
 public enum ExtractionSegmentKind { Text, Heading, Table }
 public enum ExtractionWarningCode { LegacyEncodingUsed, MissingLocationMetadata, UnsupportedElement, PossibleOcrRequired }
-public enum ExtractionErrorCode { UnsupportedFormat, UnsupportedEncoding, InvalidEncoding, CorruptFile, LimitExceeded, ExtractionFailed }
+public enum ExtractionErrorCode { UnsupportedFormat, UnsupportedEncoding, InvalidEncoding, CorruptFile, LimitExceeded, ExtractionFailed, ConfigurationMissing }
 
 // Application contract, not an HTTP response: source IDs are assigned by the server.
 public sealed record ExtractionSource

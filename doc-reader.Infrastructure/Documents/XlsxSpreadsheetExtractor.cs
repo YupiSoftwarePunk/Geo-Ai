@@ -80,7 +80,7 @@ public sealed class XlsxSpreadsheetExtractor : ISpreadsheetExtractor
                 }
             }
             stream.Position = 0;
-            using var document = SpreadsheetDocument.Open(stream, false);
+            using var document = SpreadsheetDocument.Open(stream, false, new OpenSettings { MaxCharactersInPart = options.MaxUncompressedBytes });
             if (document.DocumentType != DocumentFormat.OpenXml.SpreadsheetDocumentType.Workbook)
                 return Task.FromResult(Failure(source, SpreadsheetDiagnosticCode.UnsupportedFeature));
             return Task.FromResult(Read(source, document, hasExternalReference, token));
