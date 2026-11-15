@@ -19,6 +19,7 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
     public int? MaxFragments { get; init; }
     public int? MaxSpreadsheetSnapshotBytes { get; init; }
     public bool RequireIsolatedPdfAndOffice { get; init; }
+    public DocumentParserOptions? Parser { get; init; }
 
     public static DocumentExtractionOptions Read(IConfiguration configuration)
     {
@@ -51,7 +52,8 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
             MaxPdfStackDepth = Limit("DOCUMENT_PDF_MAX_STACK_DEPTH"), MaxPdfPages = Limit("DOCUMENT_PDF_MAX_PAGES"),
             MaxRtfDepth = Limit("DOCUMENT_RTF_MAX_DEPTH"), MaxFragments = Limit("DOCUMENT_EXTRACTION_MAX_FRAGMENTS"),
             MaxSpreadsheetSnapshotBytes = Limit("DOCUMENT_SPREADSHEET_MAX_SNAPSHOT_BYTES"),
-            RequireIsolatedPdfAndOffice = ConfigurationValue.Boolean(configuration, "DOCUMENT_REQUIRE_ISOLATED_PDF_OFFICE", false)
+            RequireIsolatedPdfAndOffice = ConfigurationValue.Boolean(configuration, "DOCUMENT_REQUIRE_ISOLATED_PDF_OFFICE", false),
+            Parser = DocumentParserOptions.Read(configuration)
         };
         if (!ConfigurationValue.Boolean(configuration, "DOCUMENT_SPREADSHEET_ENABLED", false)) return result;
         int Required(string key) => string.IsNullOrWhiteSpace(configuration[key])

@@ -30,7 +30,8 @@ public sealed class DocumentContentReader(BackendOptions options, IRuntimeSettin
             var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             var source = new ExtractionSource(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(relativePath))),
                 Path.GetFileName(path), MediaType(extension), hash);
-            var extraction = await (extractor ?? new DocumentTextExtractor(options.Extraction)).ExtractAsync(source, bytes, token);
+            using var fallback = extractor is null ? new DocumentTextExtractor(options.Extraction) : null;
+            var extraction = await (extractor ?? fallback!).ExtractAsync(source, bytes, token);
             if (extraction.Outcome == ExtractionOutcome.Empty && extraction.Warnings.Any(warning => warning.Code == ExtractionWarningCode.PossibleOcrRequired))
                 throw new DocumentOcrRequiredException();
             if (!extraction.CanIndex && extraction.Outcome != ExtractionOutcome.Empty) throw new DocumentExtractionException(extraction);

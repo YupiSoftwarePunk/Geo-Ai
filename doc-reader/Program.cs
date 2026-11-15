@@ -6,6 +6,13 @@ using doc_reader.Infrastructure.Hosting;
 using doc_reader.Api.Configuration;
 using doc_reader.Api.OpenApi;
 
+if (args is ["document-parser"])
+{
+    Environment.ExitCode = await doc_reader.Api.Commands.DocumentParserCommand.RunAsync();
+    if (Environment.ExitCode != 0) Console.Error.WriteLine("document_parser_unavailable");
+    return;
+}
+
 try
 {
     LocalEnvironment.Load();

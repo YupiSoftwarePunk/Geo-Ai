@@ -5,11 +5,12 @@ using doc_reader.Infrastructure.Configuration;
 namespace doc_reader.Infrastructure.Documents;
 
 // Selection and a common result for every currently supported format. No storage access.
-public sealed class DocumentTextExtractor : IDocumentTextExtractor
+public sealed class DocumentTextExtractor : IDocumentTextExtractor, IDisposable
 {
     private readonly TextDocumentExtractor text;
     private readonly DocumentExtractionOptions options;
     private readonly IReadOnlyList<ISpreadsheetExtractor> spreadsheets;
+    private readonly DocumentParserClient? parser;
     public string Version => "document-v2:" + text.Version;
 
     public DocumentTextExtractor(DocumentExtractionOptions? options = null, IEnumerable<ISpreadsheetExtractor>? spreadsheets = null)
@@ -26,6 +27,8 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         text = new(this.options.TextEncoding, this.options.MaxCharacters);
         this.spreadsheets = (spreadsheets ?? ConfiguredSpreadsheets(this.options)).ToArray();
         if (this.spreadsheets.Any(item => item is null)) throw new ArgumentException("Invalid spreadsheet extractor.", nameof(spreadsheets));
+        if (this.options.RequireIsolatedPdfAndOffice && this.options.Parser is not null && OperatingSystem.IsLinux())
+            parser = new(this.options.Parser);
     }
 
     private static IEnumerable<ISpreadsheetExtractor> ConfiguredSpreadsheets(DocumentExtractionOptions options)
@@ -42,8 +45,9 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
         var extension = Path.GetExtension(source.FileName).ToLowerInvariant();
         DocumentExtractionResult result;
         if (!Supports(extension)) return new(source, Version, [], errors: [new(ExtractionErrorCode.UnsupportedFormat)]);
-        if (options.RequireIsolatedPdfAndOffice && extension is ".pdf" or ".docx" or ".xlsx" or ".pptx")
-            return new(source, Version, [], errors: [new(ExtractionErrorCode.ConfigurationMissing)]);
+        if (options.RequireIsolatedPdfAndOffice && DocumentParserProtocol.RequiresIsolation(extension))
+            return parser is null ? new(source, Version, [], errors: [new(ExtractionErrorCode.ConfigurationMissing)]) :
+                await parser.ExtractAsync(source, extension, content, options, Version, token);
         if (extension is ".docx" or ".xlsx" or ".pptx")
         {
             if (!options.MaxArchiveEntries.HasValue)
@@ -112,4 +116,6 @@ public sealed class DocumentTextExtractor : IDocumentTextExtractor
     }
 
     private long ArchivePartLimit() => options.MaxArchiveXmlCharacters ?? options.MaxArchivePartBytes ?? options.MaxArchiveUncompressedBytes ?? 0;
+
+    public void Dispose() => parser?.Dispose();
 }
