@@ -3,7 +3,7 @@ import { agentsApi } from "../api/agents";
 import { apiErrorText } from "../api";
 import type { AgentChatResponse } from "../api/generated";
 import { ErrorState, LoadingState } from "../components/AsyncState";
-import { ChatConversation } from "./ChatPage";
+import { ChatConversation } from "../components/ChatConversation";
 
 export function AgentChatPage({ chatId }: { chatId: string }) {
   const [chat, setChat] = useState<AgentChatResponse>();
