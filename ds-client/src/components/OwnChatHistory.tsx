@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   Ellipsis,
   MessageSquare,
@@ -130,6 +130,24 @@ export function OwnChatHistory({
   const [deleting, setDeleting] = useState(false);
   const lifetime = useRef(new AbortController());
   const offset = offsets.at(-1)!;
+
+  const refreshActiveTitle = useEffectEvent(async (signal: AbortSignal) => {
+    // Sending can move the active chat to the first page while the sidebar stays on a later page.
+    if (offset === 0 || !activeChatId) return;
+    try {
+      const chat = await chatsApi.get(activeChatId, signal);
+      if (!signal.aborted) onActiveChat(chat);
+    } catch {
+      // The conversation and the sidebar handle their own refresh failures.
+    }
+  });
+
+  useEffect(() => {
+    if (revision === 0) return;
+    const controller = new AbortController();
+    void refreshActiveTitle(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+    return () => controller.abort();
+  }, [revision]);
 
   useEffect(() => {
     const active = chats.find((chat) => chat.id === activeChatId);

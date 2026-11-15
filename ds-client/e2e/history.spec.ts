@@ -20,6 +20,7 @@ async function mockHistory(page: Page, chats: ChatSummaryResponse[]) {
     renameStatus: 200,
     renames: [] as { id: string; title: string }[],
     failListAfterRename: false,
+    moveSentChatToFront: false,
   };
   await page.route(/\/backend\/api\/chats(?:\?.*)?$/, async route => {
     if (route.request().method() === 'POST') {
@@ -48,6 +49,7 @@ async function mockHistory(page: Page, chats: ChatSummaryResponse[]) {
       state.posts.push(id);
       const selected = state.chats.find(item => item.id === id)!;
       selected.title = route.request().postDataJSON().prompt;
+      if (state.moveSentChatToFront) state.chats = [selected, ...state.chats.filter(item => item.id !== id)];
       const reply = { ...body('messages.completed'), content: 'Ответ в новом диалоге' };
       return route.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'completed', message: reply }) + '\n' });
     }
@@ -76,8 +78,11 @@ async function mockHistory(page: Page, chats: ChatSummaryResponse[]) {
       if (state.failListAfterRename) state.failList = true;
       return route.fulfill({ json: { ...body('chats.rename'), id, title: selected.title, updatedAtUtc: selected.updatedAtUtc } });
     }
-    if (route.request().method() !== 'DELETE') return route.continue();
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    if (route.request().method() === 'GET' && state.moveSentChatToFront) {
+      return route.fulfill({ json: state.chats.find(item => item.id === id) });
+    }
+    if (route.request().method() !== 'DELETE') return route.continue();
     state.deletes.push(id);
     await state.deleteGate;
     expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf-token');
@@ -148,13 +153,15 @@ test('long_history_uses_server_paging_metadata_and_opens_selected_chat', async (
 test('sending_a_message_refreshes_the_current_history_page', async ({ page }) => {
   const state = await mockHistory(page, [chat(1), chat(2)]);
   state.serverPageSize = 1;
+  state.moveSentChatToFront = true;
   await page.goto('/__fixtures/success');
   const sidebar = await openHistory(page);
   await sidebar.getByRole('button', { name: 'Следующая страница' }).click();
   await sidebar.getByRole('button', { name: 'Открыть диалог «Диалог 2»' }).click();
   await page.getByRole('textbox', { name: 'Сообщение', exact: true }).fill('Обновлённый диалог');
   await page.getByRole('button', { name: 'Отправить сообщение' }).click();
-  await expect(sidebar.getByRole('button', { name: 'Открыть диалог «Обновлённый диалог»' })).toBeVisible();
+  await expect(page.locator('.workspace-header')).toContainText('Обновлённый диалог');
+  await expect(sidebar.getByRole('button', { name: 'Открыть диалог «Диалог 1»' })).toBeVisible();
   await expect(sidebar.getByText('Страница 2', { exact: true })).toBeVisible();
   expect(state.offsets).toEqual([0, 1, 1]);
 });
