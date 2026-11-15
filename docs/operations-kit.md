@@ -11,7 +11,7 @@ From the repository, use PowerShell 7.3 or later and select the same commit
 used for the [release bundle](release-build.md).
 
 ```powershell
-./scripts/build-ops-kit.ps1 -Ref HEAD -OutputArchive .tools/doc-reader-operations.zip
+./scripts/build-ops-kit.ps1 -Ref HEAD -IncludeSource -OutputArchive .tools/doc-reader-operations.zip
 Get-FileHash .tools/doc-reader-operations.zip -Algorithm SHA256
 ```
 
@@ -23,9 +23,31 @@ the archive and its checksum through the release channel. Model snapshots,
 runtime secrets, database backups, and document originals are provisioned
 on the installation host.
 
-Add `-IncludeVerificationReport` when assembling the handoff for the revision
-covered by the completed installation protocol. The archive then includes
-the report and its SHA-256 in `kit.json`.
+For a Section 16 handoff, use `-IncludeSource` to include the matching frontend
+and backend source ZIP. Verify its SHA-256 from `kit.json` after extraction.
+Extract that ZIP separately to follow the build instructions or read source
+references. The kit uses the same revision for the migration files and source.
+
+Run the [isolated installation and recovery drill](operations-drill.md)
+against the candidate kit and release bundle. Record the evidence using the
+[release handoff review](handoff-review.md). Build the handoff ZIP at a new
+path with `-IncludeSource -VerificationReportPath <protocol.md>` and send
+the final SHA-256 alongside it. The protocol records the candidate kit
+checksum. The final archive also contains the protocol and its checksum.
+
+After verifying and loading both matching images, scan the final artifacts
+using credential file paths supplied by the release operator. For example,
+from the checkout:
+
+```powershell
+./scripts/check-handoff-secrets.ps1 -Kit $handoffZip `
+    -CredentialFile @($databasePasswordFile, $adminPasswordFile) -ReleaseDirectory $releaseDir
+```
+
+Record which inputs were checked. The scan covers file paths, decoded ZIP
+entry content, supplied credential values and common patterns, including the
+nested source archive and loaded image configurations when present. Review
+image layers and binary assets separately if they are in scope.
 
 ## Install the packaged release
 
@@ -108,6 +130,13 @@ and an indexed collection. The [TEI deployment guide](../deploy/EmbeddingDeploym
 describes the optional embedding overlay, model pin, and separate collection.
 Check NAS mount and path requirements in the [NAS guide](nas.md).
 
+To update a model, record the current model revisions and library recovery
+point before changing the selected profile. Install and verify the approved
+replacement using the matching model guide above. For a new embedding model,
+index into a separate compatible collection and test retrieval and access
+before changing the active collection. Preserve the previous model and
+collection until the [rollout checks](release-rollout.md) pass.
+
 ## Network and database
 
 ```mermaid
@@ -180,6 +209,9 @@ requires release-owner approval. [Apache licensing guidance](https://apache.org/
 
 ## Operate the document library
 
+See the [customer administration guide](customer-administration.md) for the
+settings customers can edit and the approvals required before adding files.
+
 1. Put approved originals in the configured library, preserving the registered
    relative paths during updates and recovery. The application reads NAS
    through the read-only mount. Use the storage administrator's process for
@@ -217,117 +249,5 @@ database dumps, and customer originals out of the handoff archive.
 
 ### Isolated Compose drill on a shared engine
 
-Use two different, unused Compose project names for install and restore. Pass
-`-p` and the same `DO12_DRILL_PROJECT` value for each phase. In the test `.env`,
-choose unused loopback frontend ports and an unused `PROXY_SUBNET`. Before
-running `setup-local.ps1 -SkipDatabaseStart` on a shared engine, copy the sample
-to `.env` and provision the test PostgreSQL password file according to the
-[secret file contract](secrets.md). This avoids asking setup to generate a
-password when the engine already has a volume with the base deployment name.
-The bundled PowerShell helpers accept absolute file paths for this step.
-
-```powershell
-Copy-Item .env.example .env
-. ./scripts/private-files.ps1
-$privateDir = Join-Path (Get-Location).Path '.secrets'
-New-Item -ItemType Directory -Path $privateDir -Force | Out-Null
-Write-PrivateFile (Join-Path $privateDir 'postgres_password') (New-LocalPassword)
-./setup-local.ps1 -SkipDatabaseStart
-```
-
-Set the unused ports and subnet in `.env` before startup.
-
-Use the following drill-only overlay before `compose.release.yaml`. It gives
-every fixed network and volume a drill-specific name. It also opens a random
-loopback port for direct API checks with synthetic accounts. Keep that port
-and its authentication override confined to the disposable drill.
-
-```yaml
-services:
-  app:
-    environment:
-      AUTH_REQUIRE_HTTPS: "false"
-    ports:
-      - "127.0.0.1::8080"
-networks:
-  frontend:
-    name: ${DO12_DRILL_PROJECT}_frontend
-  database:
-    name: ${DO12_DRILL_PROJECT}_database
-  egress:
-    name: ${DO12_DRILL_PROJECT}_egress
-volumes:
-  library:
-    name: ${DO12_DRILL_PROJECT}_library
-  postgres-data:
-    name: ${DO12_DRILL_PROJECT}_postgres-data
-```
-
-Create the external PostgreSQL volume for each project using
-`docker volume create "${project}_postgres-data"` in PowerShell. Run Compose
-with `-p $project --env-file .env -f compose.yaml -f compose.drill.yaml -f
-$releaseOverlay`, where `compose.drill.yaml` contains the overlay above. Use a
-test-only TLS certificate for the configured frontend hostname. When reusing
-an approved Ollama cache, seed each project's model volume before app startup
-and record its source and manifest hashes. The model cache is independent of
-the database, Qdrant storage, cookie keys, and document originals.
-
-For a disposable localhost certificate, run OpenSSL from the extracted kit
-directory. Keep the certificate and private key in the drill's private files.
-
-```powershell
-$tls = Join-Path (Get-Location).Path '.secrets/tls/live/localhost'
-New-Item -ItemType Directory -Path $tls -Force | Out-Null
-openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=localhost' `
-    -addext 'subjectAltName=DNS:localhost' `
-    -keyout (Join-Path $tls 'privkey.pem') -out (Join-Path $tls 'fullchain.pem')
-```
-
-For example, set `$modelCache` to the approved source volume and use the
-already verified backend image as a copy helper. The source mount is read-only.
-
-```powershell
-$modelVolume = "${project}_ollama-models"
-docker volume create --label "com.docker.compose.project=$project" --label 'com.docker.compose.volume=ollama-models' $modelVolume
-docker run --rm --network none --user 0 --entrypoint sh `
-    --mount "type=volume,source=$modelCache,target=/cache,readonly" `
-    --mount "type=volume,source=$modelVolume,target=/seed" `
-    $release.images.app.tag -c 'cp -a /cache/. /seed/ && chown -R 1654:1654 /seed'
-```
-
-For the restore phase, provision `.env` and private files for the new project. Start only
-`postgres`, restore the verified archive into that empty database, and start
-the app afterward. Copy the synthetic originals to the restore project's
-library volume using the original relative paths. For the single-file drill,
-use `docker compose @compose cp ./synthetic-report.txt app:/app/documents/synthetic-report.txt`
-with `$compose` pointing to that project. Reindex the restored
-registrations and compare account login, migration IDs, saved chat history and
-settings, document download SHA-256, access checks, and search against the
-install baseline. Remove only resources allocated to the drill after saving
-the protocol.
-
-If the restore phase reuses the install phase's subnet and loopback ports,
-run `docker compose ... down` on the install project after verifying the
-backup. This frees the network and ports while retaining the data volumes.
-Use Bash or PowerShell 7.4 or newer for binary `pg_dump` and `age` pipelines.
-
-For the local drill with the default PostgreSQL role and database name, set
-`$archive`, `$recipient`, and `$identity` to the synthetic backup path, age
-public recipient, and protected identity file. Set `$compose` to the arguments
-for the active phase, including its project name and release overlay.
-
-```powershell
-# After stopping the install project's frontend and app
-docker compose @compose exec -T postgres pg_dump -U docreader -d docreader --format=custom |
-    age --encrypt --recipient $recipient --output $archive
-age --decrypt --identity $identity $archive |
-    docker compose @compose exec -T postgres pg_restore --exit-on-error --file=/dev/null
-
-# With $compose pointing to the restore project and only its empty PostgreSQL running
-age --decrypt --identity $identity $archive |
-    docker compose @compose exec -T postgres pg_restore -U docreader -d docreader --no-password --exit-on-error --single-transaction --no-owner --no-privileges
-```
-
-Check that the encrypt, readability, and restore commands exit successfully
-before starting the restored app. For a customized database role or name, use
-the corresponding values from the drill environment.
+Use the [isolated drill runbook](operations-drill.md) for fresh installation,
+backup, and restore with separate projects and synthetic data.

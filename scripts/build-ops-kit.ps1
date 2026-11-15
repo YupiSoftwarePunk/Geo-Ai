@@ -3,12 +3,17 @@
 param(
     [Parameter(Mandatory)] [string] $OutputArchive,
     [string] $Ref = 'HEAD',
-    [switch] $IncludeVerificationReport
+    [switch] $IncludeVerificationReport,
+    [string] $VerificationReportPath,
+    [switch] $IncludeSource
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+if ($IncludeVerificationReport -and $VerificationReportPath) {
+    throw 'Select either the checked-in historical report or an explicit report path.'
+}
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
 $revision = git -C $repo rev-parse --verify --end-of-options "$Ref^{commit}"
@@ -53,10 +58,26 @@ $migrations = @(git -C $repo ls-tree -r --name-only $revision -- doc-reader.Infr
     Where-Object { $_ -cmatch '^doc-reader\.Infrastructure/Persistence/Migrations/[A-Za-z0-9_.]+\.cs$' })
 if ($migrations.Count -eq 0) { throw 'The selected revision has no EF migration sources.' }
 $files += $migrations
+# Keep older release references exportable while including the handoff
+# materials compiled with revisions that contain them.
+$handoffFiles = @(
+    'docs/operations-drill.md', 'docs/customer-administration.md', 'docs/handoff-review.md'
+    'doc-reader.Infrastructure/Configuration/ModelAndStorage.md'
+    'doc-reader.Infrastructure/Documents/Reindexing.md'
+    'doc-reader.Infrastructure/Persistence/DocumentFragments.md'
+    'doc-reader.Application/Authorization/ObjectAuthorizationAcceptance.md'
+    'doc-reader.Application/Services/UserAdministration.md'
+    'doc-reader.Application/Services/AgentConfigurationAcceptance.md'
+    'doc-reader.Application/Services/ChatHistory.md'
+    'doc-reader.Application/DTO/Errors/README.md', 'doc-reader.Tests/README.md'
+    'scripts/check-ops-scenario.ps1', 'scripts/check-handoff-secrets.ps1'
+)
+$files += @(git -C $repo ls-tree -r --name-only $revision -- @handoffFiles)
 
 $guide = Join-Path $repo 'docs/operations-kit.md'
 $parent = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)).FullName
 $temporary = Join-Path $parent ('.doc-reader-kit-' + [guid]::NewGuid().ToString('N') + '.zip')
+$sourceArchive = [IO.Path]::ChangeExtension($temporary, '.source.zip')
 try {
     git -C $repo archive --format=zip "--output=$temporary" $revision -- @files
     $zip = [IO.Compression.ZipFile]::Open($temporary, [IO.Compression.ZipArchiveMode]::Update)
@@ -86,9 +107,19 @@ try {
             guideSha256 = (Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash.ToLowerInvariant()
             migrationCount = @($migrations | Where-Object { $_ -cmatch '/\d{14}_[A-Za-z0-9_]+\.cs$' }).Count
         }
-        if ($IncludeVerificationReport) {
-            $report = Join-Path $repo 'docs/operations-kit-verification.md'
-            if (-not (Select-String -LiteralPath $report -SimpleMatch "git-$revision" -Quiet)) {
+        if ($IncludeSource) {
+            git -C $repo archive --format=zip "--output=$sourceArchive" $revision
+            $sourceEntry = 'doc-reader-source.zip'
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $sourceArchive, $sourceEntry, [IO.Compression.CompressionLevel]::NoCompression) | Out-Null
+            $manifest.sourceArchive = $sourceEntry
+            $manifest.sourceArchiveSha256 = (Get-FileHash -LiteralPath $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+        if ($IncludeVerificationReport -or $VerificationReportPath) {
+            $report = if ($VerificationReportPath) { $VerificationReportPath } else {
+                Join-Path $repo 'docs/operations-kit-verification.md'
+            }
+            if (-not (Select-String -LiteralPath $report -Pattern "\bgit-$revision\b" -Quiet -CaseSensitive)) {
                 throw 'The installation verification report is for a different release revision.'
             }
             $reportEntry = 'docs/operations-kit-verification.md'
@@ -106,4 +137,5 @@ try {
 }
 finally {
     if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary }
+    if (Test-Path -LiteralPath $sourceArchive) { Remove-Item -LiteralPath $sourceArchive }
 }
