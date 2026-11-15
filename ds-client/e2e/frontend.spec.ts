@@ -62,18 +62,30 @@ test('routes_support_deep_links_back_forward_and_admin_navigation', async ({ pag
   await expect(page.getByRole('heading', { name: 'Как пользоваться чатом' })).toBeVisible();
 });
 
-test('admin_can_open_only_own_account_history', async ({ page }) => {
+test('admin_can_load_more_chats_only_in_own_account_history', async ({ page }) => {
   const admin = body('auth.me');
   const otherAccounts = [
     { ...admin, id: '20000000-0000-0000-0000-000000000002', username: 'other-user', role: 'user' },
     { ...admin, id: '20000000-0000-0000-0000-000000000003', username: 'other-admin' },
   ];
+  const chats = body('users.chats');
+  const older = { ...chats[0], id: '40000000-0000-0000-0000-000000000009', title: 'Предыдущий диалог' };
+  const offsets: string[] = [];
   const historyRequests: string[] = [];
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (/\/api\/users\/[^/]+\/chats/.test(path)) historyRequests.push(path);
   });
   await page.route('**/backend/api/users', route => route.fulfill({ json: [admin, ...otherAccounts] }));
+  await page.route(`**/backend/api/users/${admin.id}/chats?*`, route => {
+    const { searchParams } = new URL(route.request().url());
+    expect(searchParams.get('limit')).toBe('20');
+    const offset = searchParams.get('offset')!;
+    offsets.push(offset);
+    return route.fulfill(offset === '0'
+      ? { json: chats, headers: { 'X-Has-More': 'true', 'X-Next-Offset': '3' } }
+      : { json: [older], headers: { 'X-Has-More': 'false' } });
+  });
   await page.goto('/admin/accounts');
   const table = page.getByRole('table', { name: 'Список аккаунтов' });
   await expect(table).toBeVisible();
@@ -95,6 +107,13 @@ test('admin_can_open_only_own_account_history', async ({ page }) => {
     `/backend/api/users/${admin.id}/chats`,
     `/backend/api/users/${admin.id}/chats/${body('users.chats')[0].id}/messages`,
   ]);
+  expect(offsets).toEqual(['0']);
+  const loadMore = dialog.getByRole('button', { name: 'Загрузить ещё диалоги' });
+  await loadMore.click();
+  await expect(dialog.getByRole('option', { name: /Предыдущий диалог/ })).toBeAttached();
+  await expect(dialog.getByRole('combobox', { name: 'Диалог', exact: true })).toHaveValue(chats[0].id);
+  await expect(loadMore).toHaveCount(0);
+  expect(offsets).toEqual(['0', '3']);
   await dialog.getByRole('button', { name: 'Закрыть историю чатов', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 });

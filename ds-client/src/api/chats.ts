@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { readPage } from "./collection";
 import { AxiosError, isAxiosError } from "axios";
 import type {
   ApiErrorResponse,
@@ -25,19 +26,8 @@ export const chatsApi = {
     return data;
   },
 
-  async listPage(params: ListChatsParams = {}, signal?: AbortSignal) {
-    const { data, headers } = await apiClient.get<ChatSummaryResponse[]>("/api/chats", { params, signal });
-    const offset = params.offset ?? 0;
-    const limit = Number(headers["x-page-limit"]) || params.limit || 20;
-    const hasMore = headers["x-has-more"] === undefined
-      ? data.length === limit : String(headers["x-has-more"]).toLowerCase() === "true";
-    const next = Number(headers["x-next-offset"]);
-    return {
-      items: data,
-      hasMore,
-      nextOffset: Number.isSafeInteger(next) && next > offset ? next : offset + data.length,
-    };
-  },
+  listPage: (params: ListChatsParams = {}, signal?: AbortSignal) =>
+    readPage<ChatSummaryResponse>("/api/chats", params, signal),
 
   async get(chatId: string, signal?: AbortSignal) {
     const { data } = await apiClient.get<ChatDetailResponse>(chatPath(chatId), { signal });

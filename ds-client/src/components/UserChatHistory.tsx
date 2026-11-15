@@ -7,6 +7,7 @@ import { Message } from "./Message";
 import { EmptyState, ErrorState, LoadingState } from "./AsyncState";
 
 const historyLimit = 50;
+const chatPageSize = 20;
 
 const ChatHistoryMessages = ({ account, chatId }: { account: Account; chatId: string }) => {
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
@@ -73,6 +74,8 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
   const dialog = useRef<HTMLDialogElement>(null);
   const [chats, setChats] = useState<ChatSummaryResponse[]>([]);
   const [chatId, setChatId] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [nextOffset, setNextOffset] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -85,17 +88,20 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
 
   useEffect(() => {
     const controller = new AbortController();
-    void accountsApi.getChats(account.id, controller.signal).then((history) => {
+    void accountsApi.getChatsPage(account.id, { offset, limit: chatPageSize }, controller.signal).then((page) => {
       if (controller.signal.aborted) return;
-      setChats(history);
-      setChatId(history[0]?.id ?? "");
+      setChats(current => offset === 0 ? page.items : [
+        ...new Map([...current, ...page.items].map(chat => [chat.id, chat])).values(),
+      ]);
+      if (offset === 0) setChatId(page.items[0]?.id ?? "");
+      setNextOffset(page.hasMore && page.nextOffset > offset ? page.nextOffset : undefined);
     }).catch((error) => {
       if (!controller.signal.aborted) setError(apiErrorText(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [account.id, attempt]);
+  }, [account.id, attempt, offset]);
 
   return (
     <dialog ref={dialog} className="user-chat-history page-text" aria-labelledby="user-chat-history-title"
@@ -108,13 +114,21 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
         {loading && <LoadingState>Загрузка чатов…</LoadingState>}
         {error && <ErrorState message={error} onRetry={() => { setLoading(true); setError(""); setAttempt((value) => value + 1); }} />}
         {!loading && !error && chats.length === 0 && <EmptyState>У пользователя пока нет чатов.</EmptyState>}
-        {!loading && !error && chats.length > 0 && (
+        {chats.length > 0 && (
           <>
-            <label className="flex flex-col gap-2 border-b border-(--input-border) p-5 text-sm">Диалог
-              <select value={chatId} onChange={(event) => setChatId(event.target.value)} className="app-select">
-                {chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title} — {new Date(chat.updatedAtUtc).toLocaleString("ru-RU")} ({chat.messageCount})</option>)}
-              </select>
-            </label>
+            <div className="flex flex-col gap-2 border-b border-(--input-border) p-5 text-sm">
+              <label className="flex flex-col gap-2">Диалог
+                <select value={chatId} onChange={(event) => setChatId(event.target.value)} className="app-select">
+                  {chats.map((chat) => <option key={chat.id} value={chat.id}>{chat.title} — {new Date(chat.updatedAtUtc).toLocaleString("ru-RU")} ({chat.messageCount})</option>)}
+                </select>
+              </label>
+              {nextOffset !== undefined && !error && (
+                <button type="button" disabled={loading} className="self-start underline disabled:opacity-50"
+                  onClick={() => { setLoading(true); setOffset(nextOffset); }}>
+                  Загрузить ещё диалоги
+                </button>
+              )}
+            </div>
             <ChatHistoryMessages key={chatId} account={account} chatId={chatId} />
           </>
         )}

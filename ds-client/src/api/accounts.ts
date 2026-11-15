@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
-import { collection } from "./collection";
-import type { ChatMessageResponse, ChatSummaryResponse, GetMessagesParams } from "./types";
+import { collection, readPage } from "./collection";
+import type { ChatMessageResponse, ChatSummaryResponse, GetMessagesParams, ListChatsParams } from "./types";
 
 import type { UserResponse, CreateUserRequest } from "./generated";
 
@@ -18,11 +18,8 @@ export const accountsApi = {
     await apiClient.post("/api/auth/logout");
   },
   list: (signal?: AbortSignal, search?: string) => collection<Account>("/api/users", signal, { search: search || undefined }),
-  async getChats(accountId: string, signal?: AbortSignal) {
-    return (await apiClient.get<ChatSummaryResponse[]>(
-      `/api/users/${encodeURIComponent(accountId)}/chats`, { signal },
-    )).data;
-  },
+  getChatsPage: (accountId: string, params: ListChatsParams, signal?: AbortSignal) =>
+    readPage<ChatSummaryResponse>(`/api/users/${encodeURIComponent(accountId)}/chats`, params, signal),
   async getChatMessages(accountId: string, chatId: string, params: GetMessagesParams = {}, signal?: AbortSignal) {
     return (await apiClient.get<ChatMessageResponse[]>(
       `/api/users/${encodeURIComponent(accountId)}/chats/${encodeURIComponent(chatId)}/messages`,
