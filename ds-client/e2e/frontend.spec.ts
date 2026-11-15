@@ -289,7 +289,7 @@ test('interrupted_stream_requires_history_refresh', async ({ page }) => {
   expect(sends).toBe(1);
 });
 
-test('frontend_renders_live_delta_while_backend_generation_is_paused', async ({ page }) => {
+test('frontend_renders_plain_text_deltas_and_formats_the_completed_reply', async ({ page }) => {
   let postFinished = false;
   let historyReads = 0;
   page.on('requestfinished', request => {
@@ -308,21 +308,23 @@ test('frontend_renders_live_delta_while_backend_generation_is_paused', async ({ 
   const request = await requestPromise;
   const content = body('messages.completed').content as string;
   const partial = content.slice(0, Math.max(1, Math.floor(content.length / 2)));
+  const liveText = page.locator('article.is-streaming .message-markdown');
   try {
-    await expect(page.locator('article.is-streaming .message-markdown')).toHaveText(partial);
+    await expect(liveText).toHaveText(partial);
+    await expect(liveText.locator('p')).toHaveCount(0);
     await expect(input).toBeDisabled();
     expect(postFinished).toBe(false);
     expect(historyReads).toBe(initialHistoryReads);
     // Time passing cannot create text: the backend has not produced the rest.
     await page.clock.install();
     await page.clock.fastForward(30_000);
-    await expect(page.locator('article.is-streaming .message-markdown')).toHaveText(partial);
+    await expect(liveText).toHaveText(partial);
     expect(postFinished).toBe(false);
   } finally {
     const released = await page.request.get('/__fixtures/release-stream?requestId=' + encodeURIComponent(request.headers()['x-request-id']));
     expect(released.status()).toBe(204);
   }
-  await expect(page.getByText(content, { exact: true })).toBeVisible();
+  await expect(page.locator('article.message-assistant .message-markdown p').filter({ hasText: content })).toBeVisible();
   await expect(input).toBeEnabled();
   await expect(page.locator('article.is-streaming')).toHaveCount(0);
   // The reader cancels after completed, so browser requestfinished ordering

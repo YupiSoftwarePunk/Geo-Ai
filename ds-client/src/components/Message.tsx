@@ -1,5 +1,5 @@
 import { Copy } from "lucide-react";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, memo, Suspense, useId, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
@@ -28,6 +28,18 @@ export interface IMessage {
   canReviewReport?: boolean;
 }
 
+const MessageMarkdown = memo(function MessageMarkdown({ source, content }: Pick<IMessage, "source" | "content">) {
+  return <div className="message-markdown min-w-0 max-w-full">
+    <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
+      ...scrollableMarkdown,
+      // Model-provided images must not initiate requests to third-party services.
+      img: ({ alt }) => <span>{alt || "Изображение"}</span>,
+      // Only links in the server's structured source data can open files.
+      ...(source === "AI" && { a: ({ children }) => <span>{children}</span> }),
+    }}>{content ?? ""}</Markdown>
+  </div>;
+});
+
 export const Message: React.FC<IMessage> = ({
   source,
   content,
@@ -54,15 +66,9 @@ export const Message: React.FC<IMessage> = ({
     }
   };
 
-  const messageContent = <div className="message-markdown min-w-0 max-w-full">
-    <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
-      ...scrollableMarkdown,
-      // Model-provided images must not initiate requests to third-party services.
-      img: ({ alt }) => <span>{alt || "Изображение"}</span>,
-      // Only links in the server's structured source data can open files.
-      ...(source === "AI" && { a: ({ children }) => <span>{children}</span> }),
-    }}>{content ?? ""}</Markdown>
-  </div>;
+  const messageContent = isStreaming
+    ? <div className="message-markdown min-w-0 max-w-full whitespace-pre-wrap">{content}</div>
+    : <MessageMarkdown source={source} content={content} />;
 
   return (
     <article
