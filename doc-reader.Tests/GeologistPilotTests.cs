@@ -94,7 +94,7 @@ public sealed class GeologistPilotTests
                 {
                     var options = BackendOptions.Read(settings, provider.GetRequiredService<BackendOptions>().Storage.DocumentRoot);
                     options = options with { Vector = new(collection, profile.Dimensions), Endpoints = options.Endpoints with { QdrantHost = "127.0.0.1", QdrantGrpcPort = port }, Rag = new(profile.ChunkSize, profile.Overlap, 1, profile.TopK, 1) { MinScore = profile.MinScore, SearchMode = profile.SearchMode, Reranker = profile.Reranker, VerifyEvidenceRelevance = profile.VerifyEvidenceRelevance } };
-                    return new RagPipeline(options, provider.GetRequiredService<IDocumentScopeValidator>());
+                    return new RagPipeline(TestInferenceLimits.WithIndexing(options), provider.GetRequiredService<IDocumentScopeValidator>());
                 });
                 services.AddSingleton<IAgentAnswerGenerator>(provider => probe = new ProbeGenerator(provider.GetRequiredService<RagPipeline>()));
                 services.AddSingleton<IAnswerGenerator>(provider => provider.GetRequiredService<RagPipeline>());

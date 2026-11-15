@@ -58,11 +58,11 @@ public sealed class PostgresGenerationAccessTests
             services.AddScoped<IChatStore, EfChatStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
             services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
-            services.AddSingleton<IAnswerGenerator>(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>() with
+            services.AddSingleton<IAnswerGenerator>(provider => new RagPipeline(TestInferenceLimits.WithIndexing(provider.GetRequiredService<BackendOptions>() with
             {
                 Vector = new(collection, 4),
                 Endpoints = provider.GetRequiredService<BackendOptions>().Endpoints with { QdrantHost = "127.0.0.1", QdrantGrpcPort = port }
-            }, model, provider.GetRequiredService<IDocumentScopeValidator>()));
+            }), model, provider.GetRequiredService<IDocumentScopeValidator>()));
         });
         await File.WriteAllTextAsync(Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, "allowed.txt"), contents);
         // The unassigned file does not exist: reading it would fail the positive request.

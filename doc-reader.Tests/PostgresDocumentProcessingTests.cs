@@ -247,7 +247,7 @@ public sealed class PostgresDocumentProcessingTests
         await using (var db = f.Database.CreateContext()) id = (await db.Documents.SingleAsync()).Id;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>());
+            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>(), executor: new ImmediateInferenceExecutor());
         var result = await service.RefreshAsync(f.Admin.Id, id, f.Source.Id, "queue-before-read", default);
         Assert.Equal(doc_reader.Application.DTO.Processing.ProcessingStatus.Queued, result.Status);
         await using var check = f.Database.CreateContext();
@@ -271,7 +271,7 @@ public sealed class PostgresDocumentProcessingTests
         var reader = new CancelledReader();
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            reader, provider.GetRequiredService<IDocumentIndex>());
+            reader, provider.GetRequiredService<IDocumentIndex>(), executor: new ImmediateInferenceExecutor());
         using var stopping = new CancellationTokenSource();
         var processing = service.ProcessNextAsync(stopping.Token);
         await reader.Started.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -296,7 +296,7 @@ public sealed class PostgresDocumentProcessingTests
         var provider = scope.ServiceProvider;
         var jobs = new EfProcessingJobStore(claimingDb, new SystemAdministrationTests.Mutable { Value = new(null, 1, null) });
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
-            provider.GetRequiredService<IDocumentProcessingStore>(), jobs, new CancelledReader(), provider.GetRequiredService<IDocumentIndex>());
+            provider.GetRequiredService<IDocumentProcessingStore>(), jobs, new CancelledReader(), provider.GetRequiredService<IDocumentIndex>(), executor: new ImmediateInferenceExecutor());
         Assert.True(await service.ProcessNextAsync(default).WaitAsync(TimeSpan.FromSeconds(15)));
         await using var db = f.Database.CreateContext();
         var audit = await db.AuditEvents.SingleAsync(row => row.EntityType == "processing_job" && row.Action == "processing_job.failed");
@@ -324,7 +324,7 @@ public sealed class PostgresDocumentProcessingTests
         var provider = scope.ServiceProvider;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>());
+            new ForbiddenReader(), provider.GetRequiredService<IDocumentIndex>(), executor: new ImmediateInferenceExecutor());
         Assert.True(await service.ProcessNextAsync(default));
         await using var db = f.Database.CreateContext();
         Assert.Equal(ProcessingFailure.ProcessingFailed, (await db.ProcessingJobs.SingleAsync()).Failure);
@@ -447,7 +447,7 @@ public sealed class PostgresDocumentProcessingTests
                 IndexAccess: doc_reader.Application.Models.DocumentIndexAccessSnapshot.From(row));
         }
         f.Model.Before = null;
-        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, new AllowedScope(), f.Vectors);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(f.Options with { Vector = new(f.Collection, 4) }), f.Model, new AllowedScope(), f.Vectors);
         var before = await f.Vectors.CountAsync(f.Collection);
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [document]));
         Assert.Equal(before, await f.Vectors.CountAsync(f.Collection));
@@ -475,7 +475,7 @@ public sealed class PostgresDocumentProcessingTests
             Fragments: fragments, ExtractionKey: new string('b', 64),
             IndexAccess: new(readerId, [readerId], [], [f.Source.Id]));
         var options = f.Options with { Vector = new(f.Collection, 4), Rag = f.Options.Rag with { EmbeddingBatchSize = 2 } };
-        var pipeline = new RagPipeline(options, f.Model, f.Vectors);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), f.Model, f.Vectors);
 
         await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
         var first = await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, limit: 10, payloadSelector: true);
@@ -502,7 +502,7 @@ public sealed class PostgresDocumentProcessingTests
         await using var f = await Fixture.Start();
         await f.Vectors.CreateCollectionAsync(f.Collection, new Qdrant.Client.Grpc.VectorParams
         { Size = 5, Distance = Qdrant.Client.Grpc.Distance.Cosine });
-        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, f.Vectors);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(f.Options with { Vector = new(f.Collection, 4) }), f.Model, f.Vectors);
         var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
             pipeline.IndexAsync(new("input.txt", "Геологический документ"), _ => Task.CompletedTask, default));
         Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
@@ -664,7 +664,7 @@ public sealed class PostgresDocumentProcessingTests
         var provider = scope.ServiceProvider;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new WarningReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>());
+            new WarningReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>(), executor: new ImmediateInferenceExecutor());
         Assert.True(await service.ProcessNextAsync(default));
         await using var db = f.Database.CreateContext(); var job = await db.ProcessingJobs.SingleAsync();
         Assert.Equal(ProcessingJobState.SucceededWithWarnings, job.Status);
@@ -689,7 +689,7 @@ public sealed class PostgresDocumentProcessingTests
         await using var scope = f.Host.Services.CreateAsyncScope(); var provider = scope.ServiceProvider;
         var service = new DocumentProcessingService(provider.GetRequiredService<IDocumentCatalogStore>(),
             provider.GetRequiredService<IDocumentProcessingStore>(), provider.GetRequiredService<IProcessingJobStore>(),
-            new EmptyReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>());
+            new EmptyReader(provider.GetRequiredService<IDocumentContentReader>()), provider.GetRequiredService<IDocumentIndex>(), executor: new ImmediateInferenceExecutor());
         Assert.True(await service.ProcessNextAsync(default));
         await using var db = f.Database.CreateContext(); var job = await db.ProcessingJobs.SingleAsync();
         Assert.Equal(ProcessingJobState.Failed, job.Status);
@@ -721,7 +721,7 @@ public sealed class PostgresDocumentProcessingTests
         var typed = Assert.Single(document.Fragments!);
         Assert.Equal(3, typed.Page); Assert.Equal("Раздел", typed.Section);
         await using (var db = f.Database.CreateContext()) Assert.Equal((await db.DocumentFragments.SingleAsync()).Id, typed.FragmentId);
-        var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, f.Vectors);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(f.Options with { Vector = new(f.Collection, 4) }), f.Model, f.Vectors);
         await pipeline.IndexAsync(document, token => store.ValidateWorkAsync(claim, token), default);
         var point = Assert.Single(await f.Vectors.QueryAsync(f.Collection, new float[] { 1, 0, 0, 0 }, payloadSelector: true));
         Assert.Equal(typed.FragmentId.ToString(), point.Payload["fragment_id"].StringValue);
@@ -1027,7 +1027,7 @@ public sealed class PostgresDocumentProcessingTests
             var source = new doc_reader.Application.Models.SourceDocument(document.RelativePath, fragment.Text, id, document.ContentHash,
                 document.AccessVersion, Fragments: [new(fragment.Text, fragment.Ordinal, fragment.Id, fragment.Page, fragment.Section)],
                 ExtractionKey: document.ExtractionKey, ModifiedAtUtc: document.ModifiedAtUtc);
-            var pipeline = new RagPipeline(f.Options with { Vector = new(f.Collection, 4) }, f.Model, new AllowedScope(), f.Vectors);
+            var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(f.Options with { Vector = new(f.Collection, 4) }), f.Model, new AllowedScope(), f.Vectors);
             await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [source]));
             Assert.Equal(0UL, await f.Vectors.CountAsync(f.Collection));
         }
@@ -1070,7 +1070,7 @@ public sealed class PostgresDocumentProcessingTests
                             MaxColumns = 100, MaxCells = 10000, Delimiter = ';' }),
                         new XlsxSpreadsheetExtractor(new XlsxExtractionOptions { MaxBytes = 1000000, MaxUncompressedBytes = 10000000,
                             MaxArchiveEntries = 100, MaxSheets = 20, MaxRows = 1000, MaxColumns = 100, MaxCells = 10000 })]));
-                    services.AddSingleton<IDocumentIndex>(provider => new IndexProxy(new RagPipeline(provider.GetRequiredService<BackendOptions>() with { Vector = new(collection, 4) }, model, vectors)));
+                    services.AddSingleton<IDocumentIndex>(provider => new IndexProxy(new RagPipeline(TestInferenceLimits.WithIndexing(provider.GetRequiredService<BackendOptions>() with { Vector = new(collection, 4) }), model, vectors)));
                 });
                 await File.WriteAllTextAsync(System.IO.Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, "input.txt"), "ORIGINAL");
                 Guid id;

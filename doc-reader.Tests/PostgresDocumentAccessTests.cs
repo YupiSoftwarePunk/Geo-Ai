@@ -284,8 +284,8 @@ public sealed class PostgresDocumentAccessTests
         var options = fixture.Options with { Vector = new("acl-test-" + Guid.NewGuid().ToString("N"), 4), Endpoints = fixture.Options.Endpoints with { QdrantHost = "127.0.0.1", QdrantGrpcPort = port } };
         using var modelA = new SyntheticModel();
         using var modelB = new SyntheticModel();
-        var pipelineA = new RagPipeline(options, modelA, validator);
-        var pipelineB = new RagPipeline(options, modelB, validator);
+        var pipelineA = new RagPipeline(TestInferenceLimits.WithIndexing(options), modelA, validator);
+        var pipelineB = new RagPipeline(TestInferenceLimits.WithIndexing(options), modelB, validator);
         IReadOnlyList<SourceDocument> scopeA, scopeB;
         await using (var database = fixture.Database.CreateContext()) scopeA = await fixture.Library(database, fixture.Reader.Id).LoadAsync(default);
         await using (var database = fixture.Database.CreateContext()) scopeB = await fixture.Library(database, fixture.Other.Id).LoadAsync(default);

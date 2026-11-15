@@ -40,7 +40,7 @@ public sealed class ConversationContextTests
         var options = Options(true) with { Vector = new("mixed-provider-test", 4) };
         using var generation = new Model(); using var embeddings = new Model();
         using var vectors = new QdrantClient(new QdrantGrpcClient(new ConcurrentGenerationTests.VectorInvoker()));
-        var pipeline = new RagPipeline(options, generation, new Scope(), vectors, embeddingHandler: embeddings);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), generation, new Scope(), vectors, embeddingHandler: embeddings);
 
         await pipeline.IndexAsync(new("source.txt", "Русский документ"), _ => Task.CompletedTask, default);
         await pipeline.AnswerInConversationAsync("Вопрос", [], false, []);

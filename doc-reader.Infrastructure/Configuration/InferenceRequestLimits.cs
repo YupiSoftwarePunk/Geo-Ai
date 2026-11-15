@@ -2,7 +2,7 @@ namespace doc_reader.Infrastructure.Configuration;
 
 public sealed record InferenceRequestLimits(int MaxConcurrentRequests, int QueueCapacity, TimeSpan QueueTimeout, TimeSpan RequestTimeout)
 {
-    // Null preserves the existing unpartitioned pool; configure explicitly to reserve interactive capacity.
+    // Null disables background indexing until an operator configures a reserved interactive capacity.
     public int? MaxConcurrentIndexingRequests { get; init; }
     // Approved laptop starting profile, not an SLA or a production capacity claim.
     public static InferenceRequestLimits Default { get; } = new(1, 4, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(600));

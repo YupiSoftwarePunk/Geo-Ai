@@ -27,7 +27,7 @@ public sealed class DocumentProvenanceIndexTests
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
         var document = Document();
-        var pipeline = new RagPipeline(Options(), model, vectors.Client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client);
         Assert.Equal(1, await pipeline.IndexAsync(document, _ => Task.CompletedTask, default));
         var point = Assert.Single(vectors.LastUpsert!.Points); var payload = point.Payload;
         Assert.Equal(document.DocumentId.ToString(), payload["document_id"].StringValue);
@@ -49,7 +49,7 @@ public sealed class DocumentProvenanceIndexTests
     public async Task PlainTextDoesNotInventPageSectionOrCatalogFragmentId()
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
-        await new RagPipeline(Options(), model, vectors.Client).IndexAsync(new("source.txt", "text"), _ => Task.CompletedTask, default);
+        await new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client).IndexAsync(new("source.txt", "text"), _ => Task.CompletedTask, default);
         var payload = Assert.Single(vectors.LastUpsert!.Points).Payload;
         foreach (var field in new[] { "page", "section", "fragment_id", "document_id", "content_hash", "extraction_key", "modified_at_utc" })
             Assert.False(payload.ContainsKey(field));
@@ -84,7 +84,7 @@ public sealed class DocumentProvenanceIndexTests
     public async Task ChangedCoordinatesRequireCompletedIndexBeforeSearch()
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
-        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, new Scope(), vectors.Client);
         var document = Document();
         await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
         await pipeline.AnswerInConversationAsync("question", [], true, [document]);
@@ -101,7 +101,7 @@ public sealed class DocumentProvenanceIndexTests
     public async Task RegisteredDocumentDoesNotRecreateMissingIndexDuringSearch()
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
-        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, new Scope(), vectors.Client);
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [Document()]));
         Assert.Equal(0, model.EmbedCalls);
         Assert.Equal(0, model.GenerationCalls);
@@ -112,7 +112,7 @@ public sealed class DocumentProvenanceIndexTests
     public async Task PartialIndexIsNotSentToModelAndCanBeRepaired()
     {
         using var vectors = new Vectors { CountOverride = 1 }; using var model = new ConversationContextTests.Model();
-        var pipeline = new RagPipeline(Options(), model, new Scope(), vectors.Client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, new Scope(), vectors.Client);
         var document = Document() with { Fragments = [new("first", 0), new("second", 1)] };
         await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.AnswerInConversationAsync("question", [], true, [document]));
         Assert.Equal(0, model.GenerationCalls);
@@ -131,7 +131,7 @@ public sealed class DocumentProvenanceIndexTests
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
         var document = Document() with { Fragments = [new("text", ordinal, Page: page)] };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RagPipeline(Options(), model, vectors.Client)
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client)
             .IndexAsync(document, _ => Task.CompletedTask, default));
         Assert.Equal(0, model.EmbedCalls); Assert.Null(vectors.LastUpsert);
     }
@@ -141,7 +141,7 @@ public sealed class DocumentProvenanceIndexTests
     {
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
         var document = Document() with { Fragments = [new("first", 0), new("second", 0)] };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new RagPipeline(Options(), model, vectors.Client)
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client)
             .IndexAsync(document, _ => Task.CompletedTask, default));
         Assert.Equal(0, model.EmbedCalls); Assert.Null(vectors.LastUpsert);
     }
@@ -155,7 +155,7 @@ public sealed class DocumentProvenanceIndexTests
         {
             Fragments = Enumerable.Range(0, 5).Select(i => new SourceFragment($"Русский текст {i}", i)).ToArray()
         };
-        var pipeline = new RagPipeline(options, model, vectors.Client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), model, vectors.Client);
         await pipeline.IndexAsync(document, _ => Task.CompletedTask, default);
         Assert.Equal(3, model.EmbedCalls);
         Assert.Equal(new[] { 2, 2, 1 }, vectors.BatchSizes);
@@ -172,7 +172,7 @@ public sealed class DocumentProvenanceIndexTests
         using var vectors = new Vectors(); using var model = new ConversationContextTests.Model();
         var options = Options() with { Vector = new("provenance-test", 3) };
         var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
-            new RagPipeline(options, model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+            new RagPipeline(TestInferenceLimits.WithIndexing(options), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
         Assert.Equal(ProcessingFailure.EmbeddingUnavailable, error.Failure);
         Assert.Null(vectors.LastUpsert);
     }
@@ -182,7 +182,7 @@ public sealed class DocumentProvenanceIndexTests
     {
         using var vectors = new Vectors { FailUpsert = true }; using var model = new ConversationContextTests.Model();
         var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
-            new RagPipeline(Options(), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+            new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
         Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
     }
 
@@ -190,7 +190,7 @@ public sealed class DocumentProvenanceIndexTests
     public async Task FailedObsoletePointCleanupFailsIndexingAndCanBeRetried()
     {
         using var vectors = new Vectors { FailDelete = true }; using var model = new ConversationContextTests.Model();
-        var pipeline = new RagPipeline(Options(), model, vectors.Client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client);
         var document = Document();
         var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
             pipeline.IndexAsync(document, _ => Task.CompletedTask, default));
@@ -209,7 +209,7 @@ public sealed class DocumentProvenanceIndexTests
         using var vectors = new Vectors(existing: true) { CollectionOverride = new VectorParams { Size = (ulong)size, Distance = distance } };
         using var model = new ConversationContextTests.Model();
         var error = await Assert.ThrowsAsync<doc_reader.Application.Exceptions.DocumentIndexException>(() =>
-            new RagPipeline(Options(), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
+            new RagPipeline(TestInferenceLimits.WithIndexing(Options()), model, vectors.Client).IndexAsync(Document(), _ => Task.CompletedTask, default));
         Assert.Equal(ProcessingFailure.IndexUnavailable, error.Failure);
         Assert.Equal(0, model.EmbedCalls);
         Assert.Null(vectors.LastUpsert);

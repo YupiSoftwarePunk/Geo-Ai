@@ -73,7 +73,7 @@ public sealed class PostgresAgentSearchIsolationTests
         };
         using var vectors = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
         using var model = new GenerationAccessTests.SyntheticModel();
-        var pipeline = new RagPipeline(options, model, new Scope(), vectors);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), model, new Scope(), vectors);
         try
         {
             await pipeline.IndexAsync(a, token => store.ValidateAsync(reader.Id, firstVersion.Id, [a], token), default);
@@ -83,7 +83,7 @@ public sealed class PostgresAgentSearchIsolationTests
             foreach (var mode in new[] { "semantic", "fulltext", "hybrid" })
                 foreach (var reranker in new[] { "none", "lexical" })
                 {
-                    var search = new RagPipeline(options with { Rag = options.Rag with { SearchMode = mode, Reranker = reranker } }, model, new Scope(), vectors);
+                    var search = new RagPipeline(TestInferenceLimits.WithIndexing(options with { Rag = options.Rag with { SearchMode = mode, Reranker = reranker } }), model, new Scope(), vectors);
                     var answerA = await search.AnswerForAgentAsync(settings, "порода", [], true, [a], token => store.ValidateAsync(reader.Id, firstVersion.Id, [a], token), default);
                     Assert.Equal(new[] { "a.txt" }, answerA.Sources);
                     Assert.Contains("FIRST_AGENT_EVIDENCE", model.Prompts[^1]);

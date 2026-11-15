@@ -4755,6 +4755,12 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "supportsSamplingAnalysis": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

@@ -233,7 +233,7 @@ public sealed class ConcurrentGenerationTests
         using var client = new QdrantClient(new QdrantGrpcClient(vectors));
         var options = BackendOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["EMBEDDING_DIMENSIONS"] = "2" }).Build(), Path.GetTempPath());
-        var pipeline = new RagPipeline(options, handler, new AllowedScope(), client);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), handler, new AllowedScope(), client);
         var source = new SourceDocument("test.txt", "CONFIDENTIAL", Guid.NewGuid(), new string('a', 64),
             Fragments: [new SourceFragment("CONFIDENTIAL", 0)]);
         await pipeline.IndexAsync(source, _ => Task.CompletedTask, default);

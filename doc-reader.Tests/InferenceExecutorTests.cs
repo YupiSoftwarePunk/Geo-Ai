@@ -11,6 +11,16 @@ public sealed class InferenceExecutorTests
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [Fact]
+    public async Task IndexingWithoutExplicitReservedCapacityFailsClosed()
+    {
+        using var executor = new InferenceExecutor(InferenceRequestLimits.Default);
+        var called = false;
+        await Assert.ThrowsAsync<FeatureNotConfiguredException>(() => executor.ExecuteIndexingAsync(_ => { called = true; return Task.FromResult(1); }, default));
+        Assert.False(called);
+        Assert.Equal(2, await executor.ExecuteAsync(_ => Task.FromResult(2), default));
+    }
+
+    [Fact]
     public async Task IndexingQuotaLeavesInteractiveCapacityAndCanceledWaitersReleaseTheirPlace()
     {
         var limits = InferenceRequestLimits.Default with

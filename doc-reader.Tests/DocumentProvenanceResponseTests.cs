@@ -60,7 +60,7 @@ public sealed class DocumentProvenanceResponseTests
         using var model = new ConversationContextTests.Model();
         using var vectors = new QdrantClient(new QdrantGrpcClient(new ConcurrentGenerationTests.VectorInvoker()));
         var options = BackendOptions.Read(new ConfigurationBuilder().Build(), Path.GetTempPath()) with { Vector = new("provenance-response", 4) };
-        var pipeline = new RagPipeline(options, model, new Scope(), vectors);
+        var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), model, new Scope(), vectors);
         // A successful HTTP request requires the registered version to have been indexed beforehand.
         var indexed = await SourceDocumentReader.ReadAsync(row, Guid.NewGuid(), catalog, new Reader(snapshot), default);
         Assert.NotNull(indexed);

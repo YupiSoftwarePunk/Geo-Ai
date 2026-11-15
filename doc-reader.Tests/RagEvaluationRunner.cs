@@ -107,7 +107,7 @@ internal static class RagEvaluationRunner
                 }).Build();
                 var options = BackendOptions.Read(settings, root) with { Vector = new(collection, profile.Dimensions) };
                 vectors = new QdrantClient(options.Endpoints.QdrantHost, options.Endpoints.QdrantGrpcPort);
-                pipeline = new RagPipeline(options, scope);
+                pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), scope);
             }
             foreach (var question in questions)
             {

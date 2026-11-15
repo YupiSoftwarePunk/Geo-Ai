@@ -6,7 +6,8 @@ using doc_reader.Domain.Entities;
 namespace doc_reader.Application.Services;
 
 public sealed class DocumentProcessingService(IDocumentCatalogStore documents, IDocumentProcessingStore store,
-    IProcessingJobStore jobs, IDocumentContentReader reader, IDocumentIndex index, IDocumentSourceDeleter? sourceDeleter = null)
+    IProcessingJobStore jobs, IDocumentContentReader reader, IDocumentIndex index, IDocumentSourceDeleter? sourceDeleter = null,
+    IInferenceExecutor? executor = null)
 {
     public async Task DeleteSourceAsync(Guid actorId, Guid documentId, string requestId, CancellationToken token)
     {
@@ -39,6 +40,10 @@ public sealed class DocumentProcessingService(IDocumentCatalogStore documents, I
 
     public async Task<bool> ProcessNextAsync(CancellationToken token, Action? onQueuePolled = null)
     {
+        token.ThrowIfCancellationRequested();
+        // Do not claim or mutate a job if indexing admission cannot reserve
+        // capacity for interactive requests.
+        (executor ?? throw new FeatureNotConfiguredException()).ValidateIndexingConfiguration();
         var stopping = token;
         var claim = await jobs.ClaimNextAsync(token);
         onQueuePolled?.Invoke();

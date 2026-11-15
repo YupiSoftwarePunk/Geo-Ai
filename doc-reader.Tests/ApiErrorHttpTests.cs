@@ -252,7 +252,7 @@ public sealed class ApiErrorHttpTests
             ILoggerProvider? logProvider = null, bool requireHttps = false, string? trustedProxyNetworks = null)
         {
             var directory = Path.Combine(Path.GetTempPath(), "geo-ai-errors-" + Guid.NewGuid().ToString("N"));
-            var options = BackendOptions.Read(new ConfigurationBuilder().Build(), directory) with
+            var options = TestInferenceLimits.WithIndexing(BackendOptions.Read(new ConfigurationBuilder().Build(), directory)) with
             {
                 Storage = new StorageOptions(Path.Combine(directory, "documents"), Path.Combine(directory, "keys")),
                 Pagination = pagination ?? doc_reader.Application.Options.PaginationOptions.Default,

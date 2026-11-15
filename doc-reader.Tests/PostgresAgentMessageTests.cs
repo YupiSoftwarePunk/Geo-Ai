@@ -78,7 +78,7 @@ public sealed class PostgresAgentMessageTests
             await Assert.ThrowsAsync<doc_reader.Application.Exceptions.ResourceAccessDeniedException>(() => store.EnsureReadableAsync(actor.Id, geologist.Id, [generalDoc.Id], default));
             var options = BackendOptions.Read(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), Path.GetTempPath());
             using var model = new ConversationContextTests.Model();
-            var pipeline = new RagPipeline(options, model);
+            var pipeline = new RagPipeline(TestInferenceLimits.WithIndexing(options), model);
             SourceDocument Source(Document doc) => new(doc.RelativePath, "", doc.Id, doc.ContentHash, doc.AccessVersion, actor.Id);
             var generalKey = pipeline.IndexKey(Source(generalDoc)); var geologyKey = pipeline.IndexKey(Source(geologyDoc));
             var generalFilter = pipeline.ScopeFilter([Source(generalDoc)]); var geologyFilter = pipeline.ScopeFilter([Source(geologyDoc)]);
@@ -230,11 +230,11 @@ public sealed class PostgresAgentMessageTests
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>(); services.AddScoped<IChatStore, EfChatStore>();
             services.AddScoped<IAgentChatStore, EfAgentChatStore>(); services.AddScoped<IAgentMessageStore, EfAgentMessageStore>();
             services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
-            services.AddSingleton<IAgentAnswerGenerator>(provider => new RagPipeline(provider.GetRequiredService<BackendOptions>() with
+            services.AddSingleton<IAgentAnswerGenerator>(provider => new RagPipeline(TestInferenceLimits.WithIndexing(provider.GetRequiredService<BackendOptions>() with
             {
                 Vector = new("agent-send-" + Guid.NewGuid().ToString("N"), 4),
                 Endpoints = provider.GetRequiredService<BackendOptions>().Endpoints with { QdrantHost = "127.0.0.1", QdrantGrpcPort = port }
-            }, model, provider.GetRequiredService<IDocumentScopeValidator>()));
+            }), model, provider.GetRequiredService<IDocumentScopeValidator>()));
         }, logProvider: logs);
         // Ordinarily unassigned files do not exist; the injection scenario indexes the restricted file as its owner.
         await File.WriteAllTextAsync(Path.Combine(host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot, allowed.RelativePath), allowedText);

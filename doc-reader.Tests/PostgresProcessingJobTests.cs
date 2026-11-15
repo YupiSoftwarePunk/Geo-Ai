@@ -17,6 +17,85 @@ public sealed class PostgresProcessingJobTests
 {
     private const string Previous = "20261028113313_DocumentMetadataFragmentsAndSources";
 
+    [PostgreSqlFact] public Task InterruptedDuringExtractionCanBeRequeued() => CheckInterruptedAttemptAsync(ProcessingJobStage.Extracting, true);
+    [PostgreSqlFact] public Task InterruptedDuringChunkingCanBeRequeued() => CheckInterruptedAttemptAsync(ProcessingJobStage.Chunking, true);
+    [PostgreSqlFact] public Task InterruptedDuringIndexingCannotBeRequeued() => CheckInterruptedAttemptAsync(ProcessingJobStage.Indexing, false);
+
+    private static async Task CheckInterruptedAttemptAsync(ProcessingJobStage stage, bool shouldRetry)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var original = await fixture.EnqueueAsync();
+        var claim = (await fixture.ClaimAsync())!;
+        var options = DocumentExtractionIntegrationTests.Options(Path.GetTempPath()) with { DocumentJobAutoRetryLimit = 1 };
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var jobs = new EfProcessingJobStore(db, options: options);
+            var documents = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), jobs, options: options);
+            await documents.SetStageAsync(claim, stage, default);
+            await jobs.CompleteInterruptedAsync(claim, ProcessingInterruption.WorkerStopping, claim.ContentHash, claim.ExtractionKey, default);
+        }
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var attempts = await db.ProcessingJobs.OrderBy(job => job.Attempt).ToArrayAsync();
+            Assert.Equal(shouldRetry ? 2 : 1, attempts.Length);
+            Assert.Equal(ProcessingJobState.Failed, attempts[0].Status);
+            if (shouldRetry)
+            {
+                Assert.Equal(ProcessingJobState.Queued, attempts[1].Status);
+                Assert.Equal(original.Id, attempts[1].PreviousJobId);
+                Assert.Equal(2, attempts[1].Attempt);
+            }
+            var docs = new EfDocumentProcessingStore(db, new EfDocumentCatalogStore(db), new EfProcessingJobStore(db), options: options);
+            await Assert.ThrowsAsync<DocumentFileChangedException>(() => docs.ValidateWorkAsync(claim, default));
+        }
+    }
+
+    [PostgreSqlFact]
+    public async Task InterruptedAttemptDoesNotRequeueAfterManagerRevocation()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.EnqueueAsync();
+        var claim = (await fixture.ClaimAsync())!;
+        var options = DocumentExtractionIntegrationTests.Options(Path.GetTempPath()) with { DocumentJobAutoRetryLimit = 1 };
+        await using (var db = fixture.Database.CreateContext())
+        {
+            await db.GroupMemberships.Where(member => member.GroupId == fixture.Group.Id && member.UserId == fixture.Manager.Id).ExecuteDeleteAsync();
+            var jobs = new EfProcessingJobStore(db, options: options);
+            await jobs.CompleteInterruptedAsync(claim, ProcessingInterruption.WorkerStopping, claim.ContentHash, claim.ExtractionKey, default);
+        }
+        await using var check = fixture.Database.CreateContext();
+        var attempt = Assert.Single(await check.ProcessingJobs.ToArrayAsync());
+        Assert.Equal(ProcessingFailure.AccessRevoked, attempt.Failure);
+    }
+
+    [PostgreSqlFact]
+    public async Task AutomaticRetryIsBoundedAndEachAttemptGetsANewFencingToken()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.EnqueueAsync();
+        var options = DocumentExtractionIntegrationTests.Options(Path.GetTempPath()) with { DocumentJobAutoRetryLimit = 1 };
+        ProcessingJobClaim first;
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var jobs = new EfProcessingJobStore(db, options: options);
+            first = (await jobs.ClaimNextAsync(default))!;
+            await jobs.CompleteInterruptedAsync(first, ProcessingInterruption.WorkerStopping, first.ContentHash, first.ExtractionKey, default);
+        }
+        await using (var db = fixture.Database.CreateContext())
+        {
+            var jobs = new EfProcessingJobStore(db, options: options);
+            var second = (await jobs.ClaimNextAsync(default))!;
+            Assert.NotEqual(first.JobId, second.JobId);
+            Assert.NotEqual(first.Token, second.Token);
+            await jobs.CompleteInterruptedAsync(second, ProcessingInterruption.WorkerStopping, second.ContentHash, second.ExtractionKey, default);
+        }
+        await using var check = fixture.Database.CreateContext();
+        var attempts = await check.ProcessingJobs.OrderBy(job => job.Attempt).ToArrayAsync();
+        Assert.Equal(2, attempts.Length);
+        Assert.All(attempts, attempt => Assert.Equal(ProcessingJobState.Failed, attempt.Status));
+        Assert.Single(await check.AuditEvents.Where(item => item.Action == "processing_job.auto_retry_queued").ToArrayAsync());
+    }
+
     [PostgreSqlFact]
     public async Task ExpiredClaimCannotAdvanceOrSucceedBeforeRecoverySweep()
     {

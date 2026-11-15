@@ -39,6 +39,11 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
 
     internal long QueuedRequests => _limiter.GetStatistics()?.CurrentQueuedCount ?? 0;
 
+    public void ValidateIndexingConfiguration()
+    {
+        if (_indexLimiter is null) throw new FeatureNotConfiguredException();
+    }
+
     public Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
         ExecuteCoreAsync(null, action, cancellationToken, indexing: false);
 
@@ -72,6 +77,7 @@ internal sealed class InferenceExecutor : IInferenceExecutor, IDisposable
         Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken, bool indexing)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (indexing) ValidateIndexingConfiguration();
         // Application admission and nested RAG share one slot and one deadline.
         if (_current.Value is { Active: true } parent)
         {
