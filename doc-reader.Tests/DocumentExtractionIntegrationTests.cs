@@ -55,6 +55,26 @@ public sealed class DocumentExtractionIntegrationTests
     }
 
     [Fact]
+    public async Task ContentReaderRejectsExcessFragmentsAndSpreadsheetSnapshotBytes()
+    {
+        var root = Path.Combine(AppContext.BaseDirectory, "Fixtures", "RAG");
+        var options = Options(root);
+        var reader = new DocumentContentReader(options with { Extraction = options.Extraction with { MaxFragments = 1 } },
+            settings: TestDocumentLimits.Settings);
+        var fragmentError = await Assert.ThrowsAsync<DocumentExtractionException>(() => reader.ReadAsync("glossary.txt", default));
+        Assert.Equal(ExtractionErrorCode.LimitExceeded, Assert.Single(fragmentError.Errors).Code);
+
+        var structured = options.Extraction with
+        {
+            Csv = new() { MaxBytes = 10000, MaxRows = 100, MaxColumns = 50, MaxCells = 1000 },
+            MaxSpreadsheetSnapshotBytes = 1
+        };
+        reader = new DocumentContentReader(options with { Extraction = structured }, settings: TestDocumentLimits.Settings);
+        var spreadsheetError = await Assert.ThrowsAsync<DocumentExtractionException>(() => reader.ReadAsync("density.csv", default));
+        Assert.Equal(ExtractionErrorCode.LimitExceeded, Assert.Single(spreadsheetError.Errors).Code);
+    }
+
+    [Fact]
     public void ChunkBoundariesAndOverlapNeverSplitUnicodeSurrogatePairs()
     {
         const string text = "а😀б🙂в";

@@ -8,16 +8,26 @@ namespace doc_reader.Infrastructure.Documents;
 
 public sealed class DocumentFileReader(BackendOptions options, IRuntimeSettings? settings = null) : IDocumentFileReader
 {
-    public async Task<DocumentFileSnapshot?> ReadAsync(string relativePath, CancellationToken token)
+    public Task<DocumentFileSnapshot?> ReadAsync(string relativePath, CancellationToken token) =>
+        ReadSourceAsync(relativePath, async (path, verifyPath) =>
+        {
+            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token, verifyPath);
+            return new DocumentFileSnapshot(bytes, Convert.ToHexStringLower(SHA256.HashData(bytes)), Path.GetFileName(path));
+        }, token);
+
+    public Task<string?> ReadHashAsync(string relativePath, CancellationToken token) =>
+        ReadSourceAsync(relativePath, (path, verifyPath) => DocumentFileBytes.ReadHashAsync(path, settings, token, verifyPath), token);
+
+    private async Task<T?> ReadSourceAsync<T>(string relativePath, Func<string, Action, Task<T>> read, CancellationToken token) where T : class
     {
         token.ThrowIfCancellationRequested();
         try
         {
             var path = DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath);
-            // Snapshot bytes without text extraction; only the registered content hash may be delivered.
-            var bytes = await DocumentFileBytes.ReadAsync(path, settings, token, () => DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath));
-            DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath);
-            return new(bytes, Convert.ToHexStringLower(SHA256.HashData(bytes)), Path.GetFileName(path));
+            void VerifyPath() => DocumentContentReader.ResolvePath(options.Storage.DocumentRoot, relativePath);
+            var result = await read(path, VerifyPath);
+            VerifyPath();
+            return result;
         }
         catch (FileNotFoundException) when (Directory.Exists(options.Storage.DocumentRoot)) { return null; }
         catch (DirectoryNotFoundException) when (Directory.Exists(options.Storage.DocumentRoot)) { return null; }

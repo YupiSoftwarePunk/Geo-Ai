@@ -26,6 +26,7 @@ RUN mkdir -p /app/documents /app/keys /var/lib/ollama/models /var/lib/qdrant/sto
     && chown -R $APP_UID:$APP_UID /app/documents /app/keys /var/lib/ollama /var/lib/qdrant /qdrant/storage /qdrant/snapshots \
     && chown $APP_UID:$APP_UID /qdrant \
     && chmod +x /qdrant/qdrant
+RUN install -d -m 0750 -o "$APP_UID" -g "$APP_UID" /run/document-parser
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOCUMENT_ROOT=/app/documents \
     OLLAMA_HOST=127.0.0.1:11434 \
@@ -64,6 +65,13 @@ RUN dotnet build "./doc-reader.csproj" --no-restore -c $BUILD_CONFIGURATION -o /
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
 RUN dotnet publish "./doc-reader.csproj" --no-restore -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca AS document-parser
+WORKDIR /app
+RUN install -d -m 0750 -o "$APP_UID" -g "$APP_UID" /run/document-parser
+COPY --from=publish /app/publish .
+USER $APP_UID
+ENTRYPOINT ["dotnet", "doc-reader.dll", "document-parser"]
 
 FROM base AS final
 WORKDIR /app

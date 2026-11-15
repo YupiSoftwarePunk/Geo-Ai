@@ -34,6 +34,29 @@ public sealed class DocumentArchiveGuardTests
         Assert.True(await DocumentArchiveGuard.WithinLimitsAsync(padded.AsMemory(4, archive.Length), 5, 10000, 10, default));
     }
 
+    [Fact]
+    public async Task ArchiveChecksActualPartBytesAndCountsElementsAcrossParts()
+    {
+        const string xml = "<a><b/></a>";
+        var archive = Archive(xml, "<c/>");
+        var partBytes = Encoding.UTF8.GetPreamble().Length + Encoding.UTF8.GetByteCount(xml);
+        Assert.True(await DocumentArchiveGuard.WithinLimitsAsync(archive, 5, 1000, 10, default, partBytes, 3));
+        Assert.False(await DocumentArchiveGuard.WithinLimitsAsync(archive, 5, 1000, 10, default, partBytes - 1, 3));
+        Assert.False(await DocumentArchiveGuard.WithinLimitsAsync(archive, 5, 1000, 10, default, partBytes, 2));
+    }
+
+    [Fact]
+    public async Task RtfDepthIncludesIgnoredGroups()
+    {
+        var bytes = Encoding.UTF8.GetBytes(@"{\rtf1{\pict{{payload}}}text}");
+        var source = Source("file.rtf");
+        var accepted = await new DocumentTextExtractor(new() { MaxRtfDepth = 4 }).ExtractAsync(source, bytes, default);
+        Assert.Equal("text", Assert.Single(accepted.Segments).Text);
+        var rejected = await new DocumentTextExtractor(new() { MaxRtfDepth = 3 }).ExtractAsync(source, bytes, default);
+        Assert.Contains(rejected.Errors, error => error.Code == ExtractionErrorCode.LimitExceeded);
+        Assert.Empty(rejected.Segments);
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-1")]
@@ -62,6 +85,19 @@ public sealed class DocumentArchiveGuardTests
     {
         var result = await new DocumentTextExtractor().ExtractAsync(Source(name), Archive("<a/>"), default);
         Assert.Contains(result.Errors, error => error.Code == ExtractionErrorCode.ConfigurationMissing);
+        Assert.Empty(result.Segments);
+    }
+
+    [Theory]
+    [InlineData("file.pdf")]
+    [InlineData("file.docx")]
+    [InlineData("file.xlsx")]
+    [InlineData("file.pptx")]
+    public async Task IsolationRequiredRejectsBeforeInvokingAnyInProcessParser(string name)
+    {
+        var result = await new DocumentTextExtractor(Limits() with { RequireIsolatedPdfAndOffice = true })
+            .ExtractAsync(Source(name), new byte[] { 1, 2, 3 }, default);
+        Assert.Equal(ExtractionErrorCode.ConfigurationMissing, Assert.Single(result.Errors).Code);
         Assert.Empty(result.Segments);
     }
 

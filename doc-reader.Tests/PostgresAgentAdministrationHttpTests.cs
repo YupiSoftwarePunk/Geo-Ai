@@ -37,6 +37,7 @@ public sealed class PostgresAgentAdministrationHttpTests
         }
         await using var host = await Host.StartAsync(configureServices: services =>
         {
+            services.AddSingleton(TestPromptLimits.AgentModels);
             services.AddScoped(_ => isolated.CreateContext());
             services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
@@ -112,6 +113,7 @@ public sealed class PostgresAgentAdministrationHttpTests
         {
             var host = await Host.StartAsync(configureServices: services =>
             {
+                services.AddSingleton(TestPromptLimits.AgentModels);
                 services.AddScoped(_ => isolated.CreateContext());
                 services.AddScoped<IAccountStore, EfAccountStore>();
                 services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
@@ -174,6 +176,18 @@ public sealed class PostgresAgentAdministrationHttpTests
         foreach (var invalid in new[] { "{}", body.Replace("\"model\":{", "\"model\":null,\"ignoredModel\":{"), JsonSerializer.Serialize(request with { Name = "   " }),
             JsonSerializer.Serialize(request with { AllowedTools = [" "] }), JsonSerializer.Serialize(request with { Model = request.Model with { ContextTokens = 0 } }) })
             await Error(admin, HttpMethod.Put, path, invalid, 400);
+        var oversizedBudgets = new[]
+        {
+            request.Model with { ContextTokens = TestPromptLimits.AgentModels.ContextWindow + 1 },
+            request.Model with { MaxOutputTokens = TestPromptLimits.AgentModels.OutputTokens + 1 }
+        };
+        foreach (var budget in oversizedBudgets)
+        {
+            using var invalid = await admin.SendAsync(HttpMethod.Put, path, JsonSerializer.Serialize(request with { Model = budget }));
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            var error = JsonNode.Parse(await invalid.Content.ReadAsStringAsync())!;
+            Assert.Equal("context_limit_exceeded", error["code"]!.GetValue<string>());
+        }
         var missingReference = request with { KnowledgeSourceIds = [Guid.NewGuid()] };
         await Error(admin, HttpMethod.Put, path, JsonSerializer.Serialize(missingReference), 409);
         await using (var database = isolated.CreateContext()) Assert.Equal(2, await database.AgentVersions.CountAsync(version => version.AgentId == first.Id));

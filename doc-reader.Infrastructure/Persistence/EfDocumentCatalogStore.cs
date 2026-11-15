@@ -45,6 +45,27 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
         return document is null ? null : (await WithJobsAsync([document], token)).Single();
     }
 
+    public async Task<Document?> ReadSamplingSnapshotAsync(Guid userId, Guid documentId, int maxCharacters, CancellationToken token)
+    {
+        var bounded = database.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM documents WHERE "Id" = {documentId}
+                AND char_length("SpreadsheetData"::text) <= {maxCharacters}
+            """);
+        var row = await Allowed(userId).Where(document => document.Id == documentId).Select(document => new
+        {
+            Oversized = document.SpreadsheetData != null && !bounded.Contains(document.Id),
+            Document = new Document
+            {
+                Id = document.Id, RelativePath = document.RelativePath, ContentHash = document.ContentHash,
+                AccessVersion = document.AccessVersion, ExtractionKey = document.ExtractionKey,
+                SpreadsheetData = bounded.Contains(document.Id)
+                    ? document.SpreadsheetData : null
+            }
+        }).SingleOrDefaultAsync(token);
+        if (row?.Oversized == true || row?.Document.SpreadsheetData?.Length > maxCharacters) throw new DocumentTooLargeException();
+        return row?.Document;
+    }
+
     public async Task<byte[]?> ReadVersionBytesAsync(Guid documentId, string contentHash, CancellationToken token)
     {
         var limit = await database.Set<SystemSettings>().AsNoTracking().Select(value => value.MaxFileSizeBytes).SingleAsync(token);
@@ -378,6 +399,30 @@ public sealed class EfDocumentCatalogStore(ChatDbContext database, doc_reader.In
                       where document.Id == documentId && document.ContentHash == fragment.ContentHash && document.ExtractionKey == fragment.ExtractionKey
                       orderby fragment.Ordinal
                       select fragment).ToArrayAsync(token);
+    }
+
+    public async Task<IReadOnlyList<DocumentFragment>> ReadFragmentsBoundedAsync(Guid userId, Guid documentId, int maxFragments,
+        int maxCharacters, CancellationToken token)
+    {
+        var query = from document in Allowed(userId)
+                    join fragment in database.DocumentFragments.AsNoTracking() on document.Id equals fragment.DocumentId
+                    where document.Id == documentId && document.ContentHash == fragment.ContentHash && document.ExtractionKey == fragment.ExtractionKey
+                    orderby fragment.Ordinal
+                    select new
+                    {
+                        fragment.Id, fragment.Ordinal, fragment.Page, fragment.Section, fragment.Origin,
+                        Text = fragment.Text.Length <= maxCharacters ? fragment.Text : null
+                    };
+        var result = new List<DocumentFragment>();
+        var remaining = maxCharacters;
+        await foreach (var row in query.AsAsyncEnumerable().WithCancellation(token))
+        {
+            if (result.Count >= maxFragments || row.Text is null || row.Text.Length > remaining)
+                throw new ArgumentException("Geological draft input exceeds configured limits.");
+            remaining -= row.Text.Length;
+            result.Add(new() { Id = row.Id, Ordinal = row.Ordinal, Text = row.Text, Page = row.Page, Section = row.Section, Origin = row.Origin });
+        }
+        return result;
     }
 
     private static void AssignFragmentIds(Document document)

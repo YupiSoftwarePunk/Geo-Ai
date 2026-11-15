@@ -56,14 +56,14 @@ public sealed class PostgresGeologicalDraftTests
         using var model = new ConversationContextTests.Model();
         await using var host = await Host.StartAsync(configureServices: services =>
         {
-            services.AddSingleton(TestPromptLimits.Default);
+            services.AddSingleton(TestPromptLimits.AgentModels);
             services.AddScoped(_ => isolated.CreateContext()); services.AddScoped<IAccountStore, EfAccountStore>();
             services.AddScoped<IChatStore, EfChatStore>(); services.AddScoped<IAgentChatStore, EfAgentChatStore>();
             services.AddScoped<IAgentMessageStore, EfAgentMessageStore>(); services.AddScoped<IAgentConfigurationStore, EfAgentConfigurationStore>();
             services.AddScoped<ISamplingContextStore, EfSamplingContextStore>(); services.AddScoped<IDocumentCatalogStore, EfDocumentCatalogStore>();
             services.AddScoped<IAgentDocumentStore, EfAgentDocumentStore>(); services.AddScoped<IDocumentLibrary, FileDocumentLibrary>();
             services.AddSingleton(new GeologicalDraftLimits(3, 100, 100000));
-            services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 10));
+            services.AddScoped(provider => new SamplingAnalysisService(provider.GetRequiredService<IDocumentCatalogStore>(), 10, 100000));
             services.AddSingleton<IDocumentContentReader>(provider => new DocumentContentReader(provider.GetRequiredService<BackendOptions>() with
             {
                 Extraction = new DocumentExtractionOptions
@@ -84,17 +84,20 @@ public sealed class PostgresGeologicalDraftTests
             services.AddSingleton<IGeologicalDraftSummarizer>(provider => provider.GetRequiredService<RagPipeline>());
         });
         var root = host.Services.GetRequiredService<BackendOptions>().Storage.DocumentRoot;
-        await File.WriteAllTextAsync(Path.Combine(root, "reserves.txt"), "Запасы: 10 т");
+        const string reservesText = "Запасы: 10 т";
+        await File.WriteAllTextAsync(Path.Combine(root, "reserves.txt"), reservesText);
         await File.WriteAllTextAsync(Path.Combine(root, "sampling.csv"), "Начало (м);Конец (м);Содержание (%);Скважина\n0;1;2,5;К-1\n2;3;9,5;К-1");
         await File.WriteAllTextAsync(Path.Combine(root, "outside.txt"), "Запасы: 999 т");
         var readerService = host.Services.GetRequiredService<IDocumentContentReader>();
         var report = new Document { OwnerId = owner.Id, RelativePath = "reserves.txt", Users = [new() { UserId = reader.Id }], KnowledgeSources = [new() { KnowledgeSourceId = sourceId }] };
         var table = new Document { OwnerId = owner.Id, RelativePath = "sampling.csv", Users = [new() { UserId = reader.Id }], KnowledgeSources = [new() { KnowledgeSourceId = sourceId }] };
         var outside = new Document { OwnerId = owner.Id, RelativePath = "outside.txt", Users = [new() { UserId = reader.Id }], KnowledgeSources = [new() { KnowledgeSourceId = otherSourceId }] };
+        var unselected = new Document { OwnerId = owner.Id, RelativePath = "unselected.txt", ContentHash = new string('a', 64),
+            Users = [new() { UserId = reader.Id }], KnowledgeSources = [new() { KnowledgeSourceId = sourceId }] };
         (await readerService.ReadAsync(report.RelativePath, default)).ApplyTo(report);
         (await readerService.ReadAsync(table.RelativePath, default)).ApplyTo(table);
         (await readerService.ReadAsync(outside.RelativePath, default)).ApplyTo(outside);
-        await using (var db = isolated.CreateContext()) { db.Documents.AddRange(report, table, outside); await db.SaveChangesAsync(); }
+        await using (var db = isolated.CreateContext()) { db.Documents.AddRange(report, table, outside, unselected); await db.SaveChangesAsync(); }
         using (var login = await host.SendAsync(HttpMethod.Post, "/api/auth/login", """{"username":"draft-reader","password":"SYNTHETIC_DRAFT_PASSWORD"}""")) Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var sampling = new SamplingAnalysisRequest(table.Id, table.ContentHash, "csv-1", 1, 2, 3, 4, [2, 3], "м", "%", "ru-RU", 2, 0, 8);
         using (var response = await host.SendAsync(HttpMethod.Post, $"/api/agent-chats/{chat.Id}/tools/sampling_analysis",
@@ -119,6 +122,10 @@ public sealed class PostgresGeologicalDraftTests
         }
         using (var denied = await host.SendAsync(HttpMethod.Post, $"/api/agent-chats/{chat.Id}/geological-drafts",
             JsonSerializer.Serialize(new { goal = "report", documentIds = new[] { outside.Id } }))) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await File.AppendAllTextAsync(Path.Combine(root, report.RelativePath), "\nФайл изменён без публикации новой версии.");
+        using (var changed = await host.SendAsync(HttpMethod.Post, $"/api/agent-chats/{chat.Id}/geological-drafts",
+            JsonSerializer.Serialize(new { goal = "report", documentIds = new[] { report.Id } }))) Assert.Equal(HttpStatusCode.Forbidden, changed.StatusCode);
+        await File.WriteAllTextAsync(Path.Combine(root, report.RelativePath), reservesText);
         await using (var db = isolated.CreateContext()) await db.DocumentUserAccess.Where(item => item.DocumentId == table.Id && item.UserId == reader.Id).ExecuteDeleteAsync();
         using (var denied = await host.SendAsync(HttpMethod.Post, $"/api/agent-chats/{chat.Id}/geological-drafts",
             JsonSerializer.Serialize(new { goal = "report", documentIds = new[] { report.Id, table.Id }, includeSamplingAnalysis = true }))) Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);

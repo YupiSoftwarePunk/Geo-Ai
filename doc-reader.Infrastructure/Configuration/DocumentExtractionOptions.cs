@@ -10,7 +10,16 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
     public int? MaxArchiveEntries { get; init; }
     public long? MaxArchiveUncompressedBytes { get; init; }
     public int? MaxArchiveXmlDepth { get; init; }
+    public int? MaxArchivePartBytes { get; init; }
+    public int? MaxArchiveXmlCharacters { get; init; }
+    public int? MaxArchiveXmlElements { get; init; }
     public int? MaxPdfStackDepth { get; init; }
+    public int? MaxPdfPages { get; init; }
+    public int? MaxRtfDepth { get; init; }
+    public int? MaxFragments { get; init; }
+    public int? MaxSpreadsheetSnapshotBytes { get; init; }
+    public bool RequireIsolatedPdfAndOffice { get; init; }
+    public DocumentParserOptions? Parser { get; init; }
 
     public static DocumentExtractionOptions Read(IConfiguration configuration)
     {
@@ -35,8 +44,17 @@ public sealed record DocumentExtractionOptions(TextFileEncoding TextEncoding = T
         if (archiveEntries.HasValue != archiveBytes.HasValue || archiveEntries.HasValue != archiveDepth.HasValue)
             throw ConfigurationValue.Error("DOCUMENT_ARCHIVE_MAX_ENTRIES", "archive limits must be configured together");
         var result = new DocumentExtractionOptions(encoding, Limit("DOCUMENT_EXTRACTION_MAX_CHARACTERS"), Limit("DOCUMENT_EXTRACTION_MAX_SEGMENTS"))
-        { MaxArchiveEntries = archiveEntries, MaxArchiveUncompressedBytes = archiveBytes, MaxArchiveXmlDepth = archiveDepth,
-          MaxPdfStackDepth = Limit("DOCUMENT_PDF_MAX_STACK_DEPTH") };
+        {
+            MaxArchiveEntries = archiveEntries, MaxArchiveUncompressedBytes = archiveBytes, MaxArchiveXmlDepth = archiveDepth,
+            MaxArchivePartBytes = Limit("DOCUMENT_ARCHIVE_MAX_PART_BYTES"),
+            MaxArchiveXmlCharacters = Limit("DOCUMENT_ARCHIVE_MAX_XML_CHARACTERS"),
+            MaxArchiveXmlElements = Limit("DOCUMENT_ARCHIVE_MAX_XML_ELEMENTS"),
+            MaxPdfStackDepth = Limit("DOCUMENT_PDF_MAX_STACK_DEPTH"), MaxPdfPages = Limit("DOCUMENT_PDF_MAX_PAGES"),
+            MaxRtfDepth = Limit("DOCUMENT_RTF_MAX_DEPTH"), MaxFragments = Limit("DOCUMENT_EXTRACTION_MAX_FRAGMENTS"),
+            MaxSpreadsheetSnapshotBytes = Limit("DOCUMENT_SPREADSHEET_MAX_SNAPSHOT_BYTES"),
+            RequireIsolatedPdfAndOffice = ConfigurationValue.Boolean(configuration, "DOCUMENT_REQUIRE_ISOLATED_PDF_OFFICE", false),
+            Parser = DocumentParserOptions.Read(configuration)
+        };
         if (!ConfigurationValue.Boolean(configuration, "DOCUMENT_SPREADSHEET_ENABLED", false)) return result;
         int Required(string key) => string.IsNullOrWhiteSpace(configuration[key])
             ? throw ConfigurationValue.Error(key, "is required when structured spreadsheet extraction is enabled")

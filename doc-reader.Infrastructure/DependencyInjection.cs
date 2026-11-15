@@ -52,7 +52,7 @@ public static class DependencyInjection
         services.AddScoped<IIdentityCatalogStore, EfIdentityCatalogStore>();
         services.AddScoped<IUserRoleStore, EfUserRoleStore>();
         services.AddScoped<IDepartmentStore, EfDepartmentStore>();
-        services.AddSingleton<IDocumentTextExtractor>(new DocumentTextExtractor(options.Extraction));
+        services.AddSingleton<IDocumentTextExtractor>(_ => new DocumentTextExtractor(options.Extraction));
         services.AddSingleton<IDocumentContentReader, DocumentContentReader>();
         services.AddSingleton<IDocumentFileReader, DocumentFileReader>();
         services.AddSingleton<IDocumentSourceDeleter, WindowsDocumentSourceDeleter>();

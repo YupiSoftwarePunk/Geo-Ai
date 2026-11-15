@@ -8,7 +8,7 @@ using System.Globalization;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AgentConfigurationService(IAgentConfigurationStore store)
+public sealed class AgentConfigurationService(IAgentConfigurationStore store, PromptInputLimits? inputLimits = null)
 {
     public async Task<PageResult<AgentConfigurationResponse>> ListAsync(Guid actorId, ListPageRequest page, PaginationOptions pagination, CancellationToken token)
     {
@@ -93,6 +93,7 @@ public sealed class AgentConfigurationService(IAgentConfigurationStore store)
             request.AllowedTools.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64)
             throw new ArgumentException("Invalid agent configuration.");
 
+        inputLimits?.Validate("", request.Model.ContextTokens, request.Model.MaxOutputTokens);
         return store.SaveAsync(actorId, agentId, new AgentVersion
         {
             Name = request.Name.Trim(),

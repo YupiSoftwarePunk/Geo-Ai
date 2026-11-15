@@ -1,0 +1,43 @@
+services:
+  app:
+    environment:
+      DOCUMENT_REQUIRE_ISOLATED_PDF_OFFICE: "true"
+      DOCUMENT_PARSER_SOCKET: /run/document-parser/parser.sock
+      DOCUMENT_PARSER_MAX_INPUT_BYTES: "${DOCUMENT_PARSER_MAX_INPUT_BYTES:?Set the parser input byte limit}"
+      DOCUMENT_PARSER_MAX_RESULT_BYTES: "${DOCUMENT_PARSER_MAX_RESULT_BYTES:?Set the parser output byte limit}"
+      DOCUMENT_PARSER_TIMEOUT_SECONDS: "${DOCUMENT_PARSER_TIMEOUT_SECONDS:?Set the parser deadline}"
+    volumes:
+      - document-parser-socket:/run/document-parser:ro
+    depends_on:
+      document-parser:
+        condition: service_started
+
+  document-parser:
+    build:
+      context: .
+      dockerfile: doc-reader/Dockerfile
+      target: document-parser
+    environment:
+      HOME: /tmp
+      XDG_DATA_HOME: /tmp
+      DOCUMENT_PARSER_SOCKET: /run/document-parser/parser.sock
+      DOCUMENT_PARSER_MAX_INPUT_BYTES: "${DOCUMENT_PARSER_MAX_INPUT_BYTES:?Set the parser input byte limit}"
+      DOCUMENT_PARSER_MAX_RESULT_BYTES: "${DOCUMENT_PARSER_MAX_RESULT_BYTES:?Set the parser output byte limit}"
+      DOCUMENT_PARSER_TIMEOUT_SECONDS: "${DOCUMENT_PARSER_TIMEOUT_SECONDS:?Set the parser deadline}"
+      DOCUMENT_PARSER_MEMORY_BYTES: "${DOCUMENT_PARSER_MEMORY_BYTES:?Set the parser cgroup memory budget}"
+      DOCUMENT_PARSER_TOTAL_MEMORY_BYTES: "${DOCUMENT_PARSER_TOTAL_MEMORY_BYTES:?Set the total parser memory and swap budget}"
+    mem_limit: "${DOCUMENT_PARSER_MEMORY_BYTES:?Set the parser cgroup memory budget}"
+    memswap_limit: "${DOCUMENT_PARSER_TOTAL_MEMORY_BYTES:?Set the total parser memory and swap budget}"
+    cgroup: private
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - "/tmp:rw,noexec,nosuid,nodev,size=${DOCUMENT_PARSER_MEMORY_BYTES:?Set the parser cgroup memory budget}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - document-parser-socket:/run/document-parser
+    restart: unless-stopped
+
+volumes:
+  document-parser-socket:

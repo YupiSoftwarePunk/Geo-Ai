@@ -24,6 +24,18 @@ public sealed class DocumentAccessTests
         Assert.All(sections, section => Assert.Null(section.Section));
     }
 
+    [Fact]
+    public async Task PdfPageBudgetCountsBlankPagesBeforeExtractingText()
+    {
+        var builder = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+        builder.AddPage(200, 200);
+        builder.AddPage(200, 200);
+        var source = new ExtractionSource("id", "file.pdf", "application/pdf", new string('a', 64));
+        var result = await new DocumentTextExtractor(new() { MaxPdfPages = 1 }).ExtractAsync(source, builder.Build(), default);
+        Assert.Equal(ExtractionErrorCode.LimitExceeded, Assert.Single(result.Errors).Code);
+        Assert.Empty(result.Segments);
+    }
+
     [Theory]
     [InlineData("../outside.txt")]
     [InlineData("/outside.txt")]

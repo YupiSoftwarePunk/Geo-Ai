@@ -172,6 +172,9 @@ public sealed class GeologicalDraftGenerationTests
         public int Validations { get; set; }
         public bool RevokeAfterFirstValidation { get; set; }
         public Task<IReadOnlyList<SourceDocument>> LoadAsync(Guid versionId, CancellationToken token) => Task.FromResult(source);
+        public Task<IReadOnlyList<SourceDocument>> LoadSelectedAsync(Guid versionId, IReadOnlyCollection<Guid> ids,
+            int maxFragments, int maxCharacters, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<SourceDocument>>(source.Where(document => document.DocumentId is Guid id && ids.Contains(id)).ToArray());
         public Task ValidateAsync(Guid versionId, IReadOnlyList<SourceDocument> documents, CancellationToken token)
         { if (++Validations > 1 && RevokeAfterFirstValidation) throw new ResourceAccessDeniedException(); return Task.CompletedTask; }
         public Task ValidateHistoryAsync(Guid versionId, IReadOnlyList<ChatMessage> messages, CancellationToken token) => Task.CompletedTask;
