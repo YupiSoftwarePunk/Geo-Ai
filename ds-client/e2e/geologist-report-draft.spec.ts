@@ -33,12 +33,9 @@ const response = (overrides: Partial<ChatMessageResponse> = {}): ChatMessageResp
   ...overrides,
 });
 
-async function showChat(page: Page, messages: ChatMessageResponse[], agentName = "Геолог") {
+async function showChat(page: Page, messages: ChatMessageResponse[], supportsSamplingAnalysis = true) {
   const api = `**/backend/api/agent-chats/${chat.id}`;
-  await page.route(`**/backend/api/agents/${chat.agentId}`, route => route.fulfill({ json: {
-    id: chat.agentId, name: agentName, description: "", status: "active",
-  } }));
-  await page.route(api, route => route.fulfill({ json: chat }));
+  await page.route(api, route => route.fulfill({ json: { ...chat, supportsSamplingAnalysis } }));
   await page.route(`${api}/messages?*`, route => route.fulfill({ json: messages }));
   await page.goto(`/agents/chats/${chat.id}`);
 }
@@ -119,7 +116,7 @@ test("draft_source_download_checks_current_access_and_preserves_version", async 
 });
 
 test("ordinary_agent_and_unfinished_geologist_replies_have_no_draft_action", async ({ page }) => {
-  await showChat(page, [response()], "Общий помощник");
+  await showChat(page, [response()], false);
   await expect(page.getByRole("heading", { name: "Результаты" })).toBeVisible();
   await expect(page.getByRole("button", { name: open })).toHaveCount(0);
   await showChat(page, [response({ status: "pending" }), response({ id: "43", role: "user", content: "Вопрос пользователя" })]);

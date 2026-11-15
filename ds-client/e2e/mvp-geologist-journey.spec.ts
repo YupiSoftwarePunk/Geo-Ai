@@ -6,7 +6,7 @@ const fixtures = JSON.parse(readFileSync(new URL('../../doc-reader.Tests/Fixture
 const response = (id: string) => fixtures.scenarios.find((scenario: { id: string }) => scenario.id === id).response;
 const reader: UserResponse = { ...response('auth.login').body, username: 'fixture-geologist-reader', role: 'user' };
 const geologist: AgentResponse = {
-  id: '30000000-0000-0000-0000-000000000001', name: 'Геолог', status: 'active', description: 'Геологические материалы',
+  id: '30000000-0000-0000-0000-000000000001', name: 'Помощник по геологии', status: 'active', description: 'Геологические материалы',
 };
 const chat: AgentChatResponse = {
   id: '10000000-0000-0000-0000-000000000001', agentId: geologist.id, title: 'Сводка опробования',
@@ -52,7 +52,6 @@ test('reader_recovers_a_geologist_chat_and_opens_the_saved_versioned_source', as
   await page.route('**/backend/api/agents?*', route => route.fulfill({
     json: [geologist], headers: { 'X-Has-More': 'false' },
   }));
-  await page.route(`**/backend/api/agents/${geologist.id}`, route => route.fulfill({ json: geologist }));
   await page.route('**/backend/api/agent-chats', route => {
     expect(route.request().method()).toBe('POST');
     expect(route.request().postDataJSON()).toEqual({ agentId: geologist.id });
@@ -60,7 +59,9 @@ test('reader_recovers_a_geologist_chat_and_opens_the_saved_versioned_source', as
     created = true;
     return route.fulfill({ status: 201, json: chat });
   });
-  await page.route(`**/backend${chatApi}`, route => route.fulfill({ status: created ? 200 : 404, json: created ? chat : {} }));
+  await page.route(`**/backend${chatApi}`, route => route.fulfill({
+    status: created ? 200 : 404, json: created ? { ...chat, supportsSamplingAnalysis: true } : {},
+  }));
   await page.route(`**/backend${messageApi}*`, route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: history });
     expect(route.request().method()).toBe('POST');

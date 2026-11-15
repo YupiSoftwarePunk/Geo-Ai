@@ -8,7 +8,7 @@ using doc_reader.Application.Exceptions;
 
 namespace doc_reader.Application.Services;
 
-public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments, IGenerationAccessValidator access, IChatOperationLock? chatLock = null, ChatExportLimits? exportLimits = null)
+public sealed class AgentChatService(IAgentChatStore store, ICurrentUser currentUser, IDocumentLibrary documents, PaginationOptions pagination, IAgentDocumentLibrary agentDocuments, IGenerationAccessValidator access, IChatOperationLock? chatLock = null, ChatExportLimits? exportLimits = null, IToolAccessValidator? toolAccess = null)
 {
     private IChatOperationLock Locks => chatLock ?? ChatMessageLock.Shared;
     public async Task<PageResult<AgentChatResponse>> ListAsync(ListPageRequest page, CancellationToken token)
@@ -21,7 +21,18 @@ public sealed class AgentChatService(IAgentChatStore store, ICurrentUser current
     public async Task<AgentChatResponse?> GetAsync(Guid chatId, CancellationToken token)
     {
         var chat = await store.FindAsync(currentUser.UserId, chatId, token);
-        return chat is null ? null : ToResponse(chat);
+        if (chat is null) return null;
+        var response = ToResponse(chat);
+        if (toolAccess is null) return response;
+        try
+        {
+            await toolAccess.ValidateAsync(currentUser.UserId, currentUser.SessionId, chatId, "sampling_analysis", token);
+            return response with { SupportsSamplingAnalysis = true };
+        }
+        catch (ResourceAccessDeniedException)
+        {
+            return response;
+        }
     }
 
     public async Task<AgentChatResponse?> RenameAsync(Guid chatId, string title, CancellationToken token)

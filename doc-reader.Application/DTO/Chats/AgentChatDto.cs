@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using doc_reader.Application.DTO.Validation;
 namespace doc_reader.Application.DTO.Chats;
 
@@ -10,4 +11,9 @@ public sealed record AgentChatResponse(
     Guid AgentId,
     string Title,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc)
+{
+    // The chat detail endpoint advertises tools permitted by its pinned and current configuration.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SupportsSamplingAnalysis { get; init; }
+}

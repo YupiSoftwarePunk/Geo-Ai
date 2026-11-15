@@ -11,6 +11,7 @@ export type AgentChatResponse = {
   "title": string;
   "createdAtUtc": string;
   "updatedAtUtc": string;
+  "supportsSamplingAnalysis"?: null | boolean;
 };
 
 export type AgentConfigurationResponse = {

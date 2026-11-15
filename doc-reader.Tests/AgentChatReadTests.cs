@@ -16,6 +16,22 @@ namespace doc_reader.Tests;
 
 public sealed class AgentChatReadTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChatDetailAdvertisesSamplingOnlyWhenToolAccessIsGranted(bool allowed)
+    {
+        var store = new RevokingStore();
+        var service = new AgentChatService(store, new ApplicationServicesTests.State(),
+            new ApplicationServicesTests.FakeDocuments(), PaginationOptions.Default, new EmptyAgentDocuments(),
+            new AllowGenerationAccess(), toolAccess: new SamplingAccess(store.Chat.Id, allowed));
+
+        var chat = await service.GetAsync(store.Chat.Id, default);
+
+        Assert.NotNull(chat);
+        Assert.Equal(allowed, chat.SupportsSamplingAnalysis == true);
+    }
+
     [Fact]
     public async Task ExportWithoutConfiguredLimitsFailsBeforeHistoryRead()
     {
@@ -70,9 +86,23 @@ public sealed class AgentChatReadTests
         Assert.False(store.Allowed);
     }
 
+    private sealed class SamplingAccess(Guid expectedChatId, bool allowed) : IToolAccessValidator
+    {
+        public Task ValidateAsync(Guid userId, Guid sessionId, Guid chatId, string toolName, CancellationToken token)
+        {
+            Assert.Equal(expectedChatId, chatId);
+            Assert.Equal("sampling_analysis", toolName);
+            return allowed ? Task.CompletedTask : Task.FromException(new ResourceAccessDeniedException());
+        }
+    }
+
     private sealed class RevokingStore : IAgentChatStore
     {
-        internal Chat Chat { get; } = new() { AgentId = Guid.NewGuid(), AgentVersionId = Guid.NewGuid() };
+        internal Chat Chat { get; } = new()
+        {
+            AgentId = Guid.NewGuid(), AgentVersionId = Guid.NewGuid(),
+            CreatedAtUtc = DateTime.UnixEpoch, UpdatedAtUtc = DateTime.UnixEpoch
+        };
         internal bool Allowed { get; private set; } = true;
         internal int MessageCount { get; init; } = 1;
         internal int? RequestedLimit { get; private set; }

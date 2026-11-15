@@ -27,11 +27,8 @@ const rawJSON = (JSON as typeof JSON & { rawJSON(source: string): unknown }).raw
 const oracle = JSON.parse(readFileSync(new URL("./fixtures/sampling-analysis.json", import.meta.url), "utf8"),
   (_key, value: unknown, context?: { source?: string }) => typeof value === "number" && context?.source ? rawJSON(context.source) : value);
 
-async function mockChat(page: Page, { name = "Геолог", documents = [document], history = () => [] as unknown[] } = {}) {
-  await page.route(`**/backend/api/agents/${chat.agentId}`, route => route.fulfill({ json: {
-    id: chat.agentId, name, description: "", status: "active",
-  } }));
-  await page.route(base, route => route.fulfill({ json: chat }));
+async function mockChat(page: Page, { supportsSamplingAnalysis = true, documents = [document], history = () => [] as unknown[] } = {}) {
+  await page.route(base, route => route.fulfill({ json: { ...chat, supportsSamplingAnalysis } }));
   await page.route(`${base}/messages?*`, route => route.fulfill({ json: history() }));
   await page.route(/\/backend\/api\/documents(?:\?|$)/, route => route.fulfill({
     json: documents, headers: { "X-Has-More": "false" },
@@ -181,8 +178,8 @@ test("rejects_a_tool_response_for_different_source_rows", async ({ page }) => {
   await expect(result(page)).toHaveCount(0);
 });
 
-test("other_agents_keep_their_normal_chat_without_a_sampling_picker", async ({ page }) => {
-  await mockChat(page, { name: "Общий помощник" });
+test("chat_without_sampling_capability_has_no_sampling_picker", async ({ page }) => {
+  await mockChat(page, { supportsSamplingAnalysis: false });
   await page.goto(`/agents/chats/${chat.id}`);
   await expect(page.getByRole("textbox", { name: "Сообщение" })).toBeEnabled();
   await expect(page.getByText(toolLabel, { exact: true })).toHaveCount(0);

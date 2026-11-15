@@ -30,10 +30,6 @@ export const agentsApi = {
     return (await apiClient.post<AgentChatResponse>("/api/agent-chats", request, { signal })).data;
   },
 
-  async getAgent(id: string, signal: AbortSignal) {
-    return (await apiClient.get<AgentResponse>(`/api/agents/${encodeURIComponent(id)}`, { ...fresh, signal })).data;
-  },
-
   async getChat(id: string, signal: AbortSignal) {
     return (await apiClient.get<AgentChatResponse>(chatPath(id), { ...fresh, signal })).data;
   },
