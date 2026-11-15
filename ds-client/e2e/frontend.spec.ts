@@ -118,6 +118,31 @@ test('admin_can_load_more_chats_only_in_own_account_history', async ({ page }) =
   await expect(dialog).toHaveCount(0);
 });
 
+test('account_history_access_denial_clears_loaded_pages', async ({ page }) => {
+  const admin = body('auth.me');
+  const chats = body('users.chats');
+  const offsets: string[] = [];
+  await page.route('**/backend/api/users', route => route.fulfill({ json: [admin] }));
+  await page.route(`**/backend/api/users/${admin.id}/chats?*`, route => {
+    const offset = new URL(route.request().url()).searchParams.get('offset')!;
+    offsets.push(offset);
+    return route.fulfill(offset === '0'
+      ? { json: chats, headers: { 'X-Has-More': 'true', 'X-Next-Offset': '1' } }
+      : { status: 403, json: { title: 'Доступ к истории запрещён.' } });
+  });
+  await page.goto('/admin/accounts');
+  await page.getByRole('button', { name: `История чатов ${admin.username}`, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `История чатов: ${admin.username}`, exact: true });
+  await expect(dialog.getByRole('article')).not.toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Загрузить ещё диалоги' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Доступ к истории запрещён.');
+  await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await expect(dialog.getByRole('article')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(dialog.getByRole('combobox', { name: 'Диалог', exact: true })).toHaveValue(chats[0].id);
+  expect(offsets).toEqual(['0', '1', '0']);
+});
+
 test('user_cannot_open_admin_page_or_request_admin_data', async ({ page }) => {
   const adminRequests: string[] = [];
   page.on('request', request => { if (request.url().includes('/backend/api/users')) adminRequests.push(request.url()); });

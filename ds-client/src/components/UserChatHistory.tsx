@@ -96,7 +96,13 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
       if (offset === 0) setChatId(page.items[0]?.id ?? "");
       setNextOffset(page.hasMore && page.nextOffset > offset ? page.nextOffset : undefined);
     }).catch((error) => {
-      if (!controller.signal.aborted) setError(apiErrorText(error));
+      if (controller.signal.aborted) return;
+      if (isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)) {
+        setChats([]);
+        setChatId("");
+        setNextOffset(undefined);
+      }
+      setError(apiErrorText(error));
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -112,7 +118,12 @@ export const UserChatHistory = ({ account, onClose }: { account: Account; onClos
           <button type="button" autoFocus onClick={onClose} aria-label="Закрыть историю чатов" className="shrink-0 rounded-md p-2"><X aria-hidden="true" /></button>
         </header>
         {loading && <LoadingState>Загрузка чатов…</LoadingState>}
-        {error && <ErrorState message={error} onRetry={() => { setLoading(true); setError(""); setAttempt((value) => value + 1); }} />}
+        {error && <ErrorState message={error} onRetry={() => {
+          if (chats.length === 0) setOffset(0);
+          setLoading(true);
+          setError("");
+          setAttempt(value => value + 1);
+        }} />}
         {!loading && !error && chats.length === 0 && <EmptyState>У пользователя пока нет чатов.</EmptyState>}
         {chats.length > 0 && (
           <>
